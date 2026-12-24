@@ -57,7 +57,7 @@ const LABEL: Record<Status, string> = {
 	stopped: "Stopped",
 };
 
-/** The tasks of `place`, the ones waiting for the person first, then newest first. */
+/** The tasks of `place`. */
 function useTasks(place: WorkspaceId): readonly Task[] {
 	const listed = useThings(place, { kind: TaskKind as never });
 	const rows = listed.kind === "ready" ? listed.rows : [];
@@ -71,8 +71,7 @@ function useTasks(place: WorkspaceId): readonly Task[] {
 		const hold = holds[at];
 		if (hold?.kind === "ready") tasks.push({ ...hold.held.data, id: row.thing, can: hold.held.can });
 	});
-	const waits = (task: Task) => (task.status === "ready" ? 0 : 1);
-	return tasks.sort((a, b) => waits(a) - waits(b) || b.startedAt - a.startedAt);
+	return tasks;
 }
 
 /** Where tasks live: the place the app opens for, or the nearest place above the address that is no session. */
@@ -87,32 +86,86 @@ function placeOf(root: WorkspaceId | null, path: AppProps<Screen>["path"]): Work
 
 const titleOf = (goal: string) => goal.split("\n")[0]!.slice(0, 80);
 
+/** The tasks by project (a repository), the project worked in last first. */
+function byProject(tasks: readonly Task[]): readonly (readonly [string, readonly Task[]])[] {
+	const groups = new Map<string, Task[]>();
+	for (const task of [...tasks].sort((x, y) => y.startedAt - x.startedAt))
+		groups.set(task.repository, [...(groups.get(task.repository) ?? []), task]);
+	const waits = (task: Task) => (task.status === "ready" ? 0 : 1);
+	return [...groups].map(([repository, own]) => [repository, own.sort((x, y) => waits(x) - waits(y))] as const);
+}
+
 export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const place = placeOf(root, path);
 	const tasks = useTasks(place);
+	const projects = byProject(tasks);
+	// The project a new task is for: the one whose + was pressed, else the one worked in last.
+	const [picked, setPicked] = useState<string | null>(null);
 	const open = tasks.find((task) => task.id === route.value.task);
+	const waiting = tasks.filter((task) => task.status === "ready").length;
+	const compose = (repository: string | null) => {
+		setPicked(repository);
+		route.go({ task: null });
+	};
 	return (
 		<div className={styles.app} data-rocket-app="">
 			<nav className={styles.rail}>
-				<button className={styles.new} data-rocket-new="" onClick={() => route.go({ task: null })} type="button">
-					+ New task
-				</button>
-				{tasks.map((task) => (
+				<div className={styles.railTop}>
+					<span className={waiting > 0 ? styles.need : undefined} data-rocket-need={waiting}>
+						{waiting} need you
+					</span>
 					<button
-						className={task.id === route.value.task ? `${styles.item} ${styles.itemOpen}` : styles.item}
-						data-rocket-task={task.status}
-						key={task.id}
-						onClick={() => route.go({ task: task.id })}
+						aria-label="New task"
+						className={styles.plus}
+						data-rocket-new=""
+						onClick={() => compose(null)}
+						title="New task"
 						type="button"
 					>
-						<span className={`${styles.dot} ${styles[task.status]}`} />
-						<span className={styles.itemText}>
-							<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
-							<span className={styles.itemMeta}>
-								{LABEL[task.status]} · {task.repository}
-							</span>
-						</span>
+						+
 					</button>
+				</div>
+				{projects.map(([repository, own]) => (
+					<section data-rocket-project={repository} key={repository}>
+						<header className={styles.project}>
+							<span className={styles.projectName} title={repository}>
+								{repository.split("/")[1]}
+							</span>
+							<span className={styles.rule} />
+							<button
+								aria-label={`New task in ${repository}`}
+								className={styles.plus}
+								onClick={() => compose(repository)}
+								title={`New task in ${repository}`}
+								type="button"
+							>
+								+
+							</button>
+						</header>
+						{own.map((task) => (
+							<button
+								className={[
+									styles.item,
+									task.id === route.value.task ? styles.itemOpen : "",
+									task.status === "merged" ? styles.itemDone : "",
+								].join(" ")}
+								data-rocket-task={task.status}
+								key={task.id}
+								onClick={() => route.go({ task: task.id })}
+								type="button"
+							>
+								<span className={`${styles.dot} ${styles[task.status]}`} />
+								<span className={styles.itemText}>
+									<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
+									{task.status !== "merged" ? (
+										<span className={styles.itemMeta}>
+											{task.note !== "" ? task.note.split("\n")[0] : LABEL[task.status]}
+										</span>
+									) : null}
+								</span>
+							</button>
+						))}
+					</section>
 				))}
 			</nav>
 			<main className={styles.main}>
@@ -120,9 +173,10 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					<TaskView key={open.id} task={open} />
 				) : (
 					<Composer
+						key={picked ?? ""}
 						onStarted={(task) => route.go({ task })}
 						place={place}
-						repositories={[...new Set(tasks.map((task) => task.repository))]}
+						repositories={[...new Set([...(picked !== null ? [picked] : []), ...projects.map(([name]) => name)])]}
 					/>
 				)}
 			</main>

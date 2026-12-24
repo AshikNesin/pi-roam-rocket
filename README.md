@@ -11,7 +11,8 @@ Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-ro
 2. Type what should be built and the repository (`owner/name`). Press Enter.
 3. When the task turns green ("Ready for you"), read the **Diff** tab and press **Merge**.
 
-That is the whole interface. The repository is remembered, so the next task needs only its goal. To change course at
+That is the whole interface. A repository is a project: the rail groups tasks under it, and its `+` starts the next
+task there, so that one needs only its goal. The top of the rail counts the tasks that need you. To change course at
 any point, write to the builder in the task's chat; there is no separate "send back" step. **Stop** halts a task.
 
 ## What happens in between
