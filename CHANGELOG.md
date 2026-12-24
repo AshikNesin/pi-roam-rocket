@@ -7,6 +7,8 @@ Rebuilt from first principles: one screen, one kind, three checks.
 - A task goes Building, In review, Ready for you, Merged. The builder's `rocket__task__done` is refused by the server
   while the pull request's checks are not green; a fresh reviewer session reports with `rocket__task__review`; only a
   person merges.
+- The rail groups tasks by project (their repository), each with a `+` for its next task, under a count of the tasks
+  that need you.
 - The Diff tab draws the pull request's diff with Diffs (`@pierre/diffs`).
 - Removed: the launchpad, projects, the queue, runs, done-when checks, restatement, evidence records, risk tiers, the
   merge request in the Inbox, the CI webhook, the run log, misses, reverts and the GitHub repository suggestions.

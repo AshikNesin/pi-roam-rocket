@@ -126,18 +126,26 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		assert.match(await readFile(merged, "utf8"), /pr merge 7 --repo acme\/shop --squash/);
 		await browser.screenshot(join(SHOTS, "rocket-4-merged.png"));
 
-		// The second task needs only its goal: the repository is remembered.
+		// Tasks sit under their project, whose + starts the next one there: it needs only its goal.
+		await browser.click(`[data-rocket-project="acme/shop"] header button:last-child`);
+		await browser.settled("[data-rocket-goal]");
+		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/shop"`);
+
+		// A task for another repository starts another project in the rail.
 		await browser.click("[data-rocket-new]");
 		await browser.settled("[data-rocket-goal]");
-		assert.equal(
-			(
-				(await browser.call("Runtime.evaluate", {
-					expression: `document.querySelector("[data-rocket-repo]").value`,
-					returnByValue: true,
-				})) as { result: { value: string } }
-			).result.value,
-			"acme/shop",
-		);
+		await browser.call("Runtime.evaluate", {
+			expression: `(() => { const input = document.querySelector("[data-rocket-repo]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "acme/docs"); input.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+		});
+		await browser.type("[data-rocket-goal]", "Fix the broken links in the guide.");
+		await browser.enter();
+		await shows(`[data-rocket-project="acme/docs"] [data-rocket-task="working"]`);
+		// The merged task is folded behind its count, and one click away.
+		await shows(`[data-rocket-project="acme/shop"] [data-rocket-merged="1"]`);
+		await browser.wait(`document.querySelector('[data-rocket-project="acme/shop"] [data-rocket-task]') === null`);
+		await browser.click(`[data-rocket-project="acme/shop"] [data-rocket-merged]`);
+		await shows(`[data-rocket-project="acme/shop"] [data-rocket-task="merged"]`);
+		await browser.screenshot(join(SHOTS, "rocket-5-projects.png"));
 		const errors = browser.errors.filter((line) => !line.includes("reads "));
 		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
 	} finally {
