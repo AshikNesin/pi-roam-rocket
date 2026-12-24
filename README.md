@@ -1,5 +1,7 @@
 # Rocket
 
+Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-rocket).
+
 Rocket is a software factory on Pi Roam: a written task becomes a verified, risk-tiered pull request. Pi Roam's
 agents are the generator; everything around them is verification. Version 1 runs one task at a time, through seven
 stations, with no way to skip a check.
