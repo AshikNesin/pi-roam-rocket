@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "rocket",
+	"version": "1.0.0",
+	"title": "Rocket",
+	"description": "Rocket: a software factory — a written task becomes a verified, risk-tiered pull request.",
+	"icon": "bolt",
+	"requires": ["pi.harness", "pi.sessions", "pi.prompt", "pi.coding"]
+}
