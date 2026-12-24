@@ -1,0 +1,60 @@
+## [1.0.0]
+
+### Changed
+
+- UI: composer-first home ("What should we work on?"), GitHub repository suggestions in the project form (owner-only,
+  via `gh`), offered-model picker from Pi's session models, machines picker, default machine id; CI polling fallback;
+  reviewer session works in the run session's folder; server tests for CI secret, reviewer folder and miss constraint.
+- Rebuilt from the PRD as the software factory: the bot/thread/captain product is gone. New kinds `rocket.project`,
+  `rocket.task`, `rocket.run` (and kept `rocket.miss`), the `rocket.merge` human-gate request, the `rocket.ci` entry,
+  and the `rocket__run` tools with gates on `openPr` (no evidence, no PR) and `requestMerge` (parked human gate by tier).
+- New minimal console: Board (kanban), Queue, Run (checks vs observed results, evidence, Chat/Changes, revert), Run log,
+  Misses, Rules. The Capy-like app and the old `rocket.bot-config`, `rocket.tools` kinds and `rocket.dispatch` remote
+  calls were replaced by `rocket.dispatch` carrying the run loop.
+
+## [0.4.0]
+
+### Changed
+
+- Renamed the plugin and its kinds to `rocket`: the plugin is `rocket` (was `exedev.factory`), the workspace kinds
+  are `rocket.launchpad` (was `exedev.factory.factory`) and `rocket.bot`, the thing kinds `rocket.bot-config` and
+  `rocket.tools`, the selection `rocket.threads`, the app `rocket.app`, the dispatch object `rocket.dispatch` and the
+  agent tools `rocket__tools__*` and `rocket__bot__make`.
+- The 🏭 mark is now 🚀 (and the manifest icon `bolt`).
+- Existing 0.3 data is migrated to the new names (kinds, owners, the app opens-with, and a launchpad named "Factory"
+  becomes "Rocket").
+
+## [0.3.0]
+
+### Added
+
+- A Capy-like three-pane Rocket app: the rail (bots as tinted avatar tiles and every thread below the rocket), the
+  middle (home, a bot's chat with its threads and a composer that starts one, or a thread's session frame) and the
+  side panel (a thread's status, model, folder and bot persona; a bot's role, stats, tools and persona).
+- Images and other files in a new thread's task: the bot's composer is the transcript's own composer outside a session,
+  so files attach, are held until Send makes the thread and are handed over to its first message (uploading into the
+  thread's uploads folder).
+
+### Changed
+
+- Renamed the app and its words to Rocket (the plugin and kind names stay `rocket`).
+- A thread started from a bot's composer now creates the thread empty (`BotConfig.newThread`) and hands the message
+  over through the transcript's hand-over, so attachments upload with it.
+
+## [0.2.0]
+
+### Added
+
+- The bot kind's tools (`rocket__bot__make`): a session's agents with Admin at a rocket make a bot there
+  (name, role, emoji, tagline, persona, model, folder, private), made as they are by the app's form.
+
+### Changed
+
+- A bot's `make` now allows a session's agents at Admin at the rocket (was people only).
+
+## [0.1.0]
+
+### Added
+
+- First version: factories, bots (persona, defaults, config, rocket tools), threads as sessions, the Rocket app and
+  the captain's rocket tools (spawn, list, send, stop).
