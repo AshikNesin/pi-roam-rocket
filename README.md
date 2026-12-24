@@ -12,7 +12,8 @@ Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-ro
 3. When the task turns green ("Ready for you"), read the **Diff** tab and press **Merge**.
 
 That is the whole interface. A repository is a project: the rail groups tasks under it, and its `+` starts the next
-task there, so that one needs only its goal. The top of the rail counts the tasks that need you. To change course at
+task there, so that one needs only its goal. A project lists only the tasks still moving: merged ones fold behind
+their count, and a project's name folds the whole project. The top of the rail counts the tasks that need you. To change course at
 any point, write to the builder in the task's chat; there is no separate "send back" step. **Stop** halts a task.
 
 ## What happens in between

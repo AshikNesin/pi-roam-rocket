@@ -127,7 +127,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.screenshot(join(SHOTS, "rocket-4-merged.png"));
 
 		// Tasks sit under their project, whose + starts the next one there: it needs only its goal.
-		await browser.click(`[data-rocket-project="acme/shop"] header button`);
+		await browser.click(`[data-rocket-project="acme/shop"] header button:last-child`);
 		await browser.settled("[data-rocket-goal]");
 		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/shop"`);
 
@@ -140,6 +140,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.type("[data-rocket-goal]", "Fix the broken links in the guide.");
 		await browser.enter();
 		await shows(`[data-rocket-project="acme/docs"] [data-rocket-task="working"]`);
+		// The merged task is folded behind its count, and one click away.
+		await shows(`[data-rocket-project="acme/shop"] [data-rocket-merged="1"]`);
+		await browser.wait(`document.querySelector('[data-rocket-project="acme/shop"] [data-rocket-task]') === null`);
+		await browser.click(`[data-rocket-project="acme/shop"] [data-rocket-merged]`);
 		await shows(`[data-rocket-project="acme/shop"] [data-rocket-task="merged"]`);
 		await browser.screenshot(join(SHOTS, "rocket-5-projects.png"));
 		const errors = browser.errors.filter((line) => !line.includes("reads "));

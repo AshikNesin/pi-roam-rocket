@@ -72,11 +72,27 @@
 	margin-block-start: 1rem;
 }
 
+.project {
+	font-size: 0.75rem;
+}
+
 .projectName {
+	font-size: 0.875rem;
+	color: var(--muted);
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	font-weight: 600;
+}
+
+.fold {
+	display: block;
+	inline-size: 100%;
+	padding: 0.3rem 0.75rem;
+	border-radius: 8px;
+	color: var(--muted);
+	font-size: 0.75rem;
+	text-align: start;
 }
 
 .rule {
@@ -97,6 +113,7 @@
 }
 
 .plus:hover,
+.fold:hover,
 .item:hover {
 	background: var(--semantic-color-background-fill-ghost-hover);
 }

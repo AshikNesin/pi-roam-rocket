@@ -126,46 +126,14 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					</button>
 				</div>
 				{projects.map(([repository, own]) => (
-					<section data-rocket-project={repository} key={repository}>
-						<header className={styles.project}>
-							<span className={styles.projectName} title={repository}>
-								{repository.split("/")[1]}
-							</span>
-							<span className={styles.rule} />
-							<button
-								aria-label={`New task in ${repository}`}
-								className={styles.plus}
-								onClick={() => compose(repository)}
-								title={`New task in ${repository}`}
-								type="button"
-							>
-								+
-							</button>
-						</header>
-						{own.map((task) => (
-							<button
-								className={[
-									styles.item,
-									task.id === route.value.task ? styles.itemOpen : "",
-									task.status === "merged" ? styles.itemDone : "",
-								].join(" ")}
-								data-rocket-task={task.status}
-								key={task.id}
-								onClick={() => route.go({ task: task.id })}
-								type="button"
-							>
-								<span className={`${styles.dot} ${styles[task.status]}`} />
-								<span className={styles.itemText}>
-									<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
-									{task.status !== "merged" ? (
-										<span className={styles.itemMeta}>
-											{task.note !== "" ? task.note.split("\n")[0] : LABEL[task.status]}
-										</span>
-									) : null}
-								</span>
-							</button>
-						))}
-					</section>
+					<Project
+						key={repository}
+						onNew={() => compose(repository)}
+						onOpen={(task) => route.go({ task })}
+						open={route.value.task}
+						repository={repository}
+						tasks={own}
+					/>
 				))}
 			</nav>
 			<main className={styles.main}>
@@ -181,6 +149,98 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 				)}
 			</main>
 		</div>
+	);
+}
+
+/**
+ * A project in the rail: its live tasks, and its merged ones folded behind their count, so a project with a long
+ * history reads as the few tasks still moving. Its name folds the whole project.
+ */
+function Project({
+	repository,
+	tasks,
+	open,
+	onOpen,
+	onNew,
+}: {
+	readonly repository: string;
+	readonly tasks: readonly Task[];
+	readonly open: string | null;
+	readonly onOpen: (task: string) => void;
+	readonly onNew: () => void;
+}) {
+	const [folded, setFolded] = useState(false);
+	const [history, setHistory] = useState(false);
+	const live = tasks.filter((task) => task.status !== "merged");
+	const merged = tasks.filter((task) => task.status === "merged");
+	const waiting = live.filter((task) => task.status === "ready").length;
+	// The open task shows wherever it sits.
+	const shown = (list: readonly Task[], all: boolean) => list.filter((task) => all || task.id === open);
+	const row = (task: Task) => (
+		<button
+			className={[
+				styles.item,
+				task.id === open ? styles.itemOpen : "",
+				task.status === "merged" ? styles.itemDone : "",
+			].join(" ")}
+			data-rocket-task={task.status}
+			key={task.id}
+			onClick={() => onOpen(task.id)}
+			type="button"
+		>
+			<span className={`${styles.dot} ${styles[task.status]}`} />
+			<span className={styles.itemText}>
+				<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
+				{task.status !== "merged" ? (
+					<span className={styles.itemMeta}>
+						{task.note !== "" ? task.note.split("\n")[0] : LABEL[task.status]}
+					</span>
+				) : null}
+			</span>
+		</button>
+	);
+	return (
+		<section data-rocket-project={repository}>
+			<header className={styles.project}>
+				<button
+					aria-expanded={!folded}
+					className={styles.projectName}
+					onClick={() => setFolded(!folded)}
+					title={repository}
+					type="button"
+				>
+					{repository.split("/")[1]}
+				</button>
+				{folded && live.length > 0 ? (
+					<span className={waiting > 0 ? styles.need : undefined}>
+						{waiting > 0 ? `${waiting} need you` : `${live.length} moving`}
+					</span>
+				) : null}
+				<span className={styles.rule} />
+				<button
+					aria-label={`New task in ${repository}`}
+					className={styles.plus}
+					onClick={onNew}
+					title={`New task in ${repository}`}
+					type="button"
+				>
+					+
+				</button>
+			</header>
+			{shown(live, !folded).map(row)}
+			{merged.length > 0 && !folded ? (
+				<button
+					aria-expanded={history}
+					className={styles.fold}
+					data-rocket-merged={merged.length}
+					onClick={() => setHistory(!history)}
+					type="button"
+				>
+					{history ? "▾" : "▸"} {merged.length} merged
+				</button>
+			) : null}
+			{shown(merged, history && !folded).map(row)}
+		</section>
 	);
 }
 
