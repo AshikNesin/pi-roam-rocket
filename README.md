@@ -1,66 +1,63 @@
 # Rocket
 
+A minimal software factory for [Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam). You say what to
+build; an agent builds it and opens a pull request, a second agent with fresh eyes reviews it, and you merge.
+
 Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-rocket).
 
-Rocket is a software factory on Pi Roam: a written task becomes a verified, risk-tiered pull request. Pi Roam's
-agents are the generator; everything around them is verification. Version 1 runs one task at a time, through seven
-stations, with no way to skip a check.
+## Use it
 
-## The loop
+1. Open the **Rocket** app (the app switcher, or `/?app=rocket.app`).
+2. Type what should be built and the repository (`owner/name`). Press Enter.
+3. When the task turns green ("Ready for you"), read the **Diff** tab and press **Merge**.
 
-1. **Intake** — a task has a goal, 1 to 3 observable done-when checks and an out-of-scope line. A task with no check
-   or more than 3 is refused. Tasks queue.
-2. **Spec** — the run's session restates the done-when checks (`rocket__run__restate`); agents can never edit the
-   task.
-3. **Implement** — one Pi Roam session per run, on the project's sandbox machine, with credentials scoped to the
-   project's one repository.
-4. **Self-verify** — the agent records one observed result per check, a command with output and a screenshot, then a
-   verification stamp (`rocket__run__recordCheck`, `recordCommand`, `recordScreenshot`, `selfVerified`).
-5. **Gates** — the existing CI on your runner posts `POST /x/rocket/ci` with `{ run, status: "passed" | "failed",
-   url? }` (header `x-rocket-secret` when `ROCKET_CI_SECRET` is set); the result is posted into the session as a CI
-   card. Rocket adds no checks.
-6. **Review** — a fresh-context reviewer session reads the diff against the task and the repo's rules on main
-   (`rocket__run__reportReview`); findings are fixed or answered with `rocket__run__answerFinding`, at most 3 rounds.
-7. **Human gate** — `rocket__run__requestMerge` is parked by a gate: low tier merges on green, medium raises a merge
-   request showing the evidence, high tier additionally needs the Changes tab opened on the run page first. The
-   request is answered by a person in their Inbox (Approve / Send back with a review comment). An agent cannot
-   answer it.
+That is the whole interface. The repository is remembered, so the next task needs only its goal. To change course at
+any point, write to the builder in the task's chat; there is no separate "send back" step. **Stop** halts a task.
 
-A failed round goes back to implement. A third failed round stops the run for a person; checks are never weakened.
+## What happens in between
 
-## Things
+```text
+you: goal ──▶ Building ──done──▶ In review ──pass──▶ Ready for you ──Merge──▶ Merged
+                 ▲                    │
+                 └───── findings ─────┘
+```
 
-- **Rocket** (workspace kind `rocket.launchpad`) — the factory place; opens with the Rocket app.
-- **Project** (`rocket.project`) — the tag: repository, sandbox machine, model, extra high-tier paths, rules path.
-- **Task** (`rocket.task`) — goal, done-when checks (1 to 3), out of scope, project, status.
-- **Run** (`rocket.run`) — station, round, restated checks, evidence, stamp, tier, PR, CI, findings, outcome, cost,
-  reverted-at.
-- **Miss** (`rocket.miss`) — source run, what went wrong, level (architecture → types → lint → test → prose),
-  constraint task, proof.
+- **Building.** A Pi Roam session clones the repository, makes the change with tests, runs the repository's own
+  checks and the real thing, opens a pull request and waits for its CI.
+- **done.** The builder's only way forward is the `rocket__task__done` tool. The server asks GitHub itself and
+  refuses while the pull request's checks are failing or still running. The agent's word is not taken for it.
+- **In review.** A new session that never saw the builder's reasoning reads the pull request against the goal and
+  reports with `rocket__task__review`. Findings go back to the builder; after 3 rounds the task is handed to you with
+  the open findings shown, so nothing loops forever or dead-ends.
+- **Merge.** Only a person can merge. Agents get no tick for it, and a builder cannot review its own work: the server
+  takes the task from the calling session, never from an argument.
 
-## The console (`rocket.app`)
+Quality comes from those three checks: CI read by the server, an independent reviewer, and you. Everything else was
+removed.
 
-- **Board** — kanban: To do, In progress, In review, Waiting on you, Done (Stopped collapsed). Filter by project;
-  runner status in the rail.
-- **Queue** — write a task (the form refuses no check or more than 3), start a run, cancel a queued one.
-- **Run** — the product: done-when checks left, observed result right, evidence, CI, review findings, Chat and
-  Changes tabs (the built-in session frame), one-step Revert after merge.
-- **Run log** — counts lead with reverts and rounds; one row per finished run.
-- **Misses** — turn a revert into a constraint at the highest workable level; the constraint ships as a normal task.
-- **Rules** — projects (repository, sandbox machine, model, high-tier paths), the tier rule, and the CI webhook.
+## Requirements
 
-## An agent tool for a run
+- Pi Roam 1.11 (Node 26.15.1 or later) with a model provider.
+- [`gh`](https://cli.github.com) signed in (`gh auth login`) on the Pi's host and on the machine its sessions work
+  on: the agents clone, push and open the pull request with it; the server reads checks, reads the diff and merges
+  with it.
 
-Namespace `rocket__run` (code mode): `restate`, `recordCheck`, `recordCommand`, `recordScreenshot`, `selfVerified`,
-`openPr` (gated on evidence), `requestReview`, `answerFinding`, `reportReview` (reviewer only), `requestMerge`
-(gated), `failRound`.
+## Install
 
-## GitHub
+```sh
+pi-roam plugin install git:github.com/AshikNesin/pi-roam-rocket --yes
+```
 
-First-class GitHub support through the host's `gh` CLI: the Rules project form suggests repositories from the
-signed-in account (owner only, read-only fixed GETs, cached 10 minutes, visibility + description shown); CI can be
-posted to `POST /x/rocket/ci` or polled from the PR's checks; merging uses `gh pr merge` (set `ROCKET_OFFLINE=1` to
-record steps without the host). Sign in on the Pi with `gh auth login` (or `GH_TOKEN`) for suggestions and merges.
+## The pieces
+
+| File | What it is |
+| --- | --- |
+| `contract.ts` | The one kind, `rocket.task`, and the two tool calls. |
+| `server.ts` | The loop above, and the prompts the builder and the reviewer start with. |
+| `worker.ts` | The two agent tools. |
+| `github.ts` | Every call to `gh`: checks, diff, merge. |
+| `draw-diff.mjs` | Draws the pull request's diff with [Diffs](https://diffs.com) (`@pierre/diffs`). |
+| `app.tsx`, `app.module.css` | The app: a rail of tasks, the composer, a task's chat and diff. |
 
 ## Develop
 
@@ -68,5 +65,8 @@ record steps without the host). Sign in on the Pi with `gh auth login` (or `GH_T
 npm install --ignore-scripts
 npm run format
 npm run check
-npm test
+npm test               # the loop on a real Pi Roam server, a scripted model, GitHub left alone
+npm run test:browser   # the app in Chromium against a scripted gh (set CHROMIUM_BIN)
 ```
+
+`ROCKET_OFFLINE=1` leaves GitHub alone (checks read as passed, a merge is only recorded).

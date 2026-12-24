@@ -1,3 +1,17 @@
+## [2.0.0]
+
+Rebuilt from first principles: one screen, one kind, three checks.
+
+- The app is a composer ("What should be built?" and a repository), a rail of tasks, and a task's page with its chat,
+  its diff and a Merge button. A task starts the moment it is made.
+- A task goes Building, In review, Ready for you, Merged. The builder's `rocket__task__done` is refused by the server
+  while the pull request's checks are not green; a fresh reviewer session reports with `rocket__task__review`; only a
+  person merges.
+- The Diff tab draws the pull request's diff with Diffs (`@pierre/diffs`).
+- Removed: the launchpad, projects, the queue, runs, done-when checks, restatement, evidence records, risk tiers, the
+  merge request in the Inbox, the CI webhook, the run log, misses, reverts and the GitHub repository suggestions.
+  Things made by 1.x are not carried over.
+
 ## [1.0.0]
 
 ### Changed
