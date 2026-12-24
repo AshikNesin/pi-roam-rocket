@@ -11,10 +11,13 @@ Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-ro
 2. Type what should be built and the repository (`owner/name`). Press Enter.
 3. When the task turns green ("Ready for you"), read the **Diff** tab and press **Merge**.
 
-That is the whole interface. A repository is a project: the rail groups tasks under it, and its `+` starts the next
-task there, so that one needs only its goal. A project lists only the tasks still moving: merged ones fold behind
-their count, and a project's name folds the whole project. The top of the rail counts the tasks that need you. To change course at
-any point, write to the builder in the task's chat; there is no separate "send back" step. **Stop** halts a task.
+That is the whole loop. Around it:
+
+- **Home** has the composer, what is ready for you, what is working, and a card per project (a repository). A card
+  starts the next task in that project, so it needs only its goal.
+- **Feed** lists the tasks that wait for a decision, with Merge on the card, then the ones still moving, with Stop.
+- **The sidebar** sorts every task by where it stands: Needs you, Working, and Merged (folded). Search it, or narrow it
+  to one project. `N` starts a task and `/` searches from anywhere.
 
 ## What happens in between
 

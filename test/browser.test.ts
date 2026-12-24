@@ -126,12 +126,23 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		assert.match(await readFile(merged, "utf8"), /pr merge 7 --repo acme\/shop --squash/);
 		await browser.screenshot(join(SHOTS, "rocket-4-merged.png"));
 
-		// Tasks sit under their project, whose + starts the next one there: it needs only its goal.
-		await browser.click(`[data-rocket-project="acme/shop"] header button:last-child`);
-		await browser.settled("[data-rocket-goal]");
+		// Home again: the project's card starts the next task there, which needs only its goal.
+		await browser.click(`[data-rocket-nav="home"]`);
+		await browser.click(`[data-rocket-project="acme/shop"]`);
 		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/shop"`);
+		await browser.type("[data-rocket-goal]", "Refunds reach the customer's original card.");
+		await browser.enter();
+		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
+		const second = (await sessionOf("session")).result.value;
+		await (await remote(second))(async (ctx) => (await ctx.get(RocketRemote, {})).done({ pr: PR }, ctx));
+		await shows(`[data-rocket-open="reviewing"]:not([data-rocket-reviewer=""])`);
+		const again = (await sessionOf("reviewer")).result.value;
+		await (await remote(again))(async (ctx) =>
+			(await ctx.get(RocketRemote, {})).review({ pass: true, findings: "" }, ctx),
+		);
+		await shows(`[data-rocket-open="ready"]`);
 
-		// A task for another repository starts another project in the rail.
+		// A task for another repository starts another project.
 		await browser.click("[data-rocket-new]");
 		await browser.settled("[data-rocket-goal]");
 		await browser.call("Runtime.evaluate", {
@@ -139,13 +150,25 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		});
 		await browser.type("[data-rocket-goal]", "Fix the broken links in the guide.");
 		await browser.enter();
-		await shows(`[data-rocket-project="acme/docs"] [data-rocket-task="working"]`);
-		// The merged task is folded behind its count, and one click away.
-		await shows(`[data-rocket-project="acme/shop"] [data-rocket-merged="1"]`);
-		await browser.wait(`document.querySelector('[data-rocket-project="acme/shop"] [data-rocket-task]') === null`);
-		await browser.click(`[data-rocket-project="acme/shop"] [data-rocket-merged]`);
-		await shows(`[data-rocket-project="acme/shop"] [data-rocket-task="merged"]`);
-		await browser.screenshot(join(SHOTS, "rocket-5-projects.png"));
+		await shows(`[data-rocket-open="working"]`);
+
+		// The sidebar sorts by where a task stands; merged work is folded away.
+		await shows(`[data-rocket-section="ready"] [data-rocket-task="ready"]`);
+		await shows(`[data-rocket-section="working"] [data-rocket-task="working"]`);
+		await browser.wait(`document.querySelector('[data-rocket-section="merged"] [data-rocket-task]') === null`);
+		await browser.click(`[data-rocket-nav="home"]`);
+		await shows(`[data-rocket-project="acme/docs"]`);
+		await shows(`[data-rocket-need="1"]`);
+		await browser.screenshot(join(SHOTS, "rocket-5-home.png"));
+
+		// Feed: what waits for a decision, with the decision on the card.
+		await browser.click(`[data-rocket-nav="feed"]`);
+		await shows(`[data-rocket-feed] [data-rocket-card="ready"]`);
+		await browser.screenshot(join(SHOTS, "rocket-6-feed.png"));
+		await browser.click(`[data-rocket-card="ready"] button:last-of-type`);
+		await browser.wait(`document.querySelector('[data-rocket-card="ready"]') === null`);
+		await shows(`[data-rocket-need="0"]`);
+
 		const errors = browser.errors.filter((line) => !line.includes("reads "));
 		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
 	} finally {
