@@ -1,31 +1,53 @@
-// Rocket's console in a real browser: create the factory, add a project, see a task with no check refused, queue one
-// with a check, and see it on the board. Runs only when asked (PI_ROAM_BROWSER_TESTS=1 with CHROMIUM_BIN).
+// Rocket in a real browser, against a `gh` that answers from a script: type a goal and a repository, press Enter, and
+// the task's page opens; the builder's `done` and the reviewer's pass make it ready; the Diff tab draws the pull
+// request's diff; Merge merges. Runs only when asked (PI_ROAM_BROWSER_TESTS=1 with CHROMIUM_BIN).
 
 import assert from "node:assert/strict";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { chmod, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type PiRoamPrincipal,
+	type SessionId,
+} from "@earendil-works/pi-roam/v1";
 import {
 	BROWSER_SKIP,
 	DESKTOP,
 	owner as machineOwner,
 	openPage,
+	SHOTS,
 	TEST_MODEL_PROVIDER,
 	TEST_PLACES,
 } from "@earendil-works/pi-roam/v1/testing";
+import { RocketRemote } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const PR = "https://github.com/acme/shop/pull/7";
+const PATCH = `diff --git a/src/retry.ts b/src/retry.ts
+index 1111111..2222222 100644
+--- a/src/retry.ts
++++ b/src/retry.ts
+@@ -1,4 +1,5 @@
+ export async function charge(event: WebhookEvent) {
+-	await ledger.charge(event.amount);
++	if (await ledger.seen(event.id)) return;
++	await ledger.charge(event.amount, { idempotencyKey: event.id });
+ 	return ok();
+ }
+`;
 
 let scratch: string;
 let builtIn: string;
 let faux: string;
 let places: string;
+let merged: string;
 
 before(async () => {
-	scratch = await mkdtemp(join(tmpdir(), "rocket-builtins-"));
+	scratch = await mkdtemp(join(tmpdir(), "rocket-"));
 	const packageRoot = fileURLToPath(new URL("../node_modules/@earendil-works/pi-roam/", import.meta.url));
 	builtIn = join(scratch, "plugins");
 	await cp(join(packageRoot, "plugins"), builtIn, { recursive: true });
@@ -33,71 +55,92 @@ before(async () => {
 	await cp(TEST_MODEL_PROVIDER, faux, { recursive: true });
 	places = join(scratch, "test-places");
 	await cp(TEST_PLACES, places, { recursive: true });
+	// A gh that knows one green, open pull request, its diff, and writes down a merge.
+	merged = join(scratch, "merged");
+	await writeFile(join(scratch, "patch"), PATCH);
+	await writeFile(
+		join(scratch, "gh"),
+		`#!/bin/sh
+case "$2" in
+  view) echo '{"state":"OPEN","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
+  diff) cat "${join(scratch, "patch")}" ;;
+  merge) echo "$@" > "${merged}" ;;
+esac
+`,
+	);
+	await chmod(join(scratch, "gh"), 0o755);
+	process.env.PATH = `${scratch}:${process.env.PATH}`;
+	delete process.env.ROCKET_OFFLINE;
 });
 
-after(async () => {
-	if (scratch !== undefined) await rm(scratch, { recursive: true, force: true });
-});
+after(() => rm(scratch, { recursive: true, force: true }));
 
-const clickLink = (words: string) =>
-	`(() => { const found = [...document.querySelectorAll("a")].find((a) => a.textContent.trim().startsWith(${JSON.stringify(words)})); if (!found) throw new Error("no link " + ${JSON.stringify(words)}); found.click(); return true; })()`;
+it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BROWSER_SKIP }, async () => {
+	const page = await openPage(
+		{ plugins: [ROOT], shipped: [faux, places], builtIn, as: machineOwner, viewport: DESKTOP },
+		context,
+	);
+	try {
+		const { browser, server } = page;
+		const remote = async (session: string) => {
+			const client = await server.client({ kind: "worker", session: session as SessionId }, context);
+			return <T>(call: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => client.root(call, context);
+		};
+		const sessionOf = async (which: "session" | "reviewer") =>
+			(await browser.call("Runtime.evaluate", {
+				expression: `document.querySelector("[data-rocket-open]").dataset.${which === "session" ? "rocketSession" : "rocketReviewer"}`,
+				returnByValue: true,
+			})) as { result: { value: string } };
 
-it(
-	"makes the factory, a project, queues a task from the description alone and shows it on the board",
-	{ skip: BROWSER_SKIP },
-	async () => {
-		const page = await openPage(
-			{
-				plugins: [ROOT],
-				shipped: [faux, places],
-				builtIn,
-				as: (server, ctx) => machineOwner(server, ctx),
-				viewport: DESKTOP,
-			},
-			context,
+		await page.open("/?app=rocket.app");
+		await browser.settled("[data-rocket-goal]");
+		await browser.screenshot(join(SHOTS, "rocket-1-composer.png"));
+		await browser.type("[data-rocket-repo]", "acme/shop");
+		await browser.type("[data-rocket-goal]", "A retried webhook never charges twice.");
+		await browser.enter();
+		// A pulsing dot never settles: wait for what the page says instead.
+		const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
+		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
+		await browser.screenshot(join(SHOTS, "rocket-2-working.png"));
+
+		const builder = (await sessionOf("session")).result.value;
+		const answer = await (await remote(builder))(async (ctx) =>
+			(await ctx.get(RocketRemote, {})).done({ pr: PR }, ctx),
 		);
-		try {
-			const browser = page.browser;
-			// At Home with the Rocket app: no launchpad yet, so the app offers to create one.
-			await page.open("/?app=rocket.app");
-			await browser.settled("[data-rocket-create]");
-			await browser.click("[data-rocket-create]");
-			await browser.settled("[data-rocket-nav]");
-			await browser.settled("[data-rocket-queue]");
+		assert.equal(answer.ok, true, answer.message);
+		await shows(`[data-rocket-open="reviewing"]:not([data-rocket-reviewer=""])`);
+		const reviewer = (await sessionOf("reviewer")).result.value;
+		await (await remote(reviewer))(async (ctx) =>
+			(await ctx.get(RocketRemote, {})).review({ pass: true, findings: "" }, ctx),
+		);
+		await shows(`[data-rocket-open="ready"]`);
 
-			// Rules: add a project.
-			await browser.evaluate(clickLink("Rules"));
-			await browser.settled("[data-rocket-rules]");
-			await browser.settled("[data-rocket-project-form]");
-			await browser.type("[data-rocket-project-name]", "Shop");
-			await browser.type("[data-rocket-project-repo]", "acme/shop");
-			await browser.type("[data-rocket-project-machine]", "sandbox-1");
-			await browser.click("[data-rocket-add-project]");
-			await browser.settled("[data-rocket-project]");
+		await browser.click("[data-rocket-diff-tab]");
+		await browser.wait(
+			`document.querySelector("[data-rocket-diff] > div")?.shadowRoot?.textContent.includes("idempotencyKey")`,
+		);
+		await browser.screenshot(join(SHOTS, "rocket-3-ready-diff.png"));
 
-			// Queue: the description alone queues; checks and scope stay optional (derived from the goal).
-			await browser.evaluate(clickLink("Queue"));
-			await browser.settled("[data-rocket-task-form]");
-			await browser.type("[data-rocket-goal]", "A retried webhook never charges twice.");
-			await browser.click("[data-rocket-queue-task]");
-			await browser.settled("[data-rocket-queued]");
-			assert.match(await browser.text("[data-rocket-queued]"), /A retried webhook never charges twice/);
+		await browser.click("[data-rocket-merge]");
+		await shows(`[data-rocket-open="merged"]`);
+		assert.match(await readFile(merged, "utf8"), /pr merge 7 --repo acme\/shop --squash/);
+		await browser.screenshot(join(SHOTS, "rocket-4-merged.png"));
 
-			// Board: the queued task is in To do.
-			await browser.evaluate(clickLink("Board"));
-			await browser.settled("[data-rocket-task-card]");
-			assert.match(await browser.text("[data-rocket-board]"), /A retried webhook never charges twice/);
-
-			// Landing at Home with the Rocket app: the rocket made above shows its dashboard right there.
-			await page.open("/?app=rocket.app");
-			await browser.settled("[data-rocket-app]");
-			await browser.settled("[data-rocket-nav]");
-			await browser.settled("[data-rocket-queue]");
-			assert.match(await browser.text("[data-rocket-queue]"), /A retried webhook never charges twice/);
-			const errors = browser.errors.filter((line) => !line.includes("reads "));
-			assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
-		} finally {
-			await page.close(context);
-		}
-	},
-);
+		// The second task needs only its goal: the repository is remembered.
+		await browser.click("[data-rocket-new]");
+		await browser.settled("[data-rocket-goal]");
+		assert.equal(
+			(
+				(await browser.call("Runtime.evaluate", {
+					expression: `document.querySelector("[data-rocket-repo]").value`,
+					returnByValue: true,
+				})) as { result: { value: string } }
+			).result.value,
+			"acme/shop",
+		);
+		const errors = browser.errors.filter((line) => !line.includes("reads "));
+		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
+	} finally {
+		await page.close(context);
+	}
+});

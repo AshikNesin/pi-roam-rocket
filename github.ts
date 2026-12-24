@@ -1,86 +1,67 @@
-// GitHub first-class support: repository suggestions through the host's gh CLI (read-only, fixed GETs), and helpers
-// shared with the git adapter. Only the Pi owner may list repositories; the list is cached for ten minutes.
+// The only code that talks to GitHub, through the `gh` CLI signed in on the Pi's host. `ROCKET_OFFLINE=1` (tests, or a
+// host without gh) skips every call: checks read as passed, the diff as empty, and a merge is recorded only.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-const run = promisify(execFile);
-const TTL = 10 * 60_000;
+const exec = promisify(execFile);
 
-/** The cached lifetime of a repository snapshot. */
-export const GITHUB_TTL = TTL;
-
-export interface GithubRepository {
-	readonly name: string;
-	readonly visibility: string;
-	readonly description: string;
+async function gh(args: readonly string[]): Promise<string> {
+	const { stdout } = await exec("gh", [...args], {
+		timeout: 60_000,
+		maxBuffer: 20 * 1024 * 1024,
+		windowsHide: true,
+		env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" },
+	});
+	return stdout;
 }
 
-export interface GithubDiscovery {
-	readonly repos: GithubRepository[];
-	readonly notice: string;
+/** Whether GitHub is left alone. */
+export function offline(): boolean {
+	return process.env.ROCKET_OFFLINE === "1";
 }
 
-/** A friendly line for a gh failure (auth vs other). */
-function noticeOf(error: unknown): string {
-	const text = String((error as { stderr?: string })?.stderr ?? (error as Error)?.message ?? error);
-	if (/auth login|not logged into|no oauth token|HTTP 401/i.test(text))
-		return "GitHub CLI is not signed in on this Pi — run `gh auth login` in a terminal, then refresh.";
-	return `GitHub could not list repositories: ${text.split("\n")[0]!.slice(0, 180)}`;
+/** A pull request as its URL names it; `undefined` when `url` is no pull request's. */
+export function parsePr(url: string): { repository: string; number: number } | undefined {
+	const found = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(url);
+	return found === null ? undefined : { repository: found[1]!, number: Number(found[2]) };
 }
 
-/**
- * Lists the GitHub repositories of the signed-in gh account (up to 300, newest first). Fixed GETs only: nothing a
- * page sends reaches gh.
- */
-export async function listGithubRepos(): Promise<GithubDiscovery> {
-	const seen = new Map<string, GithubRepository>();
-	try {
-		for (let page = 1; page <= 3; page++) {
-			const { stdout } = await run(
-				"gh",
-				[
-					"api",
-					"--hostname",
-					"github.com",
-					"--method",
-					"GET",
-					`user/repos?visibility=all&affiliation=owner,collaborator,organization_member&sort=updated&direction=desc&per_page=100&page=${page}`,
-					"--jq",
-					"map({id,full_name,visibility,description})",
-				],
-				{
-					timeout: 15_000,
-					maxBuffer: 1024 * 1024,
-					windowsHide: true,
-					env: {
-						...process.env,
-						GH_PROMPT_DISABLED: "1",
-						GH_NO_UPDATE_NOTIFIER: "1",
-						GH_NO_EXTENSION_UPDATE_NOTIFIER: "1",
-					},
-				},
-			);
-			const data: unknown = JSON.parse(stdout);
-			if (!Array.isArray(data))
-				return { repos: [...seen.values()], notice: "GitHub returned an unexpected answer." };
-			for (const row of data) {
-				const name = typeof row?.full_name === "string" ? row.full_name : "";
-				if (!/^[-a-z0-9]{1,39}\/[a-z0-9._-]{1,100}$/i.test(name)) continue;
-				const visibility = ["private", "public", "internal"].includes(row?.visibility) ? row.visibility : "private";
-				const description =
-					typeof row?.description === "string"
-						? row.description
-								.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
-								.trim()
-								.slice(0, 200)
-						: "";
-				seen.set(name.toLowerCase(), { name, visibility, description });
-			}
-			if (data.length < 100) break;
-		}
-		return { repos: [...seen.values()], notice: "" };
-	} catch (error) {
-		return { repos: [], notice: noticeOf(error) };
-	}
+/** What a pull request's checks say, from GitHub's own states. A repository with no checks passes. */
+export function checksOf(states: readonly string[]): "passed" | "failed" | "pending" {
+	const all = states.map((one) => one.toUpperCase());
+	const bad = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
+	if (all.some((one) => bad.includes(one))) return "failed";
+	if (all.every((one) => ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(one))) return "passed";
+	return "pending";
+}
+
+/** Whether the pull request is open, and what its checks say. Throws gh's own words when it can't be read. */
+export async function prChecks(
+	repository: string,
+	number: number,
+): Promise<{ open: boolean; checks: "passed" | "failed" | "pending" }> {
+	if (offline()) return { open: true, checks: "passed" };
+	const out = await gh(["pr", "view", String(number), "--repo", repository, "--json", "state,statusCheckRollup"]);
+	const data = JSON.parse(out) as {
+		state?: string;
+		statusCheckRollup?: { conclusion?: string; status?: string; state?: string }[];
+	};
+	const rows = data.statusCheckRollup ?? [];
+	return {
+		open: data.state === "OPEN",
+		checks: checksOf(rows.map((row) => String(row.conclusion || row.state || row.status || ""))),
+	};
+}
+
+/** The pull request's diff as a patch. */
+export async function prDiff(repository: string, number: number): Promise<string> {
+	if (offline()) return "";
+	return gh(["pr", "diff", String(number), "--repo", repository]);
+}
+
+/** Squash-merges the pull request and deletes its branch. */
+export async function mergePr(repository: string, number: number): Promise<void> {
+	if (offline()) return;
+	await gh(["pr", "merge", String(number), "--repo", repository, "--squash", "--delete-branch"]);
 }
