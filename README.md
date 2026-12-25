@@ -140,6 +140,8 @@ pi-roam plugin install git:github.com/AshikNesin/pi-roam-rocket --yes
 
 ## Develop
 
+`ROCKET_MAC=1 npm run test:browser` runs the browser test as a Mac, pressing ⌘P where it otherwise presses Ctrl+P.
+
 The screenshots in `docs/screenshots` come from the browser test: run it with `PI_ROAM_SHOTS=<folder>` set and copy
 the ones that changed.
 

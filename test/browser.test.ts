@@ -98,6 +98,12 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 			})) as { result: { value: string } };
 
 		const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
+		if (process.env.ROCKET_MAC === "1")
+			await browser.call("Emulation.setUserAgentOverride", {
+				userAgent:
+					"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+				platform: "MacIntel",
+			});
 		await page.open("/?app=rocket.app");
 		await browser.settled("[data-rocket-goal]");
 		await browser.screenshot(join(SHOTS, "rocket-1-composer.png"));
@@ -271,7 +277,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 					key,
 					code: `Key${key.toUpperCase()}`,
 					windowsVirtualKeyCode: code,
-					modifiers: 2,
+					modifiers: process.env.ROCKET_MAC === "1" ? 4 : 2,
 				});
 		};
 		await chord("p", 80);
