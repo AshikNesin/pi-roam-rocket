@@ -1,3 +1,9 @@
+## [2.11.0]
+
+- Quick tasks, for the small things: switch the composer to Quick and the agent just does it and comes back to you. No
+  pull request is asked for, nobody reviews, there is nothing to merge; you answer to carry on, or press Done. A
+  repository is optional (such tasks are in Scratch).
+
 ## [2.10.0]
 
 - Files attach to a new task: the Home composer is Pi Roam's own (attach with +, a paste or a drop; mentions with @).

@@ -38,6 +38,7 @@ import {
 	type Activity,
 	type Attention,
 	type FileDiff,
+	type Mode,
 	type Status,
 	type TaskFields,
 	TaskKind,
@@ -83,11 +84,12 @@ const READ = [
 	"waiting",
 	"said",
 	"doing",
-] as const satisfies readonly (keyof (TaskFields & Usage & Attention & Activity))[];
+	"quick",
+] as const satisfies readonly (keyof (TaskFields & Usage & Attention & Activity & Mode))[];
 
 // biome-ignore lint/suspicious/noExplicitAny: a held thing's ticks are read loosely on the page
 export type Can = any;
-export type Task = Pick<TaskFields & Usage & Attention & Activity, (typeof READ)[number]> & {
+export type Task = Pick<TaskFields & Usage & Attention & Activity & Mode, (typeof READ)[number]> & {
 	readonly id: string;
 	readonly can: Can;
 };
@@ -109,6 +111,12 @@ const LABEL: Record<Stand, string> = {
 	merged: "Merged",
 	stopped: "Stopped",
 };
+/** A quick task builds nothing to review or merge: it works, it is its person's turn, it is done. */
+const QUICK_LABEL: Partial<Record<Stand, string>> = { working: "Working", waiting: "Your turn", merged: "Done" };
+/** How a task stands, in its person's words. */
+const labelOf = (task: Task): string => (task.quick ? QUICK_LABEL[standOf(task)] : undefined) ?? LABEL[standOf(task)];
+/** Whether its person can close it now: a quick task that came back to them. */
+const closes = (task: Task) => task.quick && standOf(task) === "waiting" && task.can.edit !== undefined;
 
 /** The pages kept under Settings, each a tab there. */
 const UNDER_SETTINGS = [
@@ -153,7 +161,9 @@ function placeOf(root: WorkspaceId | null, path: AppProps<Screen>["path"]): Work
 }
 
 export const titleOf = (goal: string) => goal.split("\n")[0]!.slice(0, 80);
-export const nameOf = (repository: string) => repository.split("/")[1] ?? repository;
+/** A project's short name; a task with no repository is in Scratch. */
+export const nameOf = (repository: string) =>
+	repository === "" ? "Scratch" : (repository.split("/")[1] ?? repository);
 
 /** How long ago, in a sidebar's width: "now", "5m", "3h", "2d". */
 export function ago(at: number): string {
@@ -243,7 +253,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 		if (before === null || notify !== "granted" || !document.hidden) return;
 		for (const task of calling) {
 			if (before.has(`${task.id}:${standOf(task)}`)) continue;
-			const note = new Notification(`${LABEL[standOf(task)]}: ${titleOf(task.goal)}`, {
+			const note = new Notification(`${labelOf(task)}: ${titleOf(task.goal)}`, {
 				body: task.waiting ? task.said.slice(0, 200) : nameOf(task.repository),
 				tag: task.id,
 			});
@@ -394,7 +404,8 @@ function SideRow({
 	const action = useAction();
 	const stand = standOf(task);
 	const pull = pullOf(task.pr);
-	const quick = task.can.edit === undefined ? null : stand === "ready" ? "merge" : moves(task) ? "stop" : null;
+	const quick =
+		task.can.edit === undefined ? null : stand === "ready" || closes(task) ? "merge" : moves(task) ? "stop" : null;
 	return (
 		<div className={open ? `${styles.item} ${styles.itemOpen}` : styles.item}>
 			<button
@@ -411,7 +422,7 @@ function SideRow({
 						<Doing task={task} />
 					) : (
 						<span className={styles.word} data-tone={stand}>
-							{inTree ? LABEL[stand] : `${nameOf(task.repository)} · ${LABEL[stand]}`}
+							{inTree ? labelOf(task) : `${nameOf(task.repository)} · ${labelOf(task)}`}
 						</span>
 					)}
 				</span>
@@ -425,7 +436,7 @@ function SideRow({
 					onClick={() => void action.run((ctx) => task.can.edit[quick]({}, ctx))}
 					type="button"
 				>
-					{quick === "merge" ? "Merge" : "Stop"}
+					{quick === "stop" ? "Stop" : task.quick ? "Done" : "Merge"}
 				</button>
 			) : null}
 			{pull !== undefined ? (
@@ -666,7 +677,7 @@ function Row({ task, go, children }: { readonly task: Task; readonly go: Go; rea
 					<Avatar repository={task.repository} />
 					{nameOf(task.repository)}
 				</span>
-				<span className={styles.rowMeta}>{LABEL[standOf(task)]}</span>
+				<span className={styles.rowMeta}>{labelOf(task)}</span>
 				<span className={styles.age}>{ago(task.startedAt)}</span>
 			</button>
 			{children}
@@ -809,14 +820,14 @@ function Feed({
 		return (
 			<article className={styles.feedCard} data-rocket-card={stand} key={task.id}>
 				<Row go={go} task={task}>
-					{stand === "ready" && task.can.edit !== undefined ? (
+					{(stand === "ready" && task.can.edit !== undefined) || closes(task) ? (
 						<button
 							className={styles.primary}
 							disabled={action.pending}
 							onClick={() => void action.run((ctx) => task.can.edit.merge({}, ctx))}
 							type="button"
 						>
-							Merge
+							{task.quick ? "Done" : "Merge"}
 						</button>
 					) : null}
 					{task.status !== "ready" && task.status !== "merged" && task.status !== "stopped" && task.can.edit ? (
@@ -1013,6 +1024,12 @@ function Composer({
 	const Field = useComponent(PiComposer);
 	const [typed, setTyped] = useState<string | null>(null);
 	const [model, setModel] = useState<ModelChoice | null>(null);
+	// Quick: just do it and come back, for the small things. Remembered, since a person mostly works one way.
+	const [quick, setQuick] = useState(() => localStorage.getItem("rocket.quick") === "1");
+	const flip = () => {
+		localStorage.setItem("rocket.quick", quick ? "0" : "1");
+		setQuick(!quick);
+	};
 	// The project picked, else the one worked in last, until the person types another: a task needs only its goal.
 	const repository = typed ?? repositories[0] ?? "";
 	const hold = useWorkspace(place, [] as const);
@@ -1032,9 +1049,9 @@ function Composer({
 			.map((part) => (typeof part === "string" ? part : `@${part.label}`))
 			.join("")
 			.trim();
-		if (repository.trim() === "") throw new Error("Pick a repository first.");
+		if (!quick && repository.trim() === "") throw new Error("Pick a repository first.");
 		if (make === undefined) throw new Error("You can't start tasks here.");
-		const input = { goal, repository: repository.trim(), ...(model !== null ? { model } : {}) };
+		const input = { goal, repository: repository.trim(), quick, ...(model !== null ? { model } : {}) };
 		const made = await make.makeThing({ kind: TaskKind.name, name: titleOf(goal), input }, context);
 		const task = (made as { thing: string }).thing;
 		onStarted(task);
@@ -1048,7 +1065,11 @@ function Composer({
 			{Field === undefined ? null : (
 				<Field
 					draft={`rocket.new/${place}`}
-					placeholder="Describe the change. Rocket builds it, tests it, has it reviewed and hands you a pull request."
+					placeholder={
+						quick
+							? "Ask for something small. It gets done and comes back to you: no review, nothing to merge."
+							: "Describe the change. Rocket builds it, tests it, has it reviewed and hands you a pull request."
+					}
 					send={send}
 					slots={SLOTS}
 					where={where}
@@ -1063,9 +1084,25 @@ function Composer({
 						known={repositories}
 						name="repo"
 						onChange={setTyped}
+						placeholder={quick ? "No repository" : "Pick a repository"}
 						value={repository}
 					/>
 				</div>
+				<button
+					aria-pressed={quick}
+					className={styles.mode}
+					data-rocket-quick-mode=""
+					onClick={flip}
+					title={
+						quick
+							? "Quick: it just does it and comes back. Press for a built, reviewed pull request."
+							: "Build: a reviewed pull request to merge. Press for quick, small things."
+					}
+					type="button"
+				>
+					<BoltIcon />
+					Quick
+				</button>
 				<ModelPicker
 					addProvidersAt={PI_WORKSPACE}
 					models={models}
@@ -1104,7 +1141,7 @@ function TaskView({ task }: { readonly task: Task }) {
 					</h1>
 					<span className={`${styles.dot} ${styles[standOf(task)]}`} />
 					<span data-rocket-status="">
-						{LABEL[standOf(task)]}
+						{labelOf(task)}
 						{task.status === "working" && task.round > 0 ? ` · fixing review round ${task.round}` : ""}
 					</span>
 					<Avatar repository={task.repository} />
@@ -1153,6 +1190,18 @@ function TaskView({ task }: { readonly task: Task }) {
 						type="button"
 					>
 						{action.pending ? "Merging…" : "Merge"}
+					</button>
+				) : null}
+				{task.quick && task.status !== "merged" && task.can.edit !== undefined ? (
+					<button
+						className={closes(task) ? styles.primary : styles.quiet}
+						data-rocket-done=""
+						disabled={action.pending}
+						onClick={() => call("merge")}
+						title="Close this quick task"
+						type="button"
+					>
+						Done
 					</button>
 				) : null}
 			</header>

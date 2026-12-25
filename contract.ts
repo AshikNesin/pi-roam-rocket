@@ -89,6 +89,18 @@ export type Attention = Static<typeof Attention>;
 const ActivityState = {
 	doing: str(),
 };
+/**
+ * How a task is worked: `quick`, the agent just does it and comes back to its person (no pull request asked for, no
+ * reviewer, nothing to merge: the person closes it); else built, reviewed and merged.
+ */
+const ModeState = {
+	quick: bool(),
+};
+/** How a task is worked (see `ModeState`). */
+export const Mode = obj(ModeState);
+/** How a task is worked (see `Mode`). */
+export type Mode = Static<typeof Mode>;
+
 /** A task's activity (see `ActivityState`). */
 export const Activity = obj(ActivityState);
 /** A task's activity (see `Activity`). */
@@ -102,8 +114,10 @@ export type FileDiff = Static<typeof FileDiff>;
 /** What a person gives: what to build, in which repository (owner/name), and optionally with which model. */
 export const TaskInput = obj({
 	goal: str({ min: 1, max: 20000 }),
-	repository: str({ min: 3, max: 300 }),
+	/** Left empty by a quick task that needs no repository. */
+	repository: str({ max: 300 }),
 	model: opt(ModelChoiceOrNull),
+	quick: opt(bool()),
 });
 /** A task's make input (see `TaskInput`). */
 export type TaskInput = Static<typeof TaskInput>;
@@ -125,9 +139,9 @@ export type TaskChange = Static<typeof TaskChange>;
  * forward is the `done` and `review` tools, which the server checks).
  */
 export const TaskKind = rocketPlugin.thing("task", {
-	version: 5,
+	version: 6,
 	make: { atLeast: { people: editor, agents: admin } },
-	state: { ...TaskState, ...UsageState, ...AttentionState, ...ActivityState },
+	state: { ...TaskState, ...UsageState, ...AttentionState, ...ActivityState, ...ModeState },
 	input: TaskInput,
 	methods: {
 		/** The pull request's diff, a file at a time, drawn by Diffs (diffs.com) on the server; none before there is one. */
@@ -166,6 +180,7 @@ export const TaskKind = rocketPlugin.thing("task", {
 				"waiting",
 				"said",
 				"doing",
+				"quick",
 				"waitingAt",
 				"diff",
 			],

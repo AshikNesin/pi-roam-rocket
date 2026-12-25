@@ -127,6 +127,20 @@ removed.
   on: the agents clone, push and open the pull request with it; the server reads checks, reads the diff and merges
   with it.
 
+## Quick tasks
+
+Not everything deserves a pull request, a reviewer and a merge. Switch the composer to **Quick** (the bolt beside the
+project) and ask for something small: a question about the code, a rename, a one-line fix, something with no repository
+at all. The agent just does it and comes back to you:
+
+- no pull request is asked for (for a change to code it still opens one, and never merges it), nobody reviews, and there
+  is nothing to merge;
+- when its turn ends the task is **Your turn**, with what it said: answer to carry on in the same conversation, or press
+  **Done** to close it;
+- the repository is optional; a task without one is in **Scratch**.
+
+![A quick task](docs/screenshots/quick-task.png)
+
 ## Updates
 
 When Pi Roam's update check finds a newer Rocket, the owner sees "Update available" at the end of the status line,
