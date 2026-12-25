@@ -6,8 +6,6 @@ you merge.
 
 [![Rocket demo](docs/demo/poster.jpg)](docs/demo/rocket.mp4)
 
-![Rocket's Home: the composer, what needs you, and a card per project](docs/screenshots/home.png)
-
 ## Install
 
 You need:
@@ -27,6 +25,8 @@ Then open the **Rocket** app from Pi Roam's app switcher, or go to `/?app=rocket
 1. On **Home**, pick a repository and type what should be built. Press Enter.
 2. Wait. The task moves through Building and In review by itself.
 3. When it says **Ready for you**, read the **Diff** tab and press **Merge**.
+
+![Home: the composer, what needs you, and a card per project](docs/screenshots/home.webp)
 
 The repository field completes from the repositories the Pi's `gh` sign-in can reach. Only the Pi's owner gets that
 list; anyone can type a name as `owner/name`. Files can be attached with **+**, by pasting or by dropping them on the
@@ -48,7 +48,7 @@ goal ──▶ Building ──done──▶ In review ──pass──▶ Ready 
   Its findings go back to the builder. After 3 rounds the task comes to you with the open findings shown.
 - **Merge.** Only a person can merge. An agent cannot, and a builder cannot review its own work.
 
-![A task's diff with Merge](docs/screenshots/diff.png)
+![A task's diff with Merge](docs/screenshots/diff.webp)
 
 ## Quick tasks
 
@@ -62,7 +62,7 @@ Press **Quick** (the bolt under the composer) before you send. Then:
 - When its turn ends, the task says **Your turn** with what the agent said. Reply to continue, or press **Done**.
 - The repository is optional. Tasks without one are listed under **Scratch**.
 
-![A quick task](docs/screenshots/quick-task.png)
+![A quick task](docs/screenshots/quick-task.webp)
 
 ## Projects
 
@@ -73,14 +73,12 @@ at the right, the repository's GitHub link, the project's threads and its instru
 tab in the sidebar or from the project's card on Home. To open a repository you have no tasks in yet, use **Add a
 project** under the Projects tab. A project is only remembered once it has a task or instructions.
 
-![A project's page](docs/screenshots/project.png)
+![A project's page](docs/screenshots/project.webp)
 
 **Instructions** are text you write once per project: how to run and test it, conventions, what to leave alone. Every
 new task in that project gets them along with its goal. They are stored on the Pi, not in the repository; the
 repository's own `AGENTS.md` or `CLAUDE.md` is still read by the agent. Only the Pi's owner can edit them, on the
 project's page or under **Settings → Projects**.
-
-![Project instructions](docs/screenshots/projects.png)
 
 ## When a task needs you
 
@@ -93,7 +91,7 @@ A task needs you when:
 In the last case the task shows **Waiting on you** with the agent's last words. Answer on the task's page or on its
 Inbox card, and it carries on.
 
-![A task waiting on its person](docs/screenshots/waiting.png)
+![A task waiting on its person](docs/screenshots/waiting.webp)
 
 Ways to find out without watching:
 
@@ -120,11 +118,20 @@ A working task shows what its session is doing right now (for example "Running n
 Rocket draws the whole window, so Pi Roam's own top bar and account menu are hidden while it is open. Light or dark
 follows Pi Roam's Theme setting.
 
-| | |
-| --- | --- |
-| ![Inbox](docs/screenshots/feed.png) **Inbox** | ![Board](docs/screenshots/board.png) **Board** |
-| ![Automations](docs/screenshots/automations.png) **Automations** | ![Stats](docs/screenshots/stats.png) **Stats** |
-| ![The command palette](docs/screenshots/palette.png) **Palette** | ![The Board in the dark scheme](docs/screenshots/board-dark.png) **Dark** |
+<table>
+  <tr>
+    <td width="50%"><b>Board</b><br><br><img src="docs/screenshots/board.webp" alt="Board"></td>
+    <td width="50%"><b>Board, dark</b><br><br><img src="docs/screenshots/board-dark.webp" alt="Board, dark"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Automations</b><br><br><img src="docs/screenshots/automations.webp" alt="Automations"></td>
+    <td width="50%"><b>Stats</b><br><br><img src="docs/screenshots/stats.webp" alt="Stats"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Project instructions</b><br><br><img src="docs/screenshots/instructions.webp" alt="Project instructions"></td>
+    <td width="50%"><b>Command palette</b><br><br><img src="docs/screenshots/palette.webp" alt="Command palette"></td>
+  </tr>
+</table>
 
 ## Updates
 
@@ -197,11 +204,13 @@ npm test               # the server on a real Pi Roam test server with a scripte
 npm run test:browser   # the app in Chromium against a scripted gh (set CHROMIUM_BIN)
 ```
 
+The pictures in `docs/screenshots` are stills from [`scripts/demo`](scripts/demo/README.md).
+
 Options for the browser test:
 
 | Variable | Effect |
 | --- | --- |
-| `PI_ROAM_SHOTS=<folder>` | Saves screenshots there. Those in `docs/screenshots` are copied from such a run. |
+| `PI_ROAM_SHOTS=<folder>` | Saves screenshots there. |
 | `ROCKET_THEME=dark` or `light` | Sets Pi Roam's theme choice. |
 | `ROCKET_DARK=1` | Runs on a device that prefers dark. |
 | `ROCKET_MAC=1` | Runs as a Mac, pressing ⌘P instead of Ctrl+P. |
