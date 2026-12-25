@@ -1,3 +1,7 @@
+## [2.19.0]
+
+- Rocket has its own logo, in the sidebar and in Pi Roam's app switcher. The bolt now only means a quick task.
+
 ## [2.18.1]
 
 - A new task's agent is told its goal once. Since 2.16.0 it was told twice, so it took an extra turn on every task and

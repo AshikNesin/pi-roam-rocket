@@ -27,7 +27,7 @@
 		justify-items: center; opacity: 0;
 	}
 	#mark { width: 132px; height: 132px; border-radius: 34px; background: #fbf9f5; display: grid; place-items: center; }
-	#mark svg { width: 76px; color: #14110f; }
+	#mark svg { width: 84px; color: #14110f; }
 	#end h1 { font-size: 104px; font-weight: 650; letter-spacing: -0.045em; line-height: 1; margin-top: 44px; }
 	#end p { font-size: 36px; margin-top: 26px; color: #b8b0a6; letter-spacing: -0.01em; }
 	#end code { font: 500 28px Niphra, sans-serif; margin-top: 64px; color: #fbf9f5; }
@@ -38,14 +38,13 @@
 </div>
 <div id="caption"></div>
 <div id="end">
-	<div id="mark"><svg viewBox="0 -960 960 960" fill="currentColor"><path id="bolt"/></svg></div>
+	<div id="mark"><svg viewBox="0 0 64 64" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"><path d="M56 8C40 8 29 12 21 20L9 32H32V55L44 43C52 35 56 24 56 8Z"/><path d="M12 42H22V52H12Z"/></svg></div>
 	<h1>Rocket</h1>
 	<p>A software factory for Pi Roam</p>
 	<code>github.com/AshikNesin/pi-roam-rocket</code>
 </div>
 <script type="module">
-	const { marks, times, files, bolt } = await (await fetch("/film.json")).json();
-	document.querySelector("#bolt").setAttribute("d", bolt);
+	const { marks, times, files } = await (await fetch("/film.json")).json();
 	const named = (prefix) => files.filter((one) => one.startsWith(`${prefix}-`)).sort();
 	const at = (still, target) => {
 		const box = marks[still][target];
