@@ -47,12 +47,24 @@ import { checksOf, parsePr, sameCommit } from "../github.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
-import { newerOf } from "../update.ts";
+import { CHECK_EVERY, checkDue, newerOf } from "../update.ts";
+import { plain } from "../words.ts";
 
 process.env.ROCKET_OFFLINE = "1";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PR = "https://github.com/acme/shop/pull/7";
+
+it("says an agent's words without Markdown's marks", () => {
+	assert.equal(
+		plain(
+			"## Done\n\n- Opened [pull request 9](https://github.com/acme/shop/pull/9)\n- **All** of `npm test` passes",
+		),
+		"Done\n\n- Opened pull request 9\n- All of npm test passes",
+	);
+	assert.equal(plain("```sh\nnpm test\n```"), "npm test");
+	assert.equal(plain("2 ** 3, snake_case, a[0] and [x] stay"), "2 ** 3, snake_case, a[0] and [x] stay");
+});
 
 it("reads a pull request's URL and its checks", () => {
 	assert.equal(sameCommit("9f2c41d", "9f2c41d07be1"), true);
@@ -780,6 +792,15 @@ it("keeps what a session is doing on its task, without counting it as spending",
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 100]);
 	await tell({ tokens: 10, micros: 0 });
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 110]);
+});
+
+it("asks for an update check when the last is old, unless checks are off or one runs", () => {
+	const now = 1_800_000_000_000;
+	const checks = { lastRunAt: now - CHECK_EVERY, automatic: true, running: false };
+	assert.equal(checkDue(checks, now), true);
+	assert.equal(checkDue({ ...checks, lastRunAt: now - CHECK_EVERY + 1 }, now), false);
+	assert.equal(checkDue({ ...checks, automatic: false }, now), false);
+	assert.equal(checkDue({ ...checks, running: true }, now), false);
 });
 
 it("finds a newer Rocket among the plugin sources", () => {

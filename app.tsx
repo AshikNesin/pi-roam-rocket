@@ -48,6 +48,7 @@ import {
 import { Palette } from "./palette.tsx";
 import { ProofPage } from "./proof.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
+import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
 import {
 	ApiView,
@@ -60,6 +61,7 @@ import {
 	UpdateNotice,
 	useFailures,
 } from "./views.tsx";
+import { plain } from "./words.ts";
 
 const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api", "settings"] as const;
 type View = (typeof VIEWS)[number];
@@ -305,8 +307,8 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	);
 	const told = useRef<ReadonlySet<string> | null>(null);
 	useEffect(() => {
-		const plain = document.title.replace(/^\(\d+\) /, "");
-		document.title = waiting > 0 ? `(${waiting}) ${plain}` : plain;
+		const bare = document.title.replace(/^\(\d+\) /, "");
+		document.title = waiting > 0 ? `(${waiting}) ${bare}` : bare;
 		const calling = tasks.filter(needs);
 		const before = told.current;
 		told.current = new Set(calling.map((task) => `${task.id}:${standOf(task)}`));
@@ -315,7 +317,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 		for (const task of calling) {
 			if (before.has(`${task.id}:${standOf(task)}`)) continue;
 			const note = new Notification(`${labelOf(task)}: ${titleOf(task.goal)}`, {
-				body: task.waiting ? task.said.slice(0, 200) : nameOf(task.repository),
+				body: task.waiting ? plain(task.said).slice(0, 200) : nameOf(task.repository),
 				tag: task.id,
 			});
 			note.onclick = () => {
@@ -934,7 +936,11 @@ function Feed({
 						</button>
 					) : null}
 				</Row>
-				{words !== "" ? <pre className={styles.feedNote}>{words}</pre> : null}
+				{words !== "" ? (
+					<div className={styles.feedNote}>
+						<Said text={words} />
+					</div>
+				) : null}
 				{moves(task) && task.doing !== "" ? (
 					<p className={styles.feedNote}>
 						<Doing task={task} />
@@ -1002,7 +1008,7 @@ function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go
 								<span className={styles.badge}>{own.length}</span>
 							</h2>
 							{own.map((task) => {
-								const words = (standOf(task) === "waiting" ? task.said : task.note).trim();
+								const words = plain(standOf(task) === "waiting" ? task.said : task.note);
 								return (
 									<article className={styles.ticket} data-rocket-ticket={standOf(task)} key={task.id}>
 										<button
@@ -1427,13 +1433,13 @@ function TaskView({
 			) : null}
 			{standOf(task) === "waiting" ? (
 				<div className={styles.note} data-rocket-waiting="">
-					{task.said}
+					<Said text={task.said} />
 					{task.can.edit !== undefined ? <Reply task={task} /> : null}
 				</div>
 			) : task.note !== "" ? (
-				<pre className={styles.note} data-rocket-note="">
-					{task.note}
-				</pre>
+				<div className={styles.note} data-rocket-note="">
+					<Said text={task.note} />
+				</div>
 			) : null}
 			<ErrorLine text={action.error} />
 			<div className={styles.body}>

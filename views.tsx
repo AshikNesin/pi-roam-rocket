@@ -6,29 +6,51 @@ import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf, useWorkspaceId } from "./app.tsx";
 import { type Automation, type Every, type Failure, type Project, RocketAdmin, type Scope } from "./contract.ts";
 import { RepoPicker } from "./repo-picker.tsx";
 import { inWords, upcomingOf } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
-import { newerOf, type Source } from "./update.ts";
+import { checkDue, newerOf, type Source } from "./update.ts";
 
 const NONE = {} as const;
 const ADMIN = ["automations", "failures", "keys", "base", "pushover", "projects"] as const;
 
-const SOURCES = ["sources"] as const;
+const SOURCES = ["sources", "updates"] as const;
 
 /**
  * A newer Rocket, said quietly at the page's foot with the press that installs it: Pi Roam's own update of the plugin's
  * source, then this page loaded again to run it. For the owner only (plugins are theirs); nothing for anyone else, or
- * while Rocket is the newest its source's last check found.
+ * while Rocket is the newest its source's last check found. Pi Roam looks once a day; an open Rocket asks it to look
+ * again when that was a while ago: as it opens, as its person comes back to it, and while it stays open.
  */
 export function UpdateNotice() {
 	const action = useAction();
 	const hold = useHeld(ControlPlugins, NONE, SOURCES);
 	const [stood, setStood] = useState<string | null>(null);
+	const checking = useAction();
+	const look = useRef(() => {});
+	look.current = () => {
+		if (hold.kind !== "ready" || document.hidden || checking.pending) return;
+		if (!checkDue(hold.held.data.updates, Date.now())) return;
+		const can = hold.held.plain as Can;
+		// One that fails (no network) says nothing: the next look tries again.
+		void checking.run((ctx) => can.checkUpdates({}, ctx));
+	};
+	const ready = hold.kind === "ready";
+	useEffect(() => {
+		if (!ready) return;
+		const now = () => look.current();
+		now();
+		const timer = setInterval(now, 5 * 60_000);
+		document.addEventListener("visibilitychange", now);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", now);
+		};
+	}, [ready]);
 	if (hold.kind !== "ready") return null;
 	// A followed list comes as its rows; read either shape, so a change of Pi Roam's never stops the page for a notice.
 	const held = hold.held.data.sources as unknown as

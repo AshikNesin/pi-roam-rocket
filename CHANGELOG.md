@@ -1,3 +1,10 @@
+## [2.15.2]
+
+- **Update available** shows up within half an hour of a new version. Rocket relied on Pi Roam's own check, which runs
+  once a day; now it asks for one when it opens, when you come back to it, and while it stays open.
+- What an agent says reads properly outside its chat too: links, lists and code in the "Your turn" box, the Inbox and
+  the review findings on a Proof page, and plain text on the board and in notifications.
+
 ## [2.15.1]
 
 - Saving instructions on a project's own page says that they were saved.

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import styles from "./app.module.css";
 import { ago, type Task } from "./app.tsx";
 import type { Checked, Evidence, ProofEntry } from "./contract.ts";
+import { Said } from "./said.tsx";
 
 /** Where the task stands, in one sentence that claims no more than was shown. */
 function verdictOf(task: Task, review: ProofEntry | undefined): { tone: "ready" | "waiting" | "none"; text: string } {
@@ -212,7 +213,11 @@ export function ProofPage({ task }: { readonly task: Task }) {
 						Review round {review.round} · {review.pass ? "passed" : "sent back"} · {ago(review.at)}{" "}
 						<Commit entry={review} />
 					</h2>
-					{review.findings !== "" ? <pre className={styles.proofFindings}>{review.findings}</pre> : null}
+					{review.findings !== "" ? (
+						<div className={styles.proofFindings}>
+							<Said text={review.findings} />
+						</div>
+					) : null}
 					<Gallery files={review.seen} task={task} />
 					<Checks rows={review.checked} />
 				</section>

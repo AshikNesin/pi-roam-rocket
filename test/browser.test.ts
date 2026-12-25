@@ -277,9 +277,18 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
 		const asking = (await sessionOf("session")).result.value;
 		await (await remote(asking))(async (ctx) =>
-			(await ctx.get(RocketRemote, {})).idle({ said: "The guide links to two domains. Which one is current?" }, ctx),
+			(await ctx.get(RocketRemote, {})).idle(
+				{
+					said: "The guide links to two domains, see [the list](https://example.com/list):\n\n- `docs.acme.io`\n- `docs.acme.dev`\n\nWhich one is current?",
+				},
+				ctx,
+			),
 		);
 		await browser.wait(`document.querySelector("[data-rocket-waiting]")?.textContent.includes("Which one")`);
+		// Drawn as its chat draws it: a link, a list and code, with none of Markdown's marks.
+		await shows(`[data-rocket-waiting] a[href="https://example.com/list"]`);
+		await browser.wait(`document.querySelectorAll("[data-rocket-waiting] li code").length === 2`);
+		await browser.wait(`!/[*\`]|\\]\\(/.test(document.querySelector("[data-rocket-said]").innerText)`);
 		await shows(`[data-rocket-need="2"]`);
 		await browser.wait(`document.title.startsWith("(2) ")`);
 		await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("spec.txt")`);
