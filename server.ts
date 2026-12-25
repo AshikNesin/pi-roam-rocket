@@ -69,6 +69,7 @@ import manifest from "./plugin.json" with { type: "json" };
 import { rocketPlugin } from "./plugin.ts";
 import { knownZone, nextRun, parseTime } from "./schedule.ts";
 import { statsOf } from "./stats.ts";
+import { plain } from "./words.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
 
@@ -409,7 +410,7 @@ export default defineFacet((host) => {
 			/** Tells the person's phone, if Pushover is set up; never holds the task up. */
 			const phone = (what: string, words: string, ctx: Root) =>
 				void store
-					.push({ title: `${what}: ${titleOf(info.value.value.goal)}`, message: words }, ctx)
+					.push({ title: `${what}: ${titleOf(info.value.value.goal)}`, message: plain(words) }, ctx)
 					.catch(() => {});
 			const calls = Object.fromEntries(
 				ATTENTION.map((key) => [key, () => self.derive([attention.value], ([now]) => now[key])]),
