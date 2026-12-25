@@ -1,3 +1,9 @@
+## [2.21.0]
+
+- Settings takes the page: Back and a column of sections, then the open page. On a phone the sections sit in a row
+  above it. General, Projects, Automations, Stats and API stay where they were.
+- The sidebar's foot shows the name of the person signed in, beside Settings.
+
 ## [2.20.1]
 
 - An automation that could not start is in the Inbox and its count again, with the reason. 2.20.0 left it out.

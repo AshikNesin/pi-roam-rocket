@@ -475,7 +475,8 @@ try {
 	await away();
 	await shoot("r-waiting", {}, 900);
 	const settings = async (page: string) => {
-		await browser.click(`[data-rocket-nav="settings"]`);
+		if (await browser.evaluate(`document.querySelector('[data-rocket-nav="settings"]') !== null`))
+			await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.click(`[data-rocket-nav="${page}"]`);
 	};
 	await settings("automations");
@@ -493,6 +494,7 @@ try {
 	await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
 	await away();
 	await shoot("r-instructions", {}, 600);
+	await browser.click(`[data-rocket-settings-back]`);
 	await browser.click(`[data-rocket-nav="home"]`);
 	await shows("[data-rocket-composer]");
 	for (const type of ["keyDown", "keyUp"])

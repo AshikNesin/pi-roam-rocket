@@ -7,6 +7,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	AddIcon,
 	type AppProps,
+	ArrowBackIcon,
 	ArrowUpwardIcon,
 	BoltIcon,
 	ChevronRightIcon,
@@ -24,6 +25,7 @@ import {
 	useComponent,
 	useHeld,
 	useHeldEach,
+	useMe,
 	useThings,
 	useWorkspace,
 	ViewAgendaIcon,
@@ -171,7 +173,7 @@ const labelOf = (task: Task): string => (task.quick ? QUICK_LABEL[standOf(task)]
 /** Whether its person can close it now: a quick task that came back to them. */
 const closes = (task: Task) => task.quick && standOf(task) === "waiting" && task.can.edit !== undefined;
 
-/** The pages kept under Settings, each a tab there. */
+/** The pages kept under Settings, each a section of its own. */
 const UNDER_SETTINGS = [
 	["settings", "General"],
 	["projects", "Projects"],
@@ -179,6 +181,16 @@ const UNDER_SETTINGS = [
 	["stats", "Stats"],
 	["api", "API"],
 ] as const satisfies readonly (readonly [View, string])[];
+
+/** Settings sections, grouped as a column beside the page they open. */
+const SETTINGS_GROUPS: readonly { readonly label: string; readonly views: readonly View[] }[] = [
+	{ label: "You", views: ["settings"] },
+	{ label: "Rocket", views: ["projects", "automations", "stats", "api"] },
+];
+
+const settingsLabel = (view: View) => UNDER_SETTINGS.find(([one]) => one === view)?.[1] ?? view;
+const underSettings = (screen: Screen) =>
+	(screen.project ?? null) === null && screen.task === null && UNDER_SETTINGS.some(([view]) => view === screen.view);
 
 /** The sidebar's sections, the ones that want a person first. */
 const SECTIONS: readonly { readonly key: string; readonly title: string; readonly has: readonly Stand[] }[] = [
@@ -392,6 +404,12 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	useCommand(RocketSearch, () => setPalette((open) => !open));
 	useCommand(RocketNewTask, () => go({ view: "home", task: null }));
 	const paletteKeys = useCommandKeys(RocketSearch);
+	const settingsOpen = underSettings(screen);
+	// Where Back from Settings goes: the last page that was not Settings.
+	const leftFrom = useRef<Screen>({ view: "home", task: null });
+	useEffect(() => {
+		if (!settingsOpen) leftFrom.current = screen;
+	}, [screen, settingsOpen]);
 	useEffect(() => {
 		const onKey = (event: globalThis.KeyboardEvent) => {
 			const typing =
@@ -403,6 +421,12 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 				setPalette((open) => !open);
 				return;
 			}
+			if (settingsOpen && event.key === "Escape" && !palette) {
+				if (document.querySelector('[role="menu"], [role="listbox"]')) return;
+				event.preventDefault();
+				go(leftFrom.current);
+				return;
+			}
 			if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
 			if (event.key === "/") search.current?.focus();
 			else if (event.key === "n") go({ view: "home", task: null });
@@ -411,39 +435,32 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [go]);
+	}, [go, palette, settingsOpen]);
 	return (
-		<div className={styles.app} data-rocket-app="" style={{ "--top-end": `${topEnd}px` } as CSSProperties}>
+		<div
+			className={styles.app}
+			data-rocket-app=""
+			data-rocket-settings={settingsOpen ? "" : undefined}
+			style={{ "--top-end": `${topEnd}px` } as CSSProperties}
+		>
 			{palette ? (
 				<Palette close={() => setPalette(false)} compose={compose} go={go} projects={projects} tasks={tasks} />
 			) : null}
-			<Sidebar
-				compose={compose}
-				go={go}
-				projects={projects}
-				screen={screen}
-				search={search}
-				tasks={tasks}
-				waiting={waiting}
-			/>
+			{settingsOpen ? (
+				<SettingsNav go={go} leave={() => go(leftFrom.current)} screen={screen} />
+			) : (
+				<Sidebar
+					compose={compose}
+					go={go}
+					projects={projects}
+					screen={screen}
+					search={search}
+					tasks={tasks}
+					waiting={waiting}
+				/>
+			)}
 			<div className={styles.stage}>
-				<main className={styles.main}>
-					{inProject === null && open === undefined && UNDER_SETTINGS.some(([view]) => view === screen.view) ? (
-						<div className={styles.settingsTabs} role="tablist">
-							{UNDER_SETTINGS.map(([view, label]) => (
-								<button
-									aria-pressed={screen.view === view}
-									className={styles.tab}
-									data-rocket-nav={view === "settings" ? "settings-general" : view}
-									key={view}
-									onClick={() => go({ view, task: null })}
-									type="button"
-								>
-									{label}
-								</button>
-							))}
-						</div>
-					) : null}
+				<main className={settingsOpen ? `${styles.main} ${styles.settingsMain}` : styles.main}>
 					{inProject !== null ? (
 						<ProjectPage
 							go={go}
@@ -789,13 +806,10 @@ function Sidebar({
 				</div>
 			)}
 			<div className={styles.sideFoot}>
+				<SideWho />
 				<button
 					aria-label="Settings"
-					className={
-						screen.task === null && UNDER_SETTINGS.some(([view]) => view === screen.view)
-							? `${styles.navIcon} ${styles.navOpen}`
-							: styles.navIcon
-					}
+					className={styles.navIcon}
 					data-rocket-nav="settings"
 					onClick={() => go({ view: "settings", task: null })}
 					title="Settings: automations, stats, API"
@@ -803,6 +817,49 @@ function Sidebar({
 				>
 					<SettingsIcon />
 				</button>
+			</div>
+		</nav>
+	);
+}
+
+/** The signed-in person's name, from Pi Roam; nothing while it loads or when there is no name. */
+function SideWho() {
+	const me = useMe();
+	const name = me?.kind === "person" ? me.name.trim() : "";
+	if (name === "") return <span className={styles.sideWho} />;
+	return (
+		<span className={styles.sideWho} data-rocket-who={name} title={name}>
+			{name}
+		</span>
+	);
+}
+
+/** Settings takes over the sidebar: Back, then the sections in a column. */
+function SettingsNav({ screen, go, leave }: { readonly screen: Screen; readonly go: Go; readonly leave: () => void }) {
+	return (
+		<nav aria-label="Settings" className={`${styles.side} ${styles.settingsSide}`}>
+			<button className={styles.settingsBack} data-rocket-settings-back="" onClick={leave} type="button">
+				<ArrowBackIcon />
+				Back
+			</button>
+			<div className={styles.settingsNav}>
+				{SETTINGS_GROUPS.map((group) => (
+					<section aria-label={group.label} key={group.label}>
+						<h2 className={styles.settingsGroup}>{group.label}</h2>
+						{group.views.map((view) => (
+							<button
+								aria-current={screen.view === view ? "page" : undefined}
+								className={screen.view === view ? `${styles.nav} ${styles.navOpen}` : styles.nav}
+								data-rocket-nav={view === "settings" ? "settings-general" : view}
+								key={view}
+								onClick={() => go({ view, task: null })}
+								type="button"
+							>
+								<span>{settingsLabel(view)}</span>
+							</button>
+						))}
+					</section>
+				))}
 			</div>
 		</nav>
 	);

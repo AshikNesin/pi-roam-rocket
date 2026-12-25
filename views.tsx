@@ -662,9 +662,9 @@ function ThemeSetting() {
 	const [theme, setTheme] = usePreference(Theme);
 	const action = useAction();
 	return (
-		<>
+		<section aria-label="Appearance" className={styles.settingsBlock}>
 			<h2 className={styles.heading}>Appearance</h2>
-			<div className={styles.fields}>
+			<div className={styles.settingsRow}>
 				<span className={styles.grow}>
 					{theme === "system"
 						? "Light or dark, as your device is set."
@@ -685,7 +685,7 @@ function ThemeSetting() {
 				</fieldset>
 			</div>
 			<ErrorLine text={action.error} />
-		</>
+		</section>
 	);
 }
 
@@ -716,99 +716,103 @@ export function SettingsView({
 		await test();
 	};
 	return (
-		<Page lede="How Rocket looks, and how it reaches you when a task needs you." title="Settings">
+		<Page lede="How Rocket looks, and how it reaches you when a task needs you." title="General">
 			<ThemeSetting />
 			<VersionSetting />
-			<h2 className={styles.heading}>This browser</h2>
-			<div className={styles.fields}>
-				<span className={styles.grow}>
-					{notify === "granted"
-						? "Notifications are on while a Rocket tab is open."
-						: notify === "denied"
-							? "Notifications are blocked for this site in the browser's settings."
-							: "Shows a notification while a Rocket tab is open in the background."}
-				</span>
-				{notify === "default" ? (
-					<button
-						className={styles.quiet}
-						onClick={() => void Notification.requestPermission().then(setNotify)}
-						type="button"
-					>
-						Turn on
-					</button>
-				) : null}
-			</div>
-			<h2 className={styles.heading}>Pushover</h2>
-			{admin.data === undefined ? (
-				<p className={styles.none}>{admin.wait}</p>
-			) : (
-				<div data-rocket-pushover={admin.data.pushover ? "on" : "off"}>
-					<p className={styles.pageLede}>
-						Reaches your phone with nothing open. From{" "}
-						<a href="https://pushover.net" rel="noreferrer" target="_blank">
-							pushover.net
-						</a>
-						, give your user key and the API token of an application you made there. They stay on this Pi and are
-						not shown again.
-					</p>
-					{admin.data.pushover ? (
-						<div className={styles.fields}>
-							<span className={styles.grow}>
-								<span className={`${styles.dot} ${styles.ready} ${styles.inline}`} /> Pushover is set up.
-							</span>
-							<button className={styles.quiet} disabled={action.pending} onClick={test} type="button">
-								Send a test
-							</button>
-							<button
-								className={`${styles.quiet} ${styles.danger}`}
-								disabled={action.pending}
-								onClick={() => void action.run((ctx) => admin.plain.removePushover({}, ctx))}
-								type="button"
-							>
-								Remove
-							</button>
-						</div>
-					) : (
-						<div className={styles.fields}>
-							<input
-								aria-label="User key"
-								autoComplete="off"
-								className={styles.field}
-								data-rocket-pushover-user=""
-								onChange={(event) => setUser(event.currentTarget.value)}
-								placeholder="Your user key"
-								type="password"
-								value={user}
-							/>
-							<input
-								aria-label="API token"
-								autoComplete="off"
-								className={`${styles.field} ${styles.grow}`}
-								data-rocket-pushover-token=""
-								onChange={(event) => setToken(event.currentTarget.value)}
-								placeholder="Application API token"
-								type="password"
-								value={token}
-							/>
-							<button
-								className={styles.primary}
-								data-rocket-pushover-save=""
-								disabled={action.pending || user.trim() === "" || token.trim() === ""}
-								onClick={save}
-								type="button"
-							>
-								Save and test
-							</button>
-						</div>
-					)}
-					{tested !== null ? (
-						<p className={styles.none} data-rocket-pushover-tested="">
-							{tested}
-						</p>
+			<section aria-label="This browser" className={styles.settingsBlock}>
+				<h2 className={styles.heading}>This browser</h2>
+				<div className={styles.settingsRow}>
+					<span className={styles.grow}>
+						{notify === "granted"
+							? "Notifications are on while a Rocket tab is open."
+							: notify === "denied"
+								? "Notifications are blocked for this site in the browser's settings."
+								: "Shows a notification while a Rocket tab is open in the background."}
+					</span>
+					{notify === "default" ? (
+						<button
+							className={styles.quiet}
+							onClick={() => void Notification.requestPermission().then(setNotify)}
+							type="button"
+						>
+							Turn on
+						</button>
 					) : null}
-					<ErrorLine text={action.error} />
 				</div>
-			)}
+			</section>
+			<section aria-label="Pushover" className={styles.settingsBlock}>
+				<h2 className={styles.heading}>Pushover</h2>
+				{admin.data === undefined ? (
+					<p className={styles.none}>{admin.wait}</p>
+				) : (
+					<div data-rocket-pushover={admin.data.pushover ? "on" : "off"}>
+						<p className={styles.pageLede}>
+							Reaches your phone with nothing open. From{" "}
+							<a href="https://pushover.net" rel="noreferrer" target="_blank">
+								pushover.net
+							</a>
+							, give your user key and the API token of an application you made there. They stay on this Pi and
+							are not shown again.
+						</p>
+						{admin.data.pushover ? (
+							<div className={styles.settingsRow}>
+								<span className={styles.grow}>
+									<span className={`${styles.dot} ${styles.ready} ${styles.inline}`} /> Pushover is set up.
+								</span>
+								<button className={styles.quiet} disabled={action.pending} onClick={test} type="button">
+									Send a test
+								</button>
+								<button
+									className={`${styles.quiet} ${styles.danger}`}
+									disabled={action.pending}
+									onClick={() => void action.run((ctx) => admin.plain.removePushover({}, ctx))}
+									type="button"
+								>
+									Remove
+								</button>
+							</div>
+						) : (
+							<div className={styles.fields}>
+								<input
+									aria-label="User key"
+									autoComplete="off"
+									className={styles.field}
+									data-rocket-pushover-user=""
+									onChange={(event) => setUser(event.currentTarget.value)}
+									placeholder="Your user key"
+									type="password"
+									value={user}
+								/>
+								<input
+									aria-label="API token"
+									autoComplete="off"
+									className={`${styles.field} ${styles.grow}`}
+									data-rocket-pushover-token=""
+									onChange={(event) => setToken(event.currentTarget.value)}
+									placeholder="Application API token"
+									type="password"
+									value={token}
+								/>
+								<button
+									className={styles.primary}
+									data-rocket-pushover-save=""
+									disabled={action.pending || user.trim() === "" || token.trim() === ""}
+									onClick={save}
+									type="button"
+								>
+									Save and test
+								</button>
+							</div>
+						)}
+						{tested !== null ? (
+							<p className={styles.none} data-rocket-pushover-tested="">
+								{tested}
+							</p>
+						) : null}
+						<ErrorLine text={action.error} />
+					</div>
+				)}
+			</section>
 		</Page>
 	);
 }
