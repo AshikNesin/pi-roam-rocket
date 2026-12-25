@@ -290,7 +290,7 @@ export function Automations({
 					<div className={styles.bar}>
 						<ModelPicker
 							addProvidersAt={PI_WORKSPACE}
-							models={offered.kind === "ready" ? offered.rows : undefined}
+							models={offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : []}
 							onChange={setModel}
 							onNone={() => setModel(null)}
 							value={model}
