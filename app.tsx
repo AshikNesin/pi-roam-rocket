@@ -254,7 +254,7 @@ function placeOf(root: WorkspaceId | null, path: AppProps<Screen>["path"]): Work
 	return PI_WORKSPACE;
 }
 
-export const titleOf = (goal: string) => goal.split("\n")[0]!.slice(0, 80);
+export const titleOf = (goal: string) => goal.split("\n")[0]!;
 /** A project's short name; a task with no repository is in Scratch. */
 export const nameOf = (repository: string) =>
 	repository === "" ? "Scratch" : (repository.split("/")[1] ?? repository);
@@ -268,23 +268,25 @@ export function ago(at: number): string {
 	return `${Math.round(minutes / (60 * 24))}d`;
 }
 
-/** A project's colour, the same wherever its name shows: told apart at a glance. */
-/** A project's two letters: the first of its name's first two words, or its first two letters. */
-export function lettersOf(repository: string): string {
-	const parts = nameOf(repository)
-		.split(/[^\p{L}\p{N}]+/u)
-		.filter((part) => part !== "");
-	const letters = parts.length > 1 ? `${parts[0]![0]}${parts[1]![0]}` : (parts[0] ?? "?").slice(0, 2);
-	return letters.toUpperCase();
-}
-
-/** A project's badge: its two letters in its own colour, and how a task of it stands, if given. */
-export function Avatar({ repository, stand }: { readonly repository: string; readonly stand?: string }) {
-	let hash = 0;
-	for (const letter of repository) hash = (hash * 31 + letter.charCodeAt(0)) % 360;
+/** A project's mark: one quiet repository glyph, and how a task of it stands, if given. */
+export function Avatar({ stand }: { readonly repository: string; readonly stand?: string }) {
 	return (
-		<span aria-hidden="true" className={styles.avatar} style={{ "--hue": String(hash) } as CSSProperties}>
-			<span>{lettersOf(repository)}</span>
+		<span aria-hidden="true" className={styles.avatar}>
+			<svg
+				aria-hidden="true"
+				fill="none"
+				height="1em"
+				stroke="currentColor"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				strokeWidth="1.25"
+				viewBox="0 0 16 16"
+				width="1em"
+			>
+				<path d="M4.2 2.6h6.4c.7 0 1.2.5 1.2 1.2v8.4c0 .7-.5 1.2-1.2 1.2H5.1A1.5 1.5 0 0 1 3.6 11.9V4.1A1.5 1.5 0 0 1 5.1 2.6" />
+				<path d="M5.4 2.6v10.8" />
+				<path d="M7.3 5.4h3.2M7.3 7.6h2.4" />
+			</svg>
 			{stand !== undefined ? <i className={`${styles.dot} ${styles[stand]}`} /> : null}
 		</span>
 	);
@@ -410,9 +412,8 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 		setPicked(repository);
 		go({ view: "home", task: null });
 	};
-	// N starts a task and / searches, from anywhere that isn't a text field.
-	const search = useRef<HTMLInputElement>(null);
-	// Rocket's palette opens on its command's key (mod+P; mod+K is Pi Roam's own menu, which lists the command too).
+	// Rocket's palette opens on its command's key, mod+K. / opens the same palette, from anywhere that isn't a text
+	// field, Settings included.
 	const topEnd = useTopEnd();
 	useChrome(false);
 	const [palette, setPalette] = useState(false);
@@ -430,7 +431,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 			const typing =
 				event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
 			// With Pi Roam's chrome hidden its page commands are off, so the palette's key is read here too.
-			if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p") {
+			if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
 				if (event.defaultPrevented) return;
 				event.preventDefault();
 				setPalette((open) => !open);
@@ -443,7 +444,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 				return;
 			}
 			if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
-			if (event.key === "/") search.current?.focus();
+			if (event.key === "/") setPalette(true);
 			else if (event.key === "n") go({ view: "home", task: null });
 			else return;
 			event.preventDefault();
@@ -469,7 +470,8 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					go={go}
 					projects={projects}
 					screen={screen}
-					search={search}
+					search={() => setPalette(true)}
+					searchKeys={paletteKeys}
 					tasks={tasks}
 					waiting={waiting}
 				/>
@@ -534,9 +536,9 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					) : null}
 					<span className={styles.keys}>
 						<button className={styles.keyHint} onClick={() => setPalette(true)} type="button">
-							<kbd>{paletteKeys ?? "Search"}</kbd> tasks and commands
+							<kbd>{paletteKeys ?? "/"}</kbd> tasks and commands
 						</button>
-						<kbd>N</kbd> new task <kbd>/</kbd> search
+						<kbd>N</kbd> new task
 					</span>
 					<UpdateNotice settings={() => go({ view: "settings", task: null })} />
 				</footer>
@@ -616,6 +618,7 @@ function Sidebar({
 	go,
 	compose,
 	search,
+	searchKeys,
 }: {
 	/** How many things wait for this person: the Inbox's count. */
 	readonly waiting: number;
@@ -624,16 +627,13 @@ function Sidebar({
 	readonly screen: Screen;
 	readonly go: Go;
 	readonly compose: (repository: string | null) => void;
-	readonly search: React.RefObject<HTMLInputElement | null>;
+	readonly search: () => void;
+	readonly searchKeys: string | null;
 }) {
-	const [query, setQuery] = useState("");
 	const [tab, setTab] = useState<"threads" | "projects">("threads");
 	const [folded, setFolded] = useState<readonly string[]>(["merged"]);
 	const [adding, setAdding] = useState("");
-	const words = query.trim().toLowerCase();
-	const shown = tasks.filter(
-		(task) => words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words),
-	);
+	const shown = tasks;
 	const fold = (key: string) =>
 		setFolded(folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
 	const rows = (own: readonly Task[], inTree = false) =>
@@ -641,8 +641,8 @@ function Sidebar({
 
 	const group = (section: (typeof SECTIONS)[number], big: boolean) => {
 		const own = shown.filter((task) => section.has.includes(standOf(task)));
-		// A search opens every group; the open task shows even in a folded one.
-		const closed = folded.includes(section.key) && words === "";
+		// The open task shows even in a folded group.
+		const closed = folded.includes(section.key);
 		if (own.length === 0) return null;
 		return (
 			<section className={big ? styles.groupEnd : undefined} data-rocket-section={section.key} key={section.key}>
@@ -689,19 +689,17 @@ function Sidebar({
 				>
 					<AddIcon />
 				</button>
+				<button
+					aria-label="Search tasks and commands"
+					className={styles.navIcon}
+					data-rocket-search=""
+					onClick={search}
+					title={`Search (${searchKeys ?? "/"})`}
+					type="button"
+				>
+					<SearchIcon />
+				</button>
 			</div>
-			<label className={styles.search}>
-				<SearchIcon />
-				<input
-					aria-label="Search tasks"
-					onChange={(event) => setQuery(event.currentTarget.value)}
-					placeholder="Search"
-					ref={search}
-					type="search"
-					value={query}
-				/>
-				<kbd>/</kbd>
-			</label>
 			{/* The two places a person works from, by name; the other pages are the icons at the foot. */}
 			<div className={styles.sideNav}>
 				{[
@@ -744,16 +742,15 @@ function Sidebar({
 				<div className={styles.lists}>
 					<section data-rocket-section="ready">
 						{rows(inbox)}
-						{inbox.length === 0 && words === "" ? <p className={styles.none}>Nothing needs you.</p> : null}
+						{inbox.length === 0 ? <p className={styles.none}>Nothing needs you.</p> : null}
 					</section>
 					{group(SECTIONS[1]!, false)}
 					{group(SECTIONS[2]!, true)}
-					{tasks.length > 0 && shown.length === 0 ? <p className={styles.none}>No task matches.</p> : null}
 				</div>
 			) : (
 				<div className={styles.lists} data-rocket-projects={projects.length}>
 					{trees.map(({ repository, own, need, working }) => {
-						const closed = folded.includes(repository) && words === "";
+						const closed = folded.includes(repository);
 						const open = closed ? own.filter((task) => task.id === screen.task) : own;
 						return (
 							<section className={styles.treeGroup} data-rocket-tree={repository} key={repository}>
@@ -1077,7 +1074,11 @@ function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go
 				{COLUMNS.map((column) => {
 					const own = tasks.filter((task) => column.has.includes(standOf(task)));
 					return (
-						<section className={styles.column} data-rocket-column={column.key} key={column.key}>
+						<section
+							className={own.length === 0 ? `${styles.column} ${styles.columnEmpty}` : styles.column}
+							data-rocket-column={column.key}
+							key={column.key}
+						>
 							<h2 className={styles.columnHead}>
 								<span className={`${styles.dot} ${styles[column.has[0]!]}`} />
 								{column.title}
@@ -1221,7 +1222,7 @@ function Composer({
 					placeholder={
 						quick
 							? "Ask for something small. It gets done and comes back to you: no review, nothing to merge."
-							: "Describe the change. Rocket builds it, tests it, has it reviewed and hands you a pull request."
+							: "Describe the change."
 					}
 					send={send}
 					slots={SLOTS}
@@ -1393,7 +1394,7 @@ function TaskView({
 			<header className={styles.head}>
 				<div className={styles.meta}>
 					<h1 className={styles.title} title={task.goal}>
-						{titleOf(task.goal)}
+						{task.goal.split("\n")[0]}
 					</h1>
 					<span className={`${styles.dot} ${styles[standOf(task)]}`} />
 					<span data-rocket-status="">
@@ -1401,10 +1402,14 @@ function TaskView({
 						{task.status === "working" && task.round > 0 ? ` · fixing review round ${task.round}` : ""}
 					</span>
 					<Avatar repository={task.repository} />
-					<span>{task.repository}</span>
+					<span className={styles.repoName}>{task.repository}</span>
 					<PullChip task={task} />
 					{task.tokens > 0 ? (
-						<span data-rocket-spent={task.tokens} title="Tokens and cost of this task's sessions">
+						<span
+							className={styles.spent}
+							data-rocket-spent={task.tokens}
+							title="Tokens and cost of this task's sessions"
+						>
 							{tokensText(task.tokens)} tokens{task.micros > 0 ? ` · ${costText(task.micros)}` : ""}
 						</span>
 					) : null}

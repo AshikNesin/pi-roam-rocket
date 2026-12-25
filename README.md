@@ -95,7 +95,7 @@ You find out from:
 | --- | --- |
 | **Inbox** | What waits for you, and what is closed. The same requests as Pi Roam's own Inbox. |
 | **Board** | Every task in a column by state. |
-| **Search** | `/` filters the sidebar. ⌘P or Ctrl+P jumps to any task, page or project. `N` starts a new task. |
+| **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any task, page or project. `N` starts a new task. |
 | **Automations** | Tasks that start on a schedule. |
 | **Stats** | Tasks, merges, time to merge, tokens and cost. |
 | **Appearance** | System, Light or Dark. |

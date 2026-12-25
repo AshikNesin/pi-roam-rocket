@@ -485,7 +485,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		})) as { result: { value: number } };
 		assert.equal(read.result.value, 4);
 
-		// The command palette: mod+P from anywhere, a few letters, Enter. (Mod+K is Pi Roam's own menu.)
+		// The command palette: mod+K from anywhere, a few letters, Enter.
 		const chord = async (key: string, code: number) => {
 			for (const type of ["keyDown", "keyUp"])
 				await browser.call("Input.dispatchKeyEvent", {
@@ -496,7 +496,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 					modifiers: process.env.ROCKET_MAC === "1" ? 4 : 2,
 				});
 		};
-		await chord("p", 80);
+		await chord("k", 75);
 		await shows("[data-rocket-palette]");
 		await shows(`[data-rocket-command="page:board"]`);
 		await browser.screenshot(join(SHOTS, "rocket-12-palette.png"));
@@ -505,16 +505,58 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.enter();
 		await shows("[data-rocket-board]");
 		await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
-		await chord("p", 80);
+		await chord("k", 75);
 		await shows("[data-rocket-palette]");
 		await browser.type("[data-rocket-palette-input]", "refunds");
 		await browser.wait(`document.querySelector('[aria-selected="true"][data-rocket-command^="task:"]') !== null`);
 		await browser.enter();
 		await shows("[data-rocket-open]");
 		// The same key closes it.
-		await chord("p", 80);
+		await chord("k", 75);
 		await shows("[data-rocket-palette]");
-		await chord("p", 80);
+		await chord("k", 75);
+		await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
+		await browser.call("Input.dispatchKeyEvent", {
+			type: "keyDown",
+			key: "/",
+			code: "Slash",
+			windowsVirtualKeyCode: 191,
+		});
+		await browser.call("Input.dispatchKeyEvent", {
+			type: "keyUp",
+			key: "/",
+			code: "Slash",
+			windowsVirtualKeyCode: 191,
+		});
+		await shows("[data-rocket-palette]");
+		await browser.call("Input.dispatchKeyEvent", {
+			type: "keyDown",
+			key: "Escape",
+			code: "Escape",
+			windowsVirtualKeyCode: 27,
+		});
+		await browser.call("Input.dispatchKeyEvent", {
+			type: "keyUp",
+			key: "Escape",
+			code: "Escape",
+			windowsVirtualKeyCode: 27,
+		});
+		await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
+		await browser.wait(`document.querySelector('[aria-label="Search tasks"]') === null`);
+		await browser.click("[data-rocket-search]");
+		await shows("[data-rocket-palette]");
+		await browser.call("Input.dispatchKeyEvent", {
+			type: "keyDown",
+			key: "Escape",
+			code: "Escape",
+			windowsVirtualKeyCode: 27,
+		});
+		await browser.call("Input.dispatchKeyEvent", {
+			type: "keyUp",
+			key: "Escape",
+			code: "Escape",
+			windowsVirtualKeyCode: 27,
+		});
 		await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
 
 		// Settings: General, Notifications and Login are sections of their own.
@@ -589,6 +631,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-nav="notifications"]`);
 		await shows(`[data-rocket-nav="login"]`);
 		await shows(`[data-rocket-nav="automations"]`);
+		const sectionsFit = await browser.evaluate<boolean>(
+			`[...document.querySelectorAll("[data-rocket-settings] [data-rocket-nav]")].every((one) => { const box = one.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth; })`,
+		);
+		assert.equal(sectionsFit, true, "every Settings section stays on the phone screen");
 		await browser.click(`[data-rocket-nav="login"]`);
 		await shows("[data-rocket-device-link] [data-device-link-make]");
 		await browser.evaluate(`document.querySelector("[data-rocket-device-link]").scrollIntoView({ block: "center" })`);
@@ -598,6 +644,30 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.screenshot(join(SHOTS, "rocket-11a-settings-phone.png"));
 		await browser.click(`[data-rocket-settings-back]`);
 		await shows(`[data-rocket-nav="home"]`);
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+		const composerFits = await browser.evaluate<boolean>(
+			`(() => {
+				const field = document.querySelector("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+				const repo = document.querySelector("[data-rocket-repo]");
+				if (!(field instanceof HTMLElement) || !(repo instanceof HTMLInputElement)) return false;
+				const placeholder =
+					field.getAttribute("placeholder") ??
+					field.getAttribute("aria-placeholder") ??
+					field.getAttribute("data-placeholder") ??
+					"";
+				const measure = document.createElement("canvas").getContext("2d");
+				if (measure === null) return false;
+				measure.font = getComputedStyle(repo).font;
+				const repoText = repo.value === "" ? repo.placeholder : repo.value;
+				return (
+					repo.placeholder === "Pick a repository" &&
+					placeholder === "Describe the change." &&
+					measure.measureText(repoText).width <= repo.clientWidth + 1
+				);
+			})()`,
+		);
+		assert.equal(composerFits, true, "the phone composer and repository field stay fully readable");
+		await browser.screenshot(join(SHOTS, "rocket-11c-home-phone.png"));
 		await browser.size(DESKTOP);
 		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.settled("[data-rocket-theme]");

@@ -17,7 +17,7 @@ The pictures and the film in `docs` are made by [`scripts/demo`](../scripts/demo
 | `PI_ROAM_SHOTS=<folder>` | Saves screenshots there. |
 | `ROCKET_THEME=dark` or `light` | Sets Pi Roam's theme choice. |
 | `ROCKET_DARK=1` | Runs on a device that prefers dark. |
-| `ROCKET_MAC=1` | Runs as a Mac, pressing ⌘P instead of Ctrl+P. |
+| `ROCKET_MAC=1` | Runs as a Mac, pressing ⌘K instead of Ctrl+K. |
 
 `ROCKET_OFFLINE=1` makes a server leave GitHub alone: checks read as passed and a merge is only recorded. `npm test`
 sets it.

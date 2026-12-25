@@ -1,3 +1,11 @@
+## [2.23.0]
+
+- The sidebar search field is gone. A search icon at the top of the sidebar, `/`, ⌘K or Ctrl+K opens the command palette, including from Settings.
+- A project is marked with one quiet outline repository glyph, the same for every project.
+- On a phone, Settings sections wrap so every section stays on screen.
+- A task title keeps its room in the header, empty board columns stay quiet, and upcoming runs lead with the date.
+- On a phone, the composer placeholder and the repository field stay fully readable.
+
 ## [2.22.0]
 
 - Settings has a Notifications section for this browser and Pushover, and a Login section that can make a Pi Roam

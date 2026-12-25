@@ -222,9 +222,9 @@ export function Automations({
 							<div className={styles.row} key={`${run.one.id}:${run.at}`}>
 								<div className={styles.rowMain}>
 									<Avatar repository={run.one.repository} />
-									<span className={styles.rowTitle}>{titleOf(run.one.goal)}</span>
-									<span className={styles.rowMeta}>{inWords(run.one)}</span>
-									<span className={styles.age}>{dateText(run.at)}</span>
+									<span className={styles.rowTitle}>{dateText(run.at)}</span>
+									<span className={styles.rowMeta}>{titleOf(run.one.goal)}</span>
+									<span className={styles.age}>{inWords(run.one)}</span>
 								</div>
 							</div>
 						))}

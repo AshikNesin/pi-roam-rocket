@@ -188,7 +188,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						TaskKind,
 						{
 							workspace: await placeOf(root, one.workspace),
-							name: one.goal.split("\n")[0]!.slice(0, 80),
+							name: one.goal.split("\n")[0]!,
 							input: { goal: one.goal, repository: one.repository, model: one.model },
 							by: { kind: "person", person: one.owner as PersonId },
 						},
@@ -199,7 +199,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			} catch (error) {
 				const why = String((error as Error).message ?? error);
 				await noteRun(one.id, why, ctx);
-				void push(`An automation could not run: ${one.goal.split("\n")[0]!.slice(0, 80)}`, why);
+				void push(`An automation could not run: ${one.goal.split("\n")[0]!}`, why);
 				throw error;
 			}
 			await noteRun(one.id, undefined, ctx);

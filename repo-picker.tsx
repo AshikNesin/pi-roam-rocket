@@ -138,7 +138,7 @@ export function RepoPicker({
 				onKeyDown={onKey}
 				placeholder={placeholder}
 				role="combobox"
-				size={Math.max(16, value.length)}
+				size={Math.max(placeholder.length, value.length, 16)}
 				spellCheck={false}
 				value={value}
 				{...{ [`data-rocket-${name}`]: "" }}
