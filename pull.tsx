@@ -18,7 +18,7 @@ import { type ComponentType, useEffect, useRef, useState } from "react";
 import styles from "./app.module.css";
 import type { PullRead, PullStatus } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { keptAfter, pauseAfter } from "./status.ts";
+import { askAgain, keptAfter, pauseAfter } from "./status.ts";
 
 /** What a status read needs of a task: its pull request, and when a turn ends. */
 export type PullTask = {
@@ -93,31 +93,24 @@ export function usePull(task: PullTask): Shown | undefined {
 			return;
 		}
 		let stop = false;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		let asking = false;
-		const next = async () => {
-			if (stop || asking || document.visibilityState === "hidden") return;
-			asking = true;
-			const got = await overlap((ctx) => read!({}, ctx));
-			asking = false;
-			if (stop) return;
-			const answer = got.kind === "done" ? (got.value as PullRead) : undefined;
-			const found = answer?.kind === "read" ? answer : undefined;
-			const kept = keptAfter(answer, last.current, found);
-			last.current = kept;
-			setShown(kept);
-			const pause = pauseAfter(answer);
-			if (pause !== undefined) timer = setTimeout(() => void next(), pause);
-		};
-		void next();
-		const onShow = () => {
-			if (document.visibilityState === "visible") void next();
-		};
-		document.addEventListener("visibilitychange", onShow);
+		const asking = askAgain(
+			async () => {
+				const got = await overlap((ctx) => read!({}, ctx));
+				if (stop) return undefined;
+				const answer = got.kind === "done" ? (got.value as PullRead) : undefined;
+				const found = answer?.kind === "read" ? answer : undefined;
+				const kept = keptAfter(answer, last.current, found);
+				last.current = kept;
+				setShown(kept);
+				return pauseAfter(answer);
+			},
+			() => document.visibilityState !== "hidden",
+		);
+		document.addEventListener("visibilitychange", asking.look);
 		return () => {
 			stop = true;
-			clearTimeout(timer);
-			document.removeEventListener("visibilitychange", onShow);
+			asking.stop();
+			document.removeEventListener("visibilitychange", asking.look);
 		};
 	}, [ready, asked]);
 	return shown;

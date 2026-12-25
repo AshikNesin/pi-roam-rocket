@@ -47,7 +47,7 @@ import { checksOf, parsePr, sameCommit } from "../github.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
-import { countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../status.ts";
+import { askAgain, countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../status.ts";
 import { isNewer, rocketIn, VERSION, versionIn, wayOf } from "../update.ts";
 import { plain } from "../words.ts";
 
@@ -855,6 +855,39 @@ it("keeps what a session is doing on its task, without counting it as spending",
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 100]);
 	await tell({ tokens: 10, micros: 0 });
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 110]);
+});
+
+it("asks about a pull request in one line of waits, however often its page comes back, and not once it ended", async () => {
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+	let asked = 0;
+	const open = askAgain(
+		async () => {
+			asked += 1;
+			return 1000;
+		},
+		() => true,
+	);
+	for (let back = 1; back <= 5; back++) {
+		await new Promise((resolve) => setImmediate(resolve));
+		open.look();
+	}
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(asked, 6);
+	await new Promise((resolve) => setTimeout(resolve, 1300));
+	assert.equal(asked, 7);
+	open.stop();
+	let ended = 0;
+	const merged = askAgain(
+		async () => {
+			ended += 1;
+			return undefined;
+		},
+		() => true,
+	);
+	await settle();
+	merged.look();
+	await settle();
+	assert.equal(ended, 1);
 });
 
 it("knows its version, whether another is newer, and how each install gets it", async () => {
