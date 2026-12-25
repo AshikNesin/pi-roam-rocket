@@ -184,6 +184,19 @@ function useTasks(place: WorkspaceId): readonly Task[] {
 	return tasks.sort((a, b) => b.startedAt - a.startedAt);
 }
 
+/** What a workspace's hold reads: its id (and no more). */
+const WORKSPACE_INFO = ["info"] as const;
+
+/**
+ * The workspace's real id: Pi's alias `""` names Pi, but `SessionModels`' admission checks the id against the answers
+ * `Gives` keys by Pi's id, so it refuses the alias as not present. Pi's own coding app resolves it the same way.
+ */
+export function useWorkspaceId(place: WorkspaceId): WorkspaceId | undefined {
+	const pi = useWorkspace(place === PI_WORKSPACE ? PI_WORKSPACE : undefined, WORKSPACE_INFO);
+	if (place !== PI_WORKSPACE) return place;
+	return pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
+}
+
 /** Where tasks live: the place the app opens for, or the nearest place above the address that is no session. */
 function placeOf(root: WorkspaceId | null, path: AppProps<Screen>["path"]): WorkspaceId {
 	if (root !== null) return root;
@@ -1103,7 +1116,7 @@ function Composer({
 	const repository = typed ?? repositories[0] ?? "";
 	const hold = useWorkspace(place, [] as const);
 	const make = hold.kind === "ready" ? (hold.held.can as Can).make : undefined;
-	const offered = useSessionModels(place, "new");
+	const offered = useSessionModels(useWorkspaceId(place), "new");
 	// The picker draws a loading shape for `undefined`, so only a list still loading is that: one this place doesn't
 	// give, or that failed, is an empty list, with why said under the box.
 	const models = offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : [];

@@ -14,6 +14,7 @@ import {
 	type PiRoamPrincipal,
 	type SessionId,
 } from "@earendil-works/pi-roam/v1";
+import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	BROWSER_SKIP,
 	DESKTOP,
@@ -22,6 +23,7 @@ import {
 	SHOTS,
 	TEST_MODEL_PROVIDER,
 	TEST_PLACES,
+	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
 import { RocketRemote } from "../contract.ts";
 
@@ -406,6 +408,15 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click("[data-rocket-done]");
 		await shows(`[data-rocket-open="merged"]`);
 		await browser.wait(`document.querySelector("[data-rocket-status]").textContent.includes("Done")`);
+
+		// The model picker at Pi's own place lists the providers there (`""` is Pi's alias; SessionModels wants its id).
+		await browser.click(`[data-rocket-nav="home"]`);
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+		const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+		await testModelProvider(page.server, { workspace: pi, by: page.as, script: ["Ok."] }, context);
+		await browser.click("[data-providers-model-trigger]");
+		await shows(`[data-providers-model="faux-1"]`);
+		await browser.wait(`document.querySelector("[data-rocket-model-note]") === null`);
 
 		const errors = browser.errors.filter((line) => !line.includes("reads "));
 		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);

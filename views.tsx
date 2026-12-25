@@ -8,7 +8,7 @@ import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
-import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf } from "./app.tsx";
+import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf, useWorkspaceId } from "./app.tsx";
 import { type Automation, type Every, type Failure, type Project, RocketAdmin, type Scope } from "./contract.ts";
 import { RepoPicker } from "./repo-picker.tsx";
 import { inWords, upcomingOf } from "./schedule.ts";
@@ -153,7 +153,7 @@ export function Automations({
 	const [hours, setHours] = useState(6);
 	const [at, setAt] = useState("09:00");
 	const [model, setModel] = useState<ModelChoice | null>(null);
-	const offered = useSessionModels(place, "new");
+	const offered = useSessionModels(useWorkspaceId(place), "new");
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const repository = typed ?? projects[0] ?? "";
 	if (admin.data === undefined) return <Page lede={admin.wait ?? ""} title="Automations" />;
