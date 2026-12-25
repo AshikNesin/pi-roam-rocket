@@ -342,6 +342,12 @@ export default defineFacet((host) => {
 			const info = Info.at(self, thing);
 			const spent = Spent.at(self, thing);
 			const attention = Call.at(self, thing);
+			const store = self.get(RocketStore, {});
+			/** Tells the person's phone, if Pushover is set up; never holds the task up. */
+			const phone = (what: string, words: string, ctx: Root) =>
+				void store
+					.push({ title: `${what}: ${titleOf(info.value.value.goal)}`, message: words }, ctx)
+					.catch(() => {});
 			const calls = Object.fromEntries(
 				ATTENTION.map((key) => [key, () => self.derive([attention.value], ([now]) => now[key])]),
 			) as { [K in keyof Attention]: () => Watchable<Attention[K]> };
@@ -368,7 +374,9 @@ export default defineFacet((host) => {
 					return null;
 				},
 				attend: async ({ waiting, said }, ctx) => {
+					const was = attention.value.value;
 					await attention.update(() => (waiting ? { waiting, said, waitingAt: Date.now() } : MOVING), ctx);
+					if (waiting && !(was.waiting && was.said === said)) phone("Waiting on you", said, ctx);
 					return null;
 				},
 				reply: async ({ text }, ctx) => {
@@ -414,8 +422,12 @@ export default defineFacet((host) => {
 				},
 				set: async (change, ctx) => {
 					const given = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
+					const before = info.value.value.status;
 					await info.update((now) => ({ ...now, ...given }), ctx);
 					if (change.status !== undefined) await moving(ctx);
+					if (change.status !== before && change.status === "ready")
+						phone("Ready to merge", change.note ?? "", ctx);
+					if (change.status !== before && change.status === "stopped") phone("Stopped", change.note ?? "", ctx);
 					return null;
 				},
 			};
@@ -620,6 +632,14 @@ export default defineFacet((host) => {
 				failures: store.failures,
 				keys: store.keys,
 				base: constant(base),
+				pushover: store.pushover,
+				setPushover: (given, ctx) => store.setPushover(given, ctx),
+				removePushover: (_args, ctx) => store.removePushover({}, ctx),
+				testPushover: (_args, ctx) =>
+					store.push(
+						{ title: "Rocket can reach you", message: "This is what a task that needs you looks like." },
+						ctx,
+					),
 				saveAutomation: async (input, ctx) => {
 					const repository = repositoryOf(input.repository);
 					if (repository === undefined) throw invalid("args", "rocket: name the repository as owner/name");

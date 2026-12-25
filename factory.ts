@@ -49,11 +49,21 @@ const FailuresTable = rocketPlugin.table("automation-failures", {
 	key: ["id"],
 });
 
+/** Pushover's keys and the address notifications link to. Kept in the Pi's own database, never sent to a page. */
+const Pushover = obj({ user: str(), token: str(), origin: str() });
+type Pushover = Static<typeof Pushover>;
+const SettingsTable = rocketPlugin.table("settings", {
+	version: 1,
+	columns: { id: str(), data: json(Pushover, { version: 1 }) },
+	key: ["id"],
+});
+const Sent = obj({ ok: bool(), message: str() });
+
 /** Who a key speaks for; `ok: false` for a key that is unknown or removed. */
 const Verified = obj({ ok: bool(), id: str(), scope: Scope, workspace: str(), owner: str() });
 
 export const RocketStore = rocketPlugin.local("store", {
-	version: 2,
+	version: 3,
 	params: {},
 	members: {
 		automations: arr(Automation),
@@ -69,6 +79,11 @@ export const RocketStore = rocketPlugin.local("store", {
 		),
 		dropKey: method(obj({ id: str() }), nul()),
 		verify: method(obj({ token: str() }), Verified),
+		pushover: bool(),
+		setPushover: method(Pushover, nul()),
+		removePushover: method(obj({}), nul()),
+		/** Sends a Pushover notification, if Pushover is set up; never throws. */
+		push: method(obj({ title: str(), message: str() }), Sent),
 	},
 });
 
@@ -95,6 +110,34 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const keysTable = self.table(KeysTable);
 		const failuresTable = self.table(FailuresTable);
 		const failures = self.writable<readonly Failure[]>([]);
+		const settingsTable = self.table(SettingsTable);
+		const pushover = self.writable<Pushover | null>(null);
+
+		const push = async (title: string, message: string): Promise<Static<typeof Sent>> => {
+			const to = pushover.value;
+			if (to === null) return { ok: false, message: "Pushover is not set up." };
+			try {
+				const answered = await fetch(
+					process.env.ROCKET_PUSHOVER_URL ?? "https://api.pushover.net/1/messages.json",
+					{
+						method: "POST",
+						signal: AbortSignal.timeout(10_000),
+						body: new URLSearchParams({
+							token: to.token,
+							user: to.user,
+							title: title.slice(0, 250),
+							message: (message.trim() === "" ? title : message).slice(0, 1000),
+							...(to.origin !== "" ? { url: `${to.origin}/?app=rocket.app`, url_title: "Open Rocket" } : {}),
+						}),
+					},
+				);
+				if (answered.ok) return { ok: true, message: "Sent." };
+				const said = (await answered.json().catch(() => ({}))) as { errors?: readonly string[] };
+				return { ok: false, message: `Pushover refused it: ${said.errors?.join("; ") ?? answered.status}` };
+			} catch (error) {
+				return { ok: false, message: `Pushover could not be reached: ${String((error as Error).message)}` };
+			}
+		};
 		const runtime = self.registry(ServerRuntime);
 		const automations = self.writable<readonly Automation[]>([]);
 		const keys = self.writable<readonly StoredKey[]>([]);
@@ -137,7 +180,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					return made.thing as string;
 				}, ctx);
 			} catch (error) {
-				await noteRun(one.id, String((error as Error).message ?? error), ctx);
+				const why = String((error as Error).message ?? error);
+				await noteRun(one.id, why, ctx);
+				void push(`An automation could not run: ${one.goal.split("\n")[0]!.slice(0, 80)}`, why);
 				throw error;
 			}
 			await noteRun(one.id, undefined, ctx);
@@ -165,16 +210,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		self.open(
 			async (ctx) => {
-				const [savedAutomations, savedKeys, savedFailures] = await self.tx(
+				const [savedAutomations, savedKeys, savedFailures, savedSettings] = await self.tx(
 					async (tx) =>
 						[
 							await tx.page(automationsTable, query(AutomationsTable), 500),
 							await tx.page(keysTable, query(KeysTable), 500),
 							await tx.page(failuresTable, query(FailuresTable), 500),
+							await tx.page(settingsTable, query(SettingsTable), 5),
 						] as const,
 					ctx,
 				);
 				failures.set(savedFailures.items.map((row) => row.data));
+				pushover.set(savedSettings.items.find((row) => row.id === "pushover")?.data ?? null);
 				automations.set(savedAutomations.items.map((row) => row.data));
 				keys.set(savedKeys.items.map((row) => row.data));
 				clock = setInterval(() => void tick(), TICK_MS);
@@ -227,6 +274,23 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				keys.set(keys.value.filter((stored) => stored.key.id !== id));
 				return null;
 			},
+			pushover: self.derive([pushover], ([now]) => now !== null),
+			setPushover: async (given, ctx) => {
+				const data = {
+					user: given.user.trim(),
+					token: given.token.trim(),
+					origin: given.origin.replace(/\/+$/, ""),
+				};
+				await self.tx((tx) => tx.put(settingsTable, { id: "pushover", data }), ctx);
+				pushover.set(data);
+				return null;
+			},
+			removePushover: async (_args, ctx) => {
+				await self.tx((tx) => tx.delete(settingsTable, { id: "pushover" }), ctx);
+				pushover.set(null);
+				return null;
+			},
+			push: ({ title, message }) => push(title, message),
 			verify: async ({ token }, ctx) => {
 				const id = /^rocket_([a-f0-9]{12})_[A-Za-z0-9_-]{20,}$/.exec(token)?.[1];
 				const found = keys.value.find((stored) => stored.key.id === id);

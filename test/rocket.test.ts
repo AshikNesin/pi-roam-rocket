@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { cp, mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
@@ -501,4 +502,75 @@ it("calls for its person when a session stops without handing over, and passes t
 	assert.deepEqual(await call(), [true, "The reviewer stopped without a verdict.\n\nI could not check it out."]);
 	await review(reviewer, true);
 	assert.equal((await call())[0], false);
+});
+
+it("tells the owner's phone through Pushover when a task needs them, and never gives the keys back", async () => {
+	const got: URLSearchParams[] = [];
+	const pushover = createServer((request, answer) => {
+		let body = "";
+		request.on("data", (chunk) => {
+			body += chunk;
+		});
+		request.on("end", () => {
+			const sent = new URLSearchParams(body);
+			got.push(sent);
+			const ok = sent.get("token") === "app-token";
+			answer.writeHead(ok ? 200 : 400, { "content-type": "application/json" });
+			answer.end(JSON.stringify(ok ? { status: 1 } : { status: 0, errors: ["application token is invalid"] }));
+		});
+	});
+	await new Promise<void>((resolve) => pushover.listen(0, "127.0.0.1", resolve));
+	process.env.ROCKET_PUSHOVER_URL = `http://127.0.0.1:${(pushover.address() as { port: number }).port}`;
+	try {
+		const arrived = async (count: number) => {
+			for (let tries = 0; tries < 100 && got.length < count; tries++)
+				await new Promise((resolve) => setTimeout(resolve, 30));
+			assert.equal(got.length, count, got.map((sent) => sent.get("title")).join(" | "));
+			return got[count - 1]!;
+		};
+		const set = (token: string) =>
+			admin(owner, (remote, ctx) =>
+				remote.setPushover({ user: "user-key", token, origin: "https://pi.example/" }, ctx),
+			);
+		const test = () =>
+			admin(owner, (remote, ctx) => remote.testPushover({}, ctx)) as Promise<{ ok: boolean; message: string }>;
+		assert.match((await test()).message, /not set up/);
+
+		// A wrong token: Pushover's own words come back. The right one sends.
+		await set("wrong");
+		assert.match((await test()).message, /application token is invalid/);
+		await set("app-token");
+		assert.deepEqual(await test(), { ok: true, message: "Sent." });
+		assert.equal((await arrived(2)).get("user"), "user-key");
+		assert.equal(got[1]!.get("url"), "https://pi.example/?app=rocket.app");
+		const seen = await admin(owner, async (remote, ctx) => {
+			const watched = await remote.pushover.watch(ctx);
+			const now = watched.value;
+			await watched.stop();
+			return now;
+		});
+		assert.equal(seen, true);
+
+		// A builder's question, then a passed review: one notification each. The same question twice is told once.
+		const { task, state } = await start();
+		const idle = (said: string) =>
+			as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
+		await idle("Which provider?");
+		await idle("Which provider?");
+		let sent = await arrived(3);
+		assert.equal(sent.get("title"), "Waiting on you: A retried webhook never charges twice.");
+		assert.equal(sent.get("message"), "Which provider?");
+		await done(state.session);
+		await review((await read(task)).reviewer, true);
+		sent = await arrived(4);
+		assert.equal(sent.get("title"), "Ready to merge: A retried webhook never charges twice.");
+
+		// Removed: nothing more is sent.
+		await admin(owner, (remote, ctx) => remote.removePushover({}, ctx));
+		assert.match((await test()).message, /not set up/);
+		await assert.rejects(admin(agent(state.session), (remote, ctx) => remote.testPushover({}, ctx)));
+	} finally {
+		delete process.env.ROCKET_PUSHOVER_URL;
+		pushover.close();
+	}
 });

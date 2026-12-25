@@ -13,7 +13,7 @@ import { inWords } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
 
 const NONE = {} as const;
-const ADMIN = ["automations", "failures", "keys", "base"] as const;
+const ADMIN = ["automations", "failures", "keys", "base", "pushover"] as const;
 
 /** The owner's remote, or the line to show in its place. */
 function useAdmin(): {
@@ -22,6 +22,7 @@ function useAdmin(): {
 		failures: readonly Failure[];
 		keys: readonly Can[];
 		base: string;
+		pushover: boolean;
 	};
 	readonly plain?: Can;
 	readonly wait?: string;
@@ -488,6 +489,132 @@ export function ApiView({ place }: { readonly place: WorkspaceId }) {
 					))}
 				</tbody>
 			</table>
+		</Page>
+	);
+}
+
+/** How Rocket reaches its person when it is not in front of them: this browser, and their phone through Pushover. */
+export function SettingsView({
+	notify,
+	setNotify,
+}: {
+	readonly notify: string;
+	readonly setNotify: (permission: NotificationPermission) => void;
+}) {
+	const admin = useAdmin();
+	const action = useAction();
+	const [user, setUser] = useState("");
+	const [token, setToken] = useState("");
+	const [tested, setTested] = useState<string | null>(null);
+	const test = async () => {
+		setTested(null);
+		const sent = await action.run((ctx) => admin.plain.testPushover({}, ctx));
+		if (sent.kind === "done") setTested(sent.value.message);
+	};
+	const save = async () => {
+		const saved = await action.run((ctx) =>
+			admin.plain.setPushover({ user: user.trim(), token: token.trim(), origin: window.location.origin }, ctx),
+		);
+		if (saved.kind !== "done") return;
+		setUser("");
+		setToken("");
+		await test();
+	};
+	return (
+		<Page
+			lede="How Rocket reaches you when a task needs you: it is ready to merge, it stopped, or its builder asked something."
+			title="Settings"
+		>
+			<h2 className={styles.heading}>This browser</h2>
+			<div className={styles.fields}>
+				<span className={styles.grow}>
+					{notify === "granted"
+						? "Notifications are on while a Rocket tab is open."
+						: notify === "denied"
+							? "Notifications are blocked for this site in the browser's settings."
+							: "Shows a notification while a Rocket tab is open in the background."}
+				</span>
+				{notify === "default" ? (
+					<button
+						className={styles.quiet}
+						onClick={() => void Notification.requestPermission().then(setNotify)}
+						type="button"
+					>
+						Turn on
+					</button>
+				) : null}
+			</div>
+			<h2 className={styles.heading}>Pushover</h2>
+			{admin.data === undefined ? (
+				<p className={styles.none}>{admin.wait}</p>
+			) : (
+				<div data-rocket-pushover={admin.data.pushover ? "on" : "off"}>
+					<p className={styles.pageLede}>
+						Reaches your phone with nothing open. From{" "}
+						<a href="https://pushover.net" rel="noreferrer" target="_blank">
+							pushover.net
+						</a>
+						, give your user key and the API token of an application you made there. They stay on this Pi and are
+						not shown again.
+					</p>
+					{admin.data.pushover ? (
+						<div className={styles.fields}>
+							<span className={styles.grow}>
+								<span className={`${styles.dot} ${styles.ready} ${styles.inline}`} /> Pushover is set up.
+							</span>
+							<button className={styles.quiet} disabled={action.pending} onClick={test} type="button">
+								Send a test
+							</button>
+							<button
+								className={styles.quiet}
+								disabled={action.pending}
+								onClick={() => void action.run((ctx) => admin.plain.removePushover({}, ctx))}
+								type="button"
+							>
+								Remove
+							</button>
+						</div>
+					) : (
+						<div className={styles.fields}>
+							<input
+								aria-label="User key"
+								autoComplete="off"
+								className={styles.field}
+								data-rocket-pushover-user=""
+								onChange={(event) => setUser(event.currentTarget.value)}
+								placeholder="Your user key"
+								type="password"
+								value={user}
+							/>
+							<input
+								aria-label="API token"
+								autoComplete="off"
+								className={`${styles.field} ${styles.grow}`}
+								data-rocket-pushover-token=""
+								onChange={(event) => setToken(event.currentTarget.value)}
+								placeholder="Application API token"
+								type="password"
+								value={token}
+							/>
+							<button
+								className={styles.primary}
+								data-rocket-pushover-save=""
+								disabled={action.pending || user.trim() === "" || token.trim() === ""}
+								onClick={save}
+								type="button"
+							>
+								Save and test
+							</button>
+						</div>
+					)}
+					{tested !== null ? (
+						<p className={styles.none} data-rocket-pushover-tested="">
+							{tested}
+						</p>
+					) : null}
+					<ErrorLine text={action.error} />
+				</div>
+			)}
 		</Page>
 	);
 }

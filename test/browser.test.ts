@@ -71,6 +71,8 @@ esac
 	await chmod(join(scratch, "gh"), 0o755);
 	process.env.PATH = `${scratch}:${process.env.PATH}`;
 	delete process.env.ROCKET_OFFLINE;
+	// Nothing leaves this machine: the page still shows how the test went.
+	process.env.ROCKET_PUSHOVER_URL = "http://127.0.0.1:9/";
 });
 
 after(() => rm(scratch, { recursive: true, force: true }));
@@ -230,6 +232,18 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 			returnByValue: true,
 		})) as { result: { value: number } };
 		assert.equal(read.result.value, 4);
+
+		// Settings: Pushover is set up from two keys, tested at once, and the keys are not shown again.
+		await browser.click(`[data-rocket-nav="settings"]`);
+		await browser.settled("[data-rocket-pushover-user]");
+		await browser.type("[data-rocket-pushover-user]", "user-key");
+		await browser.type("[data-rocket-pushover-token]", "app-token");
+		await browser.screenshot(join(SHOTS, "rocket-10-settings.png"));
+		await browser.click("[data-rocket-pushover-save]");
+		await shows(`[data-rocket-pushover="on"]`);
+		await shows("[data-rocket-pushover-tested]");
+		await browser.wait(`document.querySelector("[data-rocket-pushover-user]") === null`);
+		await browser.screenshot(join(SHOTS, "rocket-11-pushover.png"));
 
 		const errors = browser.errors.filter((line) => !line.includes("reads "));
 		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);

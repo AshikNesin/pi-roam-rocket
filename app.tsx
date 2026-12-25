@@ -19,6 +19,7 @@ import {
 	MonitoringIcon,
 	type RouteShape,
 	SearchIcon,
+	SettingsIcon,
 	useAction,
 	useComponent,
 	useHeldEach,
@@ -32,9 +33,9 @@ import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useStat
 import styles from "./app.module.css";
 import { type Attention, type FileDiff, type Status, type TaskFields, TaskKind, type Usage } from "./contract.ts";
 import { costText, tokensText } from "./stats.ts";
-import { ApiView, Automations, type Failed, StatsView, useFailures } from "./views.tsx";
+import { ApiView, Automations, type Failed, SettingsView, StatsView, useFailures } from "./views.tsx";
 
-const VIEWS = ["home", "feed", "board", "automations", "stats", "api"] as const;
+const VIEWS = ["home", "feed", "board", "automations", "stats", "api", "settings"] as const;
 type View = (typeof VIEWS)[number];
 
 /** The app's piece of the address: nothing (Home), a view's name, or `t/<task>`. */
@@ -235,6 +236,8 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						<StatsView tasks={tasks} />
 					) : screen.view === "api" ? (
 						<ApiView place={place} />
+					) : screen.view === "settings" ? (
+						<SettingsView notify={notify} setNotify={setNotify} />
 					) : (
 						<Home compose={compose} go={go} picked={picked} place={place} projects={projects} tasks={tasks} />
 					)}
@@ -326,6 +329,7 @@ function Sidebar({
 			{nav("automations", "Automations", <CalendarMonthIcon />)}
 			{nav("stats", "Stats", <MonitoringIcon />)}
 			{nav("api", "API", <KeyIcon />)}
+			{nav("settings", "Settings", <SettingsIcon />)}
 			<div className={styles.find}>
 				<label className={styles.search}>
 					<SearchIcon />

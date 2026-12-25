@@ -278,7 +278,7 @@ export type ApiKey = Static<typeof ApiKey>;
  * keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -289,8 +289,21 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		keys: arr(ApiKey),
 		/** The HTTP API's path on this Pi. */
 		base: str(),
+		/** Whether Pushover is set up. Its keys are never given back. */
+		pushover: bool(),
 	},
 	methods: {
+		/**
+		 * Sets Pushover up: the owner's user key and an application's API token (pushover.net), and the address this
+		 * Pi is open at, which a notification links to.
+		 */
+		setPushover: method(
+			obj({ user: str({ min: 1, max: 200 }), token: str({ min: 1, max: 200 }), origin: str({ max: 500 }) }),
+			nul(),
+		),
+		removePushover: method(obj({}), nul()),
+		/** Sends a notification now, and answers how Pushover took it. */
+		testPushover: method(obj({}), ToolAnswer),
 		saveAutomation: method(AutomationInput, Automation),
 		removeAutomation: method(obj({ id: str() }), nul()),
 		/** Runs it now, whatever its schedule; answers the task made. */

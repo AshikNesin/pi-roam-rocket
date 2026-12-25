@@ -35,7 +35,11 @@ handing over: it asked a question, gave up, or its turn failed. Rocket notices t
 **Waiting on you** with the turn's last words. Answer on the Feed card or the task's page and it carries on.
 
 What needs you is counted in the Feed's badge, the status line and the browser tab's title. **Notify me** in the
-status line turns on browser notifications for when Rocket is not in front of you. An automation whose run could not
+status line turns on browser notifications for when Rocket is not in front of you. For your phone, set up
+[Pushover](https://pushover.net) under **Settings** (the Pi's owner only): your user key and the API token of an
+application you made there. Rocket then sends one notification when a task is ready to merge, stops, or waits on an
+answer, and when an automation could not run. The keys are kept in the Pi's database and never shown again; the Pi's
+host must be able to reach `api.pushover.net`. An automation whose run could not
 start shows on its row and in the Feed.
 
 ## The HTTP API
