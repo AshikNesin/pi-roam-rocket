@@ -113,7 +113,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 			await browser.call("Runtime.evaluate", {
 				expression: `document.documentElement.dataset.colorScheme = ${JSON.stringify(process.env.ROCKET_THEME)}`,
 			});
-		await browser.settled("[data-rocket-goal]");
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
 		await browser.screenshot(join(SHOTS, "rocket-1-composer.png"));
 		// The repository is picked, not typed out: GitHub's repositories complete from a few letters.
 		await browser.click("[data-rocket-repo]");
@@ -124,7 +124,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.screenshot(join(SHOTS, "rocket-1a-picker.png"));
 		await browser.enter();
 		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/shop"`);
-		await browser.type("[data-rocket-goal]", "A retried webhook never charges twice.");
+		await browser.type(
+			"[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea",
+			"A retried webhook never charges twice.",
+		);
 		await browser.enter();
 		// A pulsing dot never settles: wait for what the page says instead.
 		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
@@ -165,7 +168,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click(`[data-rocket-nav="home"]`);
 		await browser.click(`[data-rocket-project="acme/shop"]`);
 		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/shop"`);
-		await browser.type("[data-rocket-goal]", "Refunds reach the customer's original card.");
+		await browser.type(
+			"[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea",
+			"Refunds reach the customer's original card.",
+		);
 		await browser.enter();
 		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
 		const second = (await sessionOf("session")).result.value;
@@ -179,11 +185,25 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 
 		// A task for another repository starts another project.
 		await browser.click("[data-rocket-new]");
-		await browser.settled("[data-rocket-goal]");
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
 		await browser.click("[data-rocket-repo]");
 		await browser.click(`[data-rocket-option="acme/docs"]`);
 		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/docs"`);
-		await browser.type("[data-rocket-goal]", "Fix the broken links in the guide.");
+		// A file attached in the composer is held until the send, then goes to the builder's session with the message.
+		const spec = join(scratch, "spec.txt");
+		await writeFile(spec, "The guide's links, one a line.\n");
+		const page0 = (await browser.call("DOM.getDocument", {})) as { root: { nodeId: number } };
+		const picker = (await browser.call("DOM.querySelector", {
+			nodeId: page0.root.nodeId,
+			selector: "[data-rocket-composer] input[type=file]",
+		})) as { nodeId: number };
+		await browser.call("DOM.setFileInputFiles", { nodeId: picker.nodeId, files: [spec] });
+		await browser.wait(`document.querySelector("[data-rocket-composer]").innerText.includes("spec.txt")`);
+		await browser.screenshot(join(SHOTS, "rocket-5a-attached.png"));
+		await browser.type(
+			"[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea",
+			"Fix the broken links in the guide.",
+		);
 		await browser.enter();
 		await shows(`[data-rocket-open="working"]`);
 
@@ -213,6 +233,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.wait(`document.querySelector("[data-rocket-waiting]")?.textContent.includes("Which one")`);
 		await shows(`[data-rocket-need="2"]`);
 		await browser.wait(`document.title.startsWith("(2) ")`);
+		await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("spec.txt")`);
 		await browser.screenshot(join(SHOTS, "rocket-6a-waiting-task.png"));
 
 		// Board: every task in the column of where it stands.
@@ -225,7 +246,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.colorScheme("dark");
 		await browser.screenshot(join(SHOTS, "rocket-6c-board-dark.png"));
 		await browser.click(`[data-rocket-nav="home"]`);
-		await browser.settled("[data-rocket-goal]");
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
 		await browser.screenshot(join(SHOTS, "rocket-6d-home-dark.png"));
 		if (!DARK) await browser.colorScheme("light");
 
@@ -333,7 +354,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 
 		// Home: a picked repository's full name shows in the field, however long it is.
 		await browser.click(`[data-rocket-nav="home"]`);
-		await browser.settled("[data-rocket-goal]");
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
 		await browser.click("[data-rocket-repo]");
 		await browser.click(`[data-rocket-option="acme/warehouse-inventory-dashboard"]`);
 		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/warehouse-inventory-dashboard"`);
