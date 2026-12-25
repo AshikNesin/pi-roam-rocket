@@ -1138,9 +1138,9 @@ function Composer({
 	const why = offered.kind === "unavailable" ? offered.why : offered.kind === "failed" ? offered.error : noModel;
 	const where = useMemo(() => ({ workspace: place }), [place]);
 
-	// The goal is the message's words. Files and mentions live in the composer's draft, so every send is handed over to
-	// the builder's session once the server made it: the page uploads the held files there and sends the message again,
-	// with its files and mentions, for the builder to read beside the prompt.
+	// The goal is the message's words. Every send is handed over to the builder's session once the server made it: the
+	// composer holds attached files in its draft and only the handover uploads them there, and in `parts` a held file is
+	// its plain name, indistinguishable from words, so a text-only guard would let attached files go unuploaded.
 	const send: ComposerProps["send"] = async (parts, _how, context, handOver) => {
 		const goal = parts
 			.map((part) => (typeof part === "string" ? part : `@${part.label}`))
