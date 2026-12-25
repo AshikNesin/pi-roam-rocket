@@ -1075,11 +1075,13 @@
 .reply textarea {
 	flex: 1;
 	min-block-size: 2rem;
+	max-block-size: 12rem;
 	padding: 0.375rem 0.625rem;
 	border: 1px solid var(--line);
 	border-radius: 10px;
 	background: var(--semantic-color-background-surface);
-	resize: vertical;
+	overflow-y: auto;
+	resize: none;
 	outline: none;
 }
 
@@ -1125,7 +1127,9 @@
 
 .project textarea {
 	inline-size: 100%;
-	resize: vertical;
+	max-block-size: 24rem;
+	overflow-y: auto;
+	resize: none;
 }
 
 /* Board */

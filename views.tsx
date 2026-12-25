@@ -10,6 +10,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf, useWorkspaceId } from "./app.tsx";
 import { type Automation, type Every, type Failure, type Project, RocketAdmin, type Scope } from "./contract.ts";
+import { GrowingTextarea } from "./growing-textarea.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { inWords, upcomingOf } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
@@ -627,7 +628,7 @@ function Instructions({
 					{repository === "" ? <small>quick tasks with no repository</small> : null}
 				</h2>
 			)}
-			<textarea
+			<GrowingTextarea
 				aria-label={`Instructions for ${repository === "" ? "Scratch" : repository}`}
 				className={styles.field}
 				maxLength={16000}

@@ -242,6 +242,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		);
 		await browser.enter();
 		await shows(`[data-rocket-open="working"]`);
+		// The attached file really lands in the builder's session, where the builder can read it.
+		await browser.wait(
+			`document.querySelector('[data-rocket-open] [data-mention-type="pi.files.file"]')?.textContent.includes("spec.txt") === true`,
+		);
 
 		// The sidebar sorts by where a task stands; merged work is folded away.
 		await shows(`[data-rocket-section="ready"] [data-rocket-task="ready"]`);
@@ -263,6 +267,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.screenshot(join(SHOTS, "rocket-4c-project-thread.png"));
 		await browser.click(`[data-rocket-project-tab="about"]`);
 		await shows(`[data-rocket-project-page="acme/shop"] aside [data-rocket-instructions="acme/shop"] textarea`);
+		const instructionsResize = await browser.evaluate<string>(
+			`getComputedStyle(document.querySelector('[data-rocket-project-page="acme/shop"] aside [data-rocket-instructions="acme/shop"] textarea')).resize`,
+		);
+		assert.equal(instructionsResize, "none");
 		await browser.click(`[data-rocket-project-new]`);
 		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
 		await browser.click(`[role="tab"]:first-child`);
@@ -313,6 +321,36 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-feed] [data-rocket-card="ready"]`);
 		await shows(`[data-rocket-feed] [data-rocket-card="waiting"] [data-rocket-reply]`);
 		await browser.screenshot(join(SHOTS, "rocket-6-feed.png"));
+		// The reply box has no resize grip: a large paste grows it smoothly up to its cap, and clearing it shrinks back.
+		const reply = await browser.evaluate<{
+			readonly resize: string;
+			readonly before: number;
+			readonly after: number;
+			readonly animation: number;
+			readonly cleared: number;
+		}>(
+			`(async () => {
+				const area = document.querySelector("[data-rocket-reply]");
+				const resize = getComputedStyle(area).resize;
+				const before = area.getBoundingClientRect().height;
+				const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+				set.call(area, Array.from({ length: 60 }, (_, at) => "line " + at).join("\\n"));
+				area.dispatchEvent(new Event("input", { bubbles: true }));
+				await new Promise((done) => requestAnimationFrame(done));
+				const animation = area.getAnimations().length;
+				await new Promise((done) => setTimeout(done, 240));
+				const after = area.getBoundingClientRect().height;
+				set.call(area, "");
+				area.dispatchEvent(new Event("input", { bubbles: true }));
+				await new Promise((done) => setTimeout(done, 240));
+				const cleared = area.getBoundingClientRect().height;
+				return { resize, before, after, animation, cleared };
+			})()`,
+		);
+		assert.equal(reply.resize, "none");
+		assert.ok(reply.after > reply.before + 40, `reply grew from ${reply.before} to ${reply.after}`);
+		assert.equal(reply.animation, 1, "the growth is animated");
+		assert.ok(reply.cleared < reply.after - 40, `reply shrank back to ${reply.cleared}`);
 		await browser.type("[data-rocket-reply]", "docs.acme.dev is the current one.");
 		await browser.enter();
 		// The answer reaches the builder. This Pi has no model, so its turn fails, and the task says so by itself.
@@ -427,6 +465,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click(`[data-rocket-nav="projects"]`);
 		await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
 		await browser.type(`[data-rocket-instructions="acme/shop"] textarea`, "Run npm test before a pull request.");
+		await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
 		await browser.click(`[data-rocket-instructions="acme/shop"] [data-rocket-instructions-save]`);
 		await browser.wait(
 			`document.querySelector('[data-rocket-instructions="acme/shop"]').innerText.includes("Saved")`,
@@ -438,6 +477,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		const rules = `[data-rocket-project-page] [data-rocket-instructions="acme/shop"]`;
 		await browser.settled(`${rules} textarea`);
 		await browser.type(`${rules} textarea`, " Keep it small.");
+		await browser.settled(`${rules} textarea`);
 		await browser.click(`${rules} [data-rocket-instructions-save]`);
 		await browser.wait(`document.querySelector(${JSON.stringify(rules)}).innerText.includes("Saved")`);
 		await browser.click(`[role="tab"]:first-child`);
