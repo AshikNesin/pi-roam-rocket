@@ -2398,6 +2398,11 @@
 	background: var(--semantic-color-background-fill-secondary);
 }
 
+.themes {
+	margin: 0;
+	border: 0;
+}
+
 .tabs button {
 	padding: 0.25rem 0.8rem;
 	border-radius: 6px;

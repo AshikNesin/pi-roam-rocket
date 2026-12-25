@@ -139,8 +139,8 @@ its repository. Rocket reads GitHub when the task is shown and when the agent's 
 visible; more often while checks run; not once the pull request is merged or closed. A failed read leaves the last
 status and does not break the page. Only people who can read the task see this, and only of that task's pull request.
 
-Rocket draws the whole window, so Pi Roam's own top bar and account menu are hidden while it is open. Light or dark
-follows Pi Roam's Theme setting.
+Rocket draws the whole window, so Pi Roam's own top bar and account menu are hidden while it is open. Light or
+dark is under **Settings → Appearance**: System, Light or Dark. It is the same choice as Pi Roam's Theme.
 
 <table>
   <tr>
