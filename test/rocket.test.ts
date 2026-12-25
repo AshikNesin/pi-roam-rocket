@@ -328,6 +328,14 @@ const admin = <T>(
 	fn: (remote: any, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
 ) => as(who, async (ctx) => fn(await ctx.get(RocketAdmin, {}), ctx));
 
+it("hears from a real session's model step what it used", async () => {
+	const { task } = await start();
+	const tokens = () => onTask("server", task, ({ read: now }) => now.tokens.value as number);
+	for (let tries = 0; tries < 200 && (await tokens()) === 0; tries++)
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.ok((await tokens()) > 0);
+});
+
 it("counts a session's spending on its task, and keeps the owner's side from agents", async () => {
 	const { task, state } = await start();
 	const spend = (session: string, tokens: number, micros: number) =>
@@ -342,7 +350,10 @@ it("counts a session's spending on its task, and keeps the owner's side from age
 	await spend(uuidv7(), 999_999, 999_999);
 	const used = () =>
 		onTask("server", task, ({ read: now }) => [now.tokens.value, now.micros.value, now.endedAt.value]);
-	assert.deepEqual(await used(), [2100, 51_000, 0]);
+	// The task's own sessions really run here, and their steps count too: some tokens, at no cost.
+	const [tokens, micros, endedAt] = await used();
+	assert.ok(tokens >= 2100 && tokens < 999_999, `${tokens} tokens`);
+	assert.deepEqual([micros, endedAt], [51_000, 0]);
 	await merge(task);
 	assert.ok((await used())[2] > 0);
 

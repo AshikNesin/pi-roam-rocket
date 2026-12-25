@@ -24,13 +24,25 @@ const lastWords = new Map<string, string>();
 const remoteOf = (ctx: Ctx<PiRoamPrincipal>) => ctx.get(RocketRemote, {});
 type Remote = Awaited<ReturnType<typeof remoteOf>>;
 
+/** The longest a turn waits for what it tells Rocket. */
+const TELL_MS = 2_000;
+
 /**
- * Tells Rocket something in the order it happened (a turn's last response before its end), without holding the turn
- * up or failing it.
+ * Tells Rocket something in the order it happened (a turn's last response before its end), never failing the turn.
+ * Settles once it is told, or after `TELL_MS`: a model step's context ends with the step and takes a call still going
+ * with it, so the step waits for its own.
  */
 let told: Promise<unknown> = Promise.resolve();
-function report(context: Context, call: (remote: Remote, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>): void {
+function report(
+	context: Context,
+	call: (remote: Remote, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>,
+): Promise<unknown> {
 	told = told.then(() => chord(async (ctx) => call(await remoteOf(ctx), ctx), context)).catch(() => {});
+	let timer: NodeJS.Timeout;
+	const late = new Promise((resolve) => {
+		timer = setTimeout(resolve, TELL_MS);
+	});
+	return Promise.race([told, late]).finally(() => clearTimeout(timer));
 }
 
 export default defineFacet((host) => {
@@ -40,7 +52,7 @@ export default defineFacet((host) => {
 				name: "rocket",
 				hooks: [
 					hook(GenerationTask, {
-						afterResponse: (message, api, context) => {
+						afterResponse: async (message, api, context) => {
 							const text = message.content
 								.map((part) => (part.type === "text" ? part.text : ""))
 								.join("")
@@ -56,7 +68,7 @@ export default defineFacet((host) => {
 								micros: Math.max(0, Math.round(usage.cost.total * 1_000_000)),
 								...(doing !== "" ? { doing } : {}),
 							};
-							report(context, (remote, ctx) => remote.spent(spent, ctx));
+							await report(context, (remote, ctx) => remote.spent(spent, ctx));
 						},
 						// A turn that ends is told to Rocket: a task still waiting on this session then waits for its person.
 						onRunEnd: (end, api, context) => {
@@ -67,7 +79,7 @@ export default defineFacet((host) => {
 								end.kind === "unanswered"
 									? `The turn failed (${end.reason}${end.detail !== undefined ? `: ${end.detail}` : ""}).`
 									: words;
-							report(context, (remote, ctx) => remote.idle({ said: said.slice(-20000) }, ctx));
+							void report(context, (remote, ctx) => remote.idle({ said: said.slice(-20000) }, ctx));
 						},
 					}),
 				],

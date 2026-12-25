@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useChrome, useTitleRow } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
-import { ModelPicker, useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { ModelPicker, useModelNotice } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ComposerProps, Composer as PiComposer } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
@@ -57,6 +57,7 @@ import {
 	StatsView,
 	UpdateNotice,
 	useFailures,
+	useOffered,
 } from "./views.tsx";
 
 const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api", "settings"] as const;
@@ -1103,7 +1104,7 @@ function Composer({
 	const repository = typed ?? repositories[0] ?? "";
 	const hold = useWorkspace(place, [] as const);
 	const make = hold.kind === "ready" ? (hold.held.can as Can).make : undefined;
-	const offered = useSessionModels(place, "new");
+	const offered = useOffered(place);
 	// The picker draws a loading shape for `undefined`, so only a list still loading is that: one this place doesn't
 	// give, or that failed, is an empty list, with why said under the box.
 	const models = offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : [];

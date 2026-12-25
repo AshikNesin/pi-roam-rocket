@@ -1,3 +1,11 @@
+## [2.14.1]
+
+- The composer's model selector lists the Pi's models again on Home and in the automation form. It asked about a place
+  that has none of its own, so it offered nothing.
+- What a session is doing, its tokens and its cost reach its task again. They were sent as a model step ended, and
+  mostly lost with it.
+- A demo film, and the scripts that make it from the running app (`scripts/demo`).
+
 ## [2.14.0]
 
 - MCP: Rocket is an MCP server at `/x/rocket/v1/mcp` (streamable HTTP, the same API keys), with tools to list, read,

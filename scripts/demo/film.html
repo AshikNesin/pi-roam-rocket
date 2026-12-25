@@ -1,0 +1,244 @@
+<!doctype html>
+<!-- The demo film: stills of the running app (stage.ts) in one fixed screen, with a camera inside it, a pointer and
+     captions. `draw(t)` draws any moment, so render.mjs can take it frame by frame. Times are seconds, at 120 BPM. -->
+<meta charset="utf-8">
+<style>
+	@font-face {
+		font-family: Niphra;
+		src: url("../../node_modules/@earendil-works/elanor-fonts/files/NiphraSans-latin.woff2");
+		font-weight: 200 800;
+	}
+	* { margin: 0; box-sizing: border-box; }
+	body { width: 1920px; height: 1080px; overflow: hidden; background: #e6e1d8; font-family: Niphra, sans-serif; color: #1c1815; }
+	#screen {
+		position: absolute; left: 200px; top: 181px; width: 1520px; height: 855px; border-radius: 18px; overflow: hidden;
+		background: #f3f0eb; box-shadow: 0 0 0 1px rgb(28 24 21 / 8%), 0 36px 90px -24px rgb(28 24 21 / 34%);
+	}
+	#camera { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+	#camera img { position: absolute; inset: 0; width: 1520px; height: 855px; visibility: hidden; }
+	#pointer { position: absolute; left: 0; top: 0; width: 34px; filter: drop-shadow(0 3px 5px rgb(0 0 0 / 28%)); }
+	#caption {
+		position: absolute; inset: 58px 0 auto; text-align: center; font-size: 68px; line-height: 1; font-weight: 600;
+		letter-spacing: -0.035em;
+	}
+	#caption span { display: inline-block; white-space: pre; }
+	#end {
+		position: absolute; inset: 0; background: #14110f; color: #fbf9f5; display: grid; place-content: center;
+		justify-items: center; opacity: 0;
+	}
+	#mark { width: 132px; height: 132px; border-radius: 34px; background: #fbf9f5; display: grid; place-items: center; }
+	#mark svg { width: 76px; color: #14110f; }
+	#end h1 { font-size: 104px; font-weight: 650; letter-spacing: -0.045em; line-height: 1; margin-top: 44px; }
+	#end p { font-size: 36px; margin-top: 26px; color: #b8b0a6; letter-spacing: -0.01em; }
+	#end code { font: 500 28px Niphra, sans-serif; margin-top: 64px; color: #fbf9f5; }
+</style>
+<div id="screen">
+	<div id="camera"></div>
+	<svg id="pointer" viewBox="0 0 24 28"><path d="M3 2v20.2l5.2-4.9 3.4 8.1 3.7-1.6-3.4-7.9H19z" fill="#14110f" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg>
+</div>
+<div id="caption"></div>
+<div id="end">
+	<div id="mark"><svg viewBox="0 -960 960 960" fill="currentColor"><path id="bolt"/></svg></div>
+	<h1>Rocket</h1>
+	<p>A software factory for Pi Roam</p>
+	<code>github.com/AshikNesin/pi-roam-rocket</code>
+</div>
+<script type="module">
+	const { marks, times, files, bolt } = await (await fetch("/film.json")).json();
+	document.querySelector("#bolt").setAttribute("d", bolt);
+	const named = (prefix) => files.filter((one) => one.startsWith(`${prefix}-`)).sort();
+	const at = (still, target) => {
+		const box = marks[still][target];
+		return [box.x + box.width / 2, box.y + box.height / 2];
+	};
+
+	// What the screen shows: a still from a time on, fading over the one before for `fade` seconds.
+	const shots = [];
+	const cut = (t, still, fade = 0) => shots.push({ t, still, fade });
+	/** Stills one after another between two times, evenly. */
+	const run = (from, to, stills) => {
+		for (const [n, one] of stills.entries()) cut(from + ((to - from) * n) / stills.length, one);
+	};
+	/** A burst as it was taken, fitted between two times. */
+	const live = (from, to, stills) => {
+		const whole = times[stills.at(-1)] || 1;
+		for (const one of stills) cut(from + ((to - from) * times[one]) / whole, one, 0.12);
+	};
+	// Where the camera looks, [x, y] in the app's own pixels and how close; it travels there over `over` seconds.
+	const WIDE = [760, 427.5, 1];
+	const looks = [];
+	const look = (t, to, over = 0.9) => looks.push({ t, to, over });
+	// The pointer: goes to a place, or presses where it is; null leaves.
+	const moves = [];
+	const go = (t, to, over = 0.7) => moves.push({ t, to, over });
+	const presses = [];
+	const press = (t) => presses.push(t);
+	const captions = [];
+	const say = (from, to, words) => captions.push({ from, to, words: words.split(" ") });
+
+	const COMPOSER = [892, 235, 1.75];
+	const STATUS = [576, 324, 1.32];
+	const HEADER = [1090, 235, 1.62];
+
+	// 1. Ask.
+	cut(0, "a-home");
+	look(0.1, COMPOSER, 1.1);
+	say(0.1, 4.7, "Say what to build");
+	run(1.1, 3.9, named("a-type"));
+
+	// 2. Built, live.
+	live(4.6, 8.6, named("b-live"));
+	shots[shots.findIndex((one) => one.still === "b-live-00")].fade = 0.3;
+	look(4.5, STATUS, 1.0);
+	cut(8.6, "b-testing", 0.12);
+	say(5, 9.7, "An agent builds it");
+
+	// 3. Reviewed.
+	cut(10, "c-review", 0.25);
+	say(10, 13.7, "Another one reviews it");
+	cut(12.5, "c-ready", 0.2);
+
+	// 4. Read and merged.
+	go(12.9, [900, 500], 0.01);
+	look(13.4, HEADER, 0.9);
+	go(13.2, at("c-ready", "diff"), 1.0);
+	press(14.5);
+	cut(14.55, "d-diff", 0.15);
+	say(14, 17.7, "You read the diff");
+	go(15, [1330, 420], 0.9);
+	look(14.9, [760, 270, 1.42], 1.1);
+	look(17.4, HEADER, 0.9);
+	go(17.5, at("d-diff", "merge"), 0.9);
+	say(18, 21.4, "And merge");
+	press(19);
+	cut(19.05, "d-merged", 0.15);
+	go(19.5, null, 0.6);
+	look(20, [576, 324, 1.32], 0.9);
+
+	// 5. Quick.
+	cut(22, "e-home", 0.3);
+	look(21.6, COMPOSER, 0.9);
+	say(22, 25.9, "Small thing? Go quick");
+	go(21.7, [1180, 520], 0.01);
+	go(21.9, at("e-home", "quick"), 0.8);
+	press(23);
+	cut(23.05, "e-quick", 0.12);
+	go(23.4, null, 0.5);
+	run(23.6, 25.5, named("e-type"));
+	live(26, 27.4, named("e-live"));
+	look(26, [980, 440, 1.3], 1.0);
+	cut(27.5, "e-answer", 0.2);
+	say(26.2, 29.7, "Just the answer");
+	look(27.7, [900, 560, 1.55], 0.9);
+
+	// 6. It asks.
+	cut(30, "f-ask", 0.3);
+	look(29.7, [892, 235, 1.75], 0.8);
+	say(30, 35.7, "It asks when it's stuck");
+	run(32.2, 34, named("f-type"));
+
+	// 7. Projects.
+	cut(36, "g-project", 0.3);
+	look(35.8, WIDE, 0.8);
+	say(36, 40.7, "Every project, one place");
+	look(38, [1230, 260, 1.55], 1.2);
+
+	// 8. The board, light then dark.
+	cut(41, "h-board", 0.3);
+	look(40.7, [892, 330, 1.22], 0.9);
+	say(41, 46.7, "The whole factory, live");
+	look(43.4, WIDE, 1.6);
+	const DARK = [44, 45];
+	const END = 47.5;
+	window.LENGTH = 53;
+
+	const ease = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+	const out = (x) => 1 - (1 - x) ** 4;
+	const span = (t, from, over) => Math.min(1, Math.max(0, (t - from) / over));
+	const mix = (a, b, x) => a.map((one, n) => one + (b[n] - one) * x);
+
+	const camera = document.querySelector("#camera");
+	const stills = new Map();
+	for (const { still } of [...shots, { still: "h-board-dark" }]) {
+		if (stills.has(still)) continue;
+		const img = new Image();
+		img.src = `/shots/${still}.png`;
+		camera.append(img);
+		stills.set(still, img);
+	}
+	await Promise.all([...stills.values()].map((img) => new Promise((done) => img.addEventListener("load", done))));
+	await document.fonts.load("600 68px Niphra");
+	shots.sort((a, b) => a.t - b.t);
+	looks.sort((a, b) => a.t - b.t);
+	moves.sort((a, b) => a.t - b.t);
+
+	/** Follows moves that may start before the last ended: each goes from wherever the one before had got to. */
+	const travelled = (list, t, start) => {
+		let now = start;
+		for (const one of list) {
+			if (one.t > t) break;
+			now = one.to === null ? now : mix(now, one.to, ease(span(t, one.t, one.over)));
+		}
+		return now;
+	};
+	const caption = document.querySelector("#caption");
+	const pointer = document.querySelector("#pointer");
+	const end = document.querySelector("#end");
+	let shown = null;
+
+	window.draw = async (t) => {
+		// The still, over the one before while it fades in.
+		const n = shots.findLastIndex((one) => one.t <= t);
+		const now = shots[n];
+		const visible = new Map([[now.still, now.fade === 0 ? 1 : span(t, now.t, now.fade)]]);
+		if (visible.get(now.still) < 1 && n > 0) visible.set(shots[n - 1].still, 1);
+		const dark = ease(span(t, DARK[0], DARK[1] - DARK[0]));
+		if (dark > 0) visible.set("h-board-dark", 1);
+		for (const [name, img] of stills) {
+			img.style.visibility = visible.has(name) ? "visible" : "hidden";
+			img.style.opacity = visible.get(name) ?? 0;
+			img.style.zIndex = name === "h-board-dark" ? 3 : name === now.still ? 2 : 1;
+			img.style.clipPath = name === "h-board-dark" ? `inset(0 ${(1 - dark) * 100}% 0 0)` : "";
+		}
+		// The camera, kept inside the app's edges.
+		let [x, y, close] = travelled(looks, t, [...WIDE]);
+		x = Math.min(1520 - 760 / close, Math.max(760 / close, x));
+		y = Math.min(855 - 427.5 / close, Math.max(427.5 / close, y));
+		camera.style.transform = `translate(${760 - x * close}px, ${427.5 - y * close}px) scale(${close})`;
+		// The pointer, small for a press.
+		const going = moves.filter((one) => one.t <= t).at(-1);
+		const seen = going === undefined ? 0 : going.to === null ? 1 - span(t, going.t, 0.25) : 1;
+		const [px, py] = travelled(moves, t, [900, 500]);
+		const since = t - (presses.findLast((one) => one - 0.08 <= t) ?? -9) + 0.08;
+		const down = since < 0.08 ? since / 0.08 : 1 - out(Math.min(1, (since - 0.08) / 0.25));
+		pointer.style.opacity = seen;
+		pointer.style.transform = `translate(${760 + (px - x) * close - 4}px, ${427.5 + (py - y) * close - 2}px) scale(${1 - 0.16 * down})`;
+		// The caption, word by word in, all at once out.
+		const line = captions.find((one) => t >= one.from && t < one.to);
+		if (line !== shown) {
+			caption.replaceChildren(
+				...(line?.words ?? []).map((word, n) =>
+					Object.assign(document.createElement("span"), { textContent: n === 0 ? word : ` ${word}` }),
+				),
+			);
+			shown = line;
+		}
+		[...caption.children].forEach((word, n) => {
+			const into = out(span(t, line.from + 0.07 * n, 0.45));
+			const away = span(t, line.to - 0.2, 0.2);
+			word.style.opacity = into * (1 - away);
+			word.style.filter = `blur(${(1 - into) * 8}px)`;
+			word.style.transform = `translateY(${(1 - into) * 18 - away * 8}px)`;
+		});
+		// The end card.
+		end.style.opacity = ease(span(t, END, 0.5));
+		[...end.children].forEach((part, n) => {
+			const into = out(span(t, END + 0.45 + n * 0.14, 0.8));
+			part.style.opacity = into;
+			part.style.transform = `translateY(${(1 - into) * 22}px)`;
+		});
+		await Promise.all([...visible.keys()].map((name) => stills.get(name).decode()));
+	};
+	window.cues = () => ({ length: window.LENGTH, presses, end: END + 0.5 });
+	window.ready = true;
+</script>

@@ -4,8 +4,8 @@
 import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { ErrorLine, useAction, useHeld, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { ModelPicker, type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf } from "./app.tsx";
@@ -87,6 +87,18 @@ function useAdmin(): {
 /** An automation of this place whose last run could not start. */
 export type Failed = Failure & { readonly goal: string };
 
+const INFO = ["info"] as const;
+
+/**
+ * The models a new task's sessions in `place` may use. The list is refused under the stand-in for the Pi's own place
+ * (`PI_WORKSPACE`), so that is asked for by its real id, and is loading until the id is known.
+ */
+export function useOffered(place: WorkspaceId): SessionModelsHold {
+	const pi = useWorkspace(PI_WORKSPACE, INFO);
+	const real = place !== PI_WORKSPACE ? place : pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
+	return useSessionModels(real, "new");
+}
+
 /** The automations of `place` whose last run could not start; none for whoever is not the owner. */
 export function useFailures(place: WorkspaceId): readonly Failed[] {
 	const admin = useAdmin();
@@ -153,7 +165,7 @@ export function Automations({
 	const [hours, setHours] = useState(6);
 	const [at, setAt] = useState("09:00");
 	const [model, setModel] = useState<ModelChoice | null>(null);
-	const offered = useSessionModels(place, "new");
+	const offered = useOffered(place);
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const repository = typed ?? projects[0] ?? "";
 	if (admin.data === undefined) return <Page lede={admin.wait ?? ""} title="Automations" />;
@@ -290,7 +302,7 @@ export function Automations({
 					<div className={styles.bar}>
 						<ModelPicker
 							addProvidersAt={PI_WORKSPACE}
-							models={offered.kind === "ready" ? offered.rows : undefined}
+							models={offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : []}
 							onChange={setModel}
 							onNone={() => setModel(null)}
 							value={model}
