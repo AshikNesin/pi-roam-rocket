@@ -413,8 +413,10 @@ try {
 	await browser.enter();
 	await browser.wait(`document.querySelector("[data-rocket-waiting]")?.textContent.includes("Which one")`);
 	await browser.click(`[data-rocket-nav="feed"]`);
-	await shows(`[data-rocket-card="waiting"] [data-rocket-reply]`);
-	await shoot("f-ask", { card: `[data-rocket-card="waiting"]`, reply: "[data-rocket-reply]" }, 600);
+	await shows(`[data-rocket-inbox-type="rocket.question"]`);
+	await browser.click(`[data-rocket-inbox-type="rocket.question"]`);
+	await shows(`[data-rocket-request-form="question"] [data-rocket-reply]`);
+	await shoot("f-ask", { card: `[data-rocket-request-form="question"]`, reply: "[data-rocket-reply]" }, 600);
 	await typed("f-type", "[data-rocket-reply]", "docs.acme.dev", 1);
 
 	await server.host.root(async (ctx) => {

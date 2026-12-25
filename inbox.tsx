@@ -9,6 +9,7 @@ import { MergeRequest, QuestionRequest, StoppedRequest } from "./contract.ts";
 import styles from "./inbox.module.css";
 import { collectLivePage, countLiveWaiting, isLiveWaitingRow, isRocketRequestType } from "./inbox-filter.ts";
 import { OpenTaskContext } from "./request-forms.tsx";
+import type { Failed } from "./views.tsx";
 
 export type InboxTab = "waiting" | "closed";
 
@@ -225,9 +226,14 @@ function RocketRequestDetail({
 /** Rocket's Inbox page: Waiting for you and Closed tabs on the left, Pi Roam's RequestSheet on the right. */
 export function RocketInboxPage({
 	inbox,
+	failures,
 	openTask,
+	openAutomations,
 }: {
 	readonly inbox: RocketInboxData;
+	/** Automations whose last run could not start: they have no task, so no request. */
+	readonly failures: readonly Failed[];
+	readonly openAutomations: () => void;
 	readonly openTask: (task: string) => void;
 }) {
 	const [tab, setTab] = useState<InboxTab>("waiting");
@@ -267,6 +273,7 @@ export function RocketInboxPage({
 
 	const selectedRow = rows?.find((r) => r.request === selected);
 	const hasDetail = selected !== undefined;
+	const failed = tab === "waiting" ? failures : [];
 
 	return (
 		<div className={hasDetail ? styles.page : `${styles.page} ${styles.pageSingle}`} data-rocket-inbox="">
@@ -303,9 +310,31 @@ export function RocketInboxPage({
 					</div>
 				</header>
 
+				{failed.length > 0 ? (
+					<ul className={styles.list}>
+						{failed.map((one) => (
+							<li key={one.id}>
+								<button
+									className={styles.row}
+									data-rocket-inbox-failed={one.id}
+									onClick={openAutomations}
+									type="button"
+								>
+									<span className={styles.rowTop}>
+										<i aria-hidden="true" className={`${styles.dot} ${styles.dotStopped}`} />
+										<span className={styles.rowSource}>An automation could not run</span>
+										<span className={styles.rowAge}>{ago(one.at)}</span>
+									</span>
+									<span className={styles.rowTitle}>{one.goal.trim().split("\n")[0]}</span>
+									<span className={styles.rowOutcome}>{one.error}</span>
+								</button>
+							</li>
+						))}
+					</ul>
+				) : null}
 				{rows === null ? (
 					<p className={styles.empty}>Loading…</p>
-				) : rows.length === 0 ? (
+				) : rows.length === 0 && failed.length > 0 ? null : rows.length === 0 ? (
 					<p className={styles.empty} data-rocket-inbox-empty="">
 						{tab === "waiting" ? "Nothing waits for you." : "No closed requests yet."}
 					</p>
