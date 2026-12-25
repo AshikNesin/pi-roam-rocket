@@ -1,3 +1,9 @@
+## [2.18.1]
+
+- A new task's agent is told its goal once. Since 2.16.0 it was told twice, so it took an extra turn on every task and
+  could answer its own question. Attached files still reach it.
+- The README is shorter. The API and MCP are in `docs/api.md`, and how to develop Rocket is in `docs/develop.md`.
+
 ## [2.18.0]
 
 - Settings has **Appearance**: System, Light or Dark. It is your own Theme in Pi Roam, so the two always agree.
