@@ -1,3 +1,26 @@
+## [2.17.1]
+
+- Coming back to the tab no longer starts another round of pull request reads beside the one under way, and a merged or
+  closed pull request is not read again.
+
+## [2.17.0]
+
+- A task's pull request shows on its thread and in the sidebar: `#123 Waiting for review` (and the other GitHub
+  statuses) on the open thread, a press opening it on GitHub, and a small icon coloured by that status on the task's
+  row. Rocket's own Building, In review, Ready for you and Merged stay as they are.
+- The status is read with the Pi's `gh` when the task is shown and when its agent's turn ends, then while the page is
+  visible; faster while checks run; not once it is merged or closed. A failed read keeps the last status and does not
+  break the page. A quick task whose agent named a pull request of its repository shows it too.
+- `CREDITS.md` names the work Rocket builds on.
+
+## [2.16.0]
+
+- Rocket finds its own updates, however it was installed. Before, one installed at a fixed version or from a folder was
+  never told of a new one. Where Pi Roam can't update it with a press, Settings shows the command that does.
+- Settings shows the version that runs, with **Check for updates**.
+- **Update available** names the version, looks every ten minutes while Rocket is open, and stays in view in a narrow
+  window.
+
 ## [2.15.2]
 
 - **Update available** shows up within half an hour of a new version. Rocket relied on Pi Roam's own check, which runs

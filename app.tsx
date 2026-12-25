@@ -48,10 +48,12 @@ import { GrowingTextarea } from "./growing-textarea.tsx";
 import { Palette } from "./palette.tsx";
 import { ProjectThreads } from "./project-threads.tsx";
 import { ProofPage } from "./proof.tsx";
+import { PullBadge, PullChip } from "./pull.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
-import { pullOf, type Stand, standOf } from "./threads.ts";
+import { type Stand, standOf } from "./threads.ts";
+import { UpdateNotice } from "./update-notice.tsx";
 import {
 	ApiView,
 	Automations,
@@ -60,7 +62,6 @@ import {
 	ProjectsView,
 	SettingsView,
 	StatsView,
-	UpdateNotice,
 	useFailures,
 } from "./views.tsx";
 import { plain } from "./words.ts";
@@ -448,7 +449,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						</button>
 						<kbd>N</kbd> new task <kbd>/</kbd> search
 					</span>
-					<UpdateNotice />
+					<UpdateNotice settings={() => go({ view: "settings", task: null })} />
 				</footer>
 			</div>
 		</div>
@@ -473,7 +474,6 @@ function SideRow({
 }) {
 	const action = useAction();
 	const stand = standOf(task);
-	const pull = pullOf(task.pr);
 	const quick =
 		task.can.edit === undefined ? null : stand === "ready" || closes(task) ? "merge" : moves(task) ? "stop" : null;
 	return (
@@ -509,18 +509,7 @@ function SideRow({
 					{quick === "stop" ? "Stop" : task.quick ? "Done" : "Merge"}
 				</button>
 			) : null}
-			{pull !== undefined ? (
-				<a
-					className={styles.pull}
-					data-tone={task.status}
-					href={task.pr}
-					rel="noreferrer"
-					target="_blank"
-					title="Open the pull request"
-				>
-					#{pull}
-				</a>
-			) : null}
+			<PullBadge task={task} />
 		</div>
 	);
 }
@@ -1355,11 +1344,7 @@ function TaskView({
 					</span>
 					<Avatar repository={task.repository} />
 					<span>{task.repository}</span>
-					{task.pr !== "" ? (
-						<a href={task.pr} rel="noreferrer" target="_blank">
-							Pull request ↗
-						</a>
-					) : null}
+					<PullChip task={task} />
 					{task.tokens > 0 ? (
 						<span data-rocket-spent={task.tokens} title="Tokens and cost of this task's sessions">
 							{tokensText(task.tokens)} tokens{task.micros > 0 ? ` · ${costText(task.micros)}` : ""}

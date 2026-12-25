@@ -10,6 +10,7 @@ import {
 	editor,
 	type IdOf,
 	int,
+	lit,
 	method,
 	nul,
 	obj,
@@ -20,6 +21,7 @@ import {
 	SessionId,
 	type Static,
 	str,
+	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
@@ -124,6 +126,43 @@ export type Evidence = Static<typeof Evidence>;
 /** Files a session has sent (`keep`), named by its hand-over. */
 const Sent = arr(obj({ id: str({ max: 36 }), caption: str({ max: 500 }) }), { max: EVIDENCE_FILES });
 
+/** What to show of a pull request, first match wins: see `statusOf`. */
+export const PullStatus = oneOf(
+	"merged",
+	"closed",
+	"failing",
+	"conflicts",
+	"changes",
+	"running",
+	"draft",
+	"review",
+	"approved",
+	"open",
+);
+/** What to show of a pull request (see `PullStatus`). */
+export type PullStatus = Static<typeof PullStatus>;
+
+/**
+ * What a status read found: the task's pull request, none yet, or no answer (`gh` missing, signed out, GitHub out of
+ * reach). A failed read never invents a status.
+ */
+export const PullRead = union([
+	obj({
+		kind: lit("read"),
+		number: int({ min: 1 }),
+		title: str(),
+		url: str(),
+		status: PullStatus,
+		failing: int({ min: 0 }),
+		running: int({ min: 0 }),
+		passed: int({ min: 0 }),
+	}),
+	obj({ kind: lit("none") }),
+	obj({ kind: lit("unavailable") }),
+]);
+/** What a status read found (see `PullRead`). */
+export type PullRead = Static<typeof PullRead>;
+
 /** One of the pull request's checks, as GitHub names it and says it went. */
 export const GitHubCheck = obj({ name: str(), state: str(), url: str() });
 /** One of the pull request's checks (see `GitHubCheck`). */
@@ -191,7 +230,8 @@ export type TaskChange = Static<typeof TaskChange>;
  * A task. Making one starts its builder session at once. People merge and stop; agents can do neither (their only way
  * forward is the `done` and `review` tools, which the server checks).
  */
-export const TaskKind = rocketPlugin.thing("task", {
+/** Version 7: the task as it shipped with Proof. Version 8 adds a live read of its pull request. */
+const TaskKindV7 = rocketPlugin.thing("task", {
 	version: 7,
 	make: { atLeast: { people: editor, agents: admin } },
 	state: { ...TaskState, ...UsageState, ...AttentionState, ...ActivityState, ...ModeState, ...ProofState },
@@ -258,6 +298,40 @@ export const TaskKind = rocketPlugin.thing("task", {
 		ops: { label: messages.message("tickOps"), gives: ["set", "spend", "attend", "prove", "brief"], atLeast: admin },
 	},
 });
+
+/**
+ * Version 8: `pull` reads the task's own pull request with the Pi's `gh`. Same readers as the rest of Read, and only
+ * that pull request: a caller never names another.
+ */
+export const TaskKind = TaskKindV7.evolve((e) =>
+	e.addMethod("pull", obj({}), PullRead).changeTick("read", {
+		gives: [
+			"goal",
+			"repository",
+			"model",
+			"owner",
+			"session",
+			"reviewer",
+			"status",
+			"round",
+			"pr",
+			"note",
+			"startedAt",
+			"tokens",
+			"micros",
+			"endedAt",
+			"waiting",
+			"said",
+			"doing",
+			"quick",
+			"waitingAt",
+			"proof",
+			"diff",
+			"evidence",
+			"pull",
+		],
+	}),
+);
 
 /** A task's id. */
 export type TaskId = IdOf<typeof TaskKind>;
@@ -388,7 +462,7 @@ export type Repository = Static<typeof Repository>;
  * keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 5,
+	version: 6,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -421,6 +495,8 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		 * repository field completes from. The owner's only, since they include private ones.
 		 */
 		repositories: method(obj({ fresh: opt(bool()) }), arr(Repository)),
+		/** The version of Rocket that is out, read from its repository; none when that can't be reached. */
+		newest: method(obj({}), obj({ version: opt(str()) })),
 		/** Sends a notification now, and answers how Pushover took it. */
 		testPushover: method(obj({}), ToolAnswer),
 		saveAutomation: method(AutomationInput, Automation),

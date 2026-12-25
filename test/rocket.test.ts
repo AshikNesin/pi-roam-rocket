@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,8 +47,9 @@ import { checksOf, parsePr, sameCommit } from "../github.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
+import { askAgain, countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../status.ts";
 import { hasActiveSession, projectThreadGroups, type ThreadSummary, threadSubtitle } from "../threads.ts";
-import { CHECK_EVERY, checkDue, newerOf } from "../update.ts";
+import { isNewer, rocketIn, VERSION, versionIn, wayOf } from "../update.ts";
 import { plain } from "../words.ts";
 
 process.env.ROCKET_OFFLINE = "1";
@@ -77,6 +78,68 @@ it("reads a pull request's URL and its checks", () => {
 	assert.equal(checksOf(["SUCCESS", "skipped"]), "passed");
 	assert.equal(checksOf(["SUCCESS", "IN_PROGRESS"]), "pending");
 	assert.equal(checksOf(["SUCCESS", "FAILURE", "IN_PROGRESS"]), "failed");
+});
+
+it("picks a pull request's status in order, first match wins", () => {
+	const checks = (states: readonly string[]) =>
+		countChecks(states.map((state) => ({ state, status: "COMPLETED", conclusion: state })));
+	const view = (extra: Record<string, unknown> = {}) => ({
+		state: "OPEN",
+		mergeable: "MERGEABLE",
+		reviewDecision: "",
+		isDraft: false,
+		...extra,
+	});
+	assert.equal(statusOf(view({ state: "MERGED" }), checks(["FAILURE"])), "merged");
+	assert.equal(statusOf(view({ state: "CLOSED" }), checks(["FAILURE"])), "closed");
+	assert.equal(statusOf(view(), checks(["FAILURE"])), "failing");
+	assert.equal(statusOf(view({ mergeable: "CONFLICTING" }), checks(["SUCCESS"])), "conflicts");
+	assert.equal(statusOf(view({ reviewDecision: "CHANGES_REQUESTED" }), checks(["SUCCESS"])), "changes");
+	assert.equal(statusOf(view(), checks(["IN_PROGRESS"])), "running");
+	assert.equal(statusOf(view({ isDraft: true }), checks(["SUCCESS"])), "draft");
+	assert.equal(statusOf(view({ reviewDecision: "REVIEW_REQUIRED" }), checks(["SUCCESS"])), "review");
+	assert.equal(statusOf(view({ reviewDecision: "APPROVED" }), checks(["SUCCESS"])), "approved");
+	assert.equal(statusOf(view(), checks(["SUCCESS"])), "open");
+	assert.equal(statusOf(view({ reviewRequests: [{}] }), checks([])), "review");
+	const read = pullViewOf(
+		JSON.stringify({
+			number: 7,
+			title: "Add notes",
+			url: "https://github.com/acme/shop/pull/7",
+			state: "OPEN",
+			reviewDecision: "REVIEW_REQUIRED",
+			statusCheckRollup: [{ conclusion: "SUCCESS", status: "COMPLETED" }],
+		}),
+	);
+	assert.equal(read?.status, "review");
+	assert.equal(pullViewOf("not json"), undefined);
+});
+
+it("asks GitHub again on a pause that fits the last answer, and keeps the last good status", () => {
+	assert.equal(pauseAfter(undefined), 300_000);
+	assert.equal(pauseAfter({ kind: "unavailable" }), 300_000);
+	assert.equal(pauseAfter({ kind: "none" }), 60_000);
+	assert.equal(pauseAfter({ kind: "read", status: "running", checks: { failing: 0, running: 1, passed: 0 } }), 20_000);
+	assert.equal(pauseAfter({ kind: "read", status: "review", checks: { failing: 0, running: 0, passed: 2 } }), 60_000);
+	assert.equal(
+		pauseAfter({ kind: "read", status: "merged", checks: { failing: 0, running: 0, passed: 2 } }),
+		undefined,
+	);
+	assert.equal(
+		pauseAfter({ kind: "read", status: "closed", checks: { failing: 0, running: 0, passed: 0 } }),
+		undefined,
+	);
+	const known = { status: "review" };
+	assert.deepEqual(keptAfter({ kind: "unavailable" }, known, undefined), known);
+	assert.deepEqual(keptAfter(undefined, known, undefined), known);
+	assert.equal(keptAfter({ kind: "none" }, known, undefined), undefined);
+	assert.deepEqual(keptAfter({ kind: "read" }, known, { status: "approved" }), { status: "approved" });
+	assert.equal(
+		pullIn("Opened https://github.com/acme/shop/pull/9 for you.", "acme/shop"),
+		"https://github.com/acme/shop/pull/9",
+	);
+	assert.equal(pullIn("See https://github.com/other/repo/pull/1", "acme/shop"), undefined);
+	assert.equal(pullIn("Opened https://github.com/acme/notes/pull/3", ""), "https://github.com/acme/notes/pull/3");
 });
 
 let scratch: string;
@@ -795,36 +858,54 @@ it("keeps what a session is doing on its task, without counting it as spending",
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 110]);
 });
 
-it("asks for an update check when the last is old, unless checks are off or one runs", () => {
-	const now = 1_800_000_000_000;
-	const checks = { lastRunAt: now - CHECK_EVERY, automatic: true, running: false };
-	assert.equal(checkDue(checks, now), true);
-	assert.equal(checkDue({ ...checks, lastRunAt: now - CHECK_EVERY + 1 }, now), false);
-	assert.equal(checkDue({ ...checks, automatic: false }, now), false);
-	assert.equal(checkDue({ ...checks, running: true }, now), false);
+it("asks about a pull request in one line of waits, however often its page comes back, and not once it ended", async () => {
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+	let asked = 0;
+	const open = askAgain(
+		async () => {
+			asked += 1;
+			return 1000;
+		},
+		() => true,
+	);
+	for (let back = 1; back <= 5; back++) {
+		await new Promise((resolve) => setImmediate(resolve));
+		open.look();
+	}
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(asked, 6);
+	await new Promise((resolve) => setTimeout(resolve, 1300));
+	assert.equal(asked, 7);
+	open.stop();
+	let ended = 0;
+	const merged = askAgain(
+		async () => {
+			ended += 1;
+			return undefined;
+		},
+		() => true,
+	);
+	await settle();
+	merged.look();
+	await settle();
+	assert.equal(ended, 1);
 });
 
-it("finds a newer Rocket among the plugin sources", () => {
-	const ready = { kind: "ready" };
-	const git = (commit: string) => ({ kind: "git", url: "u", ref: { kind: "branch", name: "main" }, commit });
-	const row = (plugins: string[], result: { kind: string; to?: unknown } | null) => ({
-		source: `key-${plugins[0]}`,
-		plugins,
-		state: ready,
-		update: result === null ? null : { result },
-	});
-	assert.equal(newerOf([row(["rocket"], { kind: "current" })], "rocket"), undefined);
-	assert.equal(newerOf([row(["rocket"], null)], "rocket"), undefined);
-	assert.equal(newerOf([row(["other"], { kind: "available", to: git("abcdef0123") })], "rocket"), undefined);
-	assert.deepEqual(newerOf([row(["rocket"], { kind: "available", to: git("abcdef0123") })], "rocket"), {
-		source: "key-rocket",
-		version: "abcdef0",
-		working: false,
-	});
-	const tagged = { kind: "git", url: "u", ref: { kind: "tag", name: "v3.0.0" }, commit: "abcdef0123" };
-	assert.equal(newerOf([row(["rocket"], { kind: "available", to: tagged })], "rocket")?.version, "v3.0.0");
-	const npm = { kind: "npm", name: "rocket", version: "3.1.0" };
-	assert.equal(newerOf([row(["rocket"], { kind: "available", to: npm })], "rocket")?.version, "3.1.0");
+it("knows its version, whether another is newer, and how each install gets it", async () => {
+	const { version } = JSON.parse(await readFile(new URL("../plugin.json", import.meta.url), "utf8"));
+	assert.equal(VERSION, version);
+	assert.equal(versionIn('{"version":"2.16.0"}'), "2.16.0");
+	for (const odd of ['{"version":"<b>1"}', "{}", "null", "404: Not Found"]) assert.equal(versionIn(odd), undefined);
+	assert.equal(isNewer("2.16.0", "2.9.9"), true);
+	assert.equal(isNewer("3.0.0", "2.16.4"), true);
+	assert.equal(isNewer("2.16.0", "2.16.0"), false);
+	assert.equal(isNewer("2.15.9", "2.16.0"), false);
+	const row = { source: "key", label: "git:x@v1", plugins: ["rocket"], pinned: false, update: null };
+	assert.deepEqual(wayOf({ ...row, running: { kind: "git" } }), { kind: "press", source: "key" });
+	const pinned = wayOf({ ...row, pinned: true, running: { kind: "git" } });
+	assert.match(pinned.kind === "command" ? pinned.command : "", /plugin remove git:x@v1 && .*plugin install /);
+	assert.equal(wayOf({ ...row, running: { kind: "dir" } }).kind, "command");
+	assert.equal(wayOf(rocketIn([])).kind, "command");
 });
 
 it("does a quick task without a repository, a review or a merge: it comes back, and its person closes it", async () => {
@@ -945,4 +1026,28 @@ it("groups a project's threads by status, derives concise subtitles, and detects
 	assert.equal(hasActiveSession(stopped), false);
 	assert.equal(hasActiveSession(merged), false);
 	assert.equal(hasActiveSession(thread("no-session", { status: "working", session: "" })), false);
+});
+
+it("reads a task's pull request for whoever may read the task, and a quick task keeps one its agent named", async () => {
+	const { task, state } = await start();
+	const pull = () => onTask(owner, task, ({ read: now }, ctx) => now.pull({}, ctx));
+	assert.deepEqual(await pull(), { kind: "none" });
+	await done(state.session);
+	await until(task, (now) => now.pr !== "");
+	const seen = await pull();
+	assert.equal(seen.kind, "read");
+	if (seen.kind === "read") {
+		assert.equal(seen.number, 7);
+		assert.equal(seen.url, PR);
+		assert.equal(seen.status, "open");
+	}
+
+	const quick = await start("acme/shop", true);
+	await as(agent(quick.state.session), async (ctx) =>
+		(await ctx.get(RocketRemote, {})).idle(
+			{ said: "Opened https://github.com/other/repo/pull/1 and https://github.com/acme/shop/pull/9." },
+			ctx,
+		),
+	);
+	assert.equal((await read(quick.task)).pr, "https://github.com/acme/shop/pull/9");
 });

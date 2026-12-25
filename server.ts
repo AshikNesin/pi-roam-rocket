@@ -51,6 +51,7 @@ import {
 	PIECE_BYTES,
 	Proof,
 	type ProofEntry,
+	type PullRead,
 	REVIEW_ROUNDS,
 	RocketAdmin,
 	RocketRemote,
@@ -63,12 +64,14 @@ import {
 } from "./contract.ts";
 import { addPiece, described, drop, folderOf, prune, readPiece } from "./evidence.ts";
 import { newId, placeOf, RocketStore, serveStore } from "./factory.ts";
-import { mergePr, parsePr, prChecks, prDiff, repositories, sameCommit } from "./github.ts";
+import { mergePr, parsePr, prChecks, prDiff, prView, repositories, sameCommit } from "./github.ts";
 import { answerMcp, type Operation } from "./mcp.ts";
 import manifest from "./plugin.json" with { type: "json" };
 import { rocketPlugin } from "./plugin.ts";
 import { knownZone, nextRun, parseTime } from "./schedule.ts";
 import { statsOf } from "./stats.ts";
+import { pullIn } from "./status.ts";
+import { RELEASE, versionIn } from "./update.ts";
 import { plain } from "./words.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
@@ -473,6 +476,26 @@ export default defineFacet((host) => {
 					if (pr === undefined) return [];
 					return drawDiff(await prDiff(pr.repository, pr.number));
 				},
+				pull: async (): Promise<PullRead> => {
+					// Only this task's pull request: the caller never names one, so Read cannot become a GitHub proxy.
+					const pr = parsePr(info.value.value.pr);
+					if (pr === undefined) return { kind: "none" };
+					try {
+						const view = await prView(pr.repository, pr.number);
+						return {
+							kind: "read",
+							number: view.number,
+							title: view.title,
+							url: view.url,
+							status: view.status,
+							failing: view.checks.failing,
+							running: view.checks.running,
+							passed: view.checks.passed,
+						};
+					} catch {
+						return { kind: "unavailable" };
+					}
+				},
 				evidence: async ({ id, from }) => {
 					const named = shown.value.value.proof.some((one) => one.seen.some((file) => file.id === id));
 					const piece = named
@@ -537,6 +560,7 @@ export default defineFacet((host) => {
 				},
 			};
 		},
+		accepts: { 7: {} },
 		making: async ({ thing, input, by }, ctx) => {
 			const quick = input.quick === true;
 			// A quick task may have no repository; a built one is a pull request in one.
@@ -635,6 +659,11 @@ export default defineFacet((host) => {
 							const reviews = read.status.value === "reviewing" && read.reviewer.value === session;
 							if (!builds && !reviews) return null;
 							const words = said.trim().slice(-4000);
+							// A quick task never hands a pull request over: if its last words name one of this repository, keep it.
+							if (builds && read.pr.value === "") {
+								const opened = pullIn(words, read.repository.value);
+								if (opened !== undefined) await ops.set({ pr: opened }, root);
+							}
 							await ops.attend(
 								{
 									waiting: true,
@@ -803,6 +832,18 @@ export default defineFacet((host) => {
 		},
 	);
 
+	/** The version of Rocket that is out; none when it can't be read (no network, or tests). */
+	const released = async (): Promise<string | undefined> => {
+		const from = process.env.ROCKET_RELEASE_URL ?? (process.env.ROCKET_OFFLINE === "1" ? undefined : RELEASE);
+		if (from === undefined) return undefined;
+		try {
+			const answered = await fetch(from, { signal: AbortSignal.timeout(10_000) });
+			return answered.ok ? versionIn(await answered.text()) : undefined;
+		} catch {
+			return undefined;
+		}
+	};
+
 	// The owner's side: automations and API keys. A person who owns this Pi, signed in; never an agent or an API key.
 	const ownersOnly: Admit<typeof RocketAdmin, PiRoamPrincipal> = (_params, principal, self) => {
 		if (principal.kind !== "person") return constant(deny("rocket: the Pi's owner only"));
@@ -842,6 +883,10 @@ export default defineFacet((host) => {
 							`rocket: GitHub's repositories could not be listed: ${String((error as Error).message)}`,
 						);
 					}
+				},
+				newest: async () => {
+					const version = await released();
+					return version === undefined ? {} : { version };
 				},
 				testPushover: (_args, ctx) =>
 					store.push(

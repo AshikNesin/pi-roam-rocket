@@ -72,7 +72,8 @@ repository at all.
 Press **Quick** (the bolt under the composer) before you send. Then:
 
 - The agent does it directly and comes back. Nobody reviews and there is nothing to merge in Rocket.
-- If it changed code, it is told to open a pull request and not merge it. You merge that on GitHub.
+- If it changed code, it is told to open a pull request and not merge it. You merge that on GitHub. When its last
+  words name that pull request, Rocket shows its status on the thread and in the sidebar.
 - When its turn ends, the task says **Your turn** with what the agent said. Reply to continue, or press **Done**.
 - The repository is optional. Tasks without one are listed under **Scratch**.
 
@@ -121,13 +122,22 @@ Ways to find out without watching:
 | --- | --- |
 | **Inbox** | Tasks that wait for you, with Merge or a reply box on each card, then tasks still working, with Stop. |
 | **Board** | Every task in a column: Waiting on you, Building, In review, Ready to merge, Merged. |
-| **Sidebar** | **Threads** lists tasks by state: what needs you, what is working, merged. **Projects** lists them by repository. |
+| **Sidebar** | **Threads** lists tasks by state: what needs you, what is working, merged. **Projects** lists them by repository. A task with a pull request has a small icon coloured by GitHub's status of it. |
 | **Search** | `/` filters the sidebar. ⌘P or Ctrl+P opens a palette that jumps to any task, page or project. `N` starts a new task. |
 | **Settings** (the gear) | Tabs for General, Projects, Automations, Stats and API. |
 | **Automations** | Start a task on a schedule: daily or on weekdays at a time, or every few hours. Each run is an ordinary task that you merge. |
 | **Stats** | Tasks, merges, how often the first review passed, median time to merge, and tokens and cost, in total and per project. |
 
 A working task shows what its session is doing right now (for example "Running npm test") wherever it is listed.
+
+When a task has a pull request, its open thread shows `#123` and GitHub's status of it (`Waiting for review`,
+`Failing`, `Merged` and so on). A press opens the pull request; resting on it shows the title and the checks. On a
+narrow screen the icon and the number stay. This is GitHub's status, beside Rocket's own Building, In review, Ready
+for you and Merged. The first that fits shows: Merged or Closed, Failing, Conflicts, Changes requested, Checks
+running, Draft, Waiting for review, Approved, Open. A quick task shows one too when its agent named a pull request of
+its repository. Rocket reads GitHub when the task is shown and when the agent's turn ends, then while the page is
+visible; more often while checks run; not once the pull request is merged or closed. A failed read leaves the last
+status and does not break the page. Only people who can read the task see this, and only of that task's pull request.
 
 Rocket draws the whole window, so Pi Roam's own top bar and account menu are hidden while it is open. Light or dark
 follows Pi Roam's Theme setting.
@@ -150,15 +160,12 @@ follows Pi Roam's Theme setting.
 ## Updates
 
 When a newer Rocket is out, the Pi's owner sees **Update available** at the right end of the status line. Pressing
-**Update** installs it and reloads the page. Rocket looks when you open it, when you come back to it, and every half
-hour while it is open. Turning off "Check automatically" on Pi Roam's Plugins page stops that.
+**Update** installs it and reloads the page. **Settings** shows the version you run, with **Check for updates**.
 
-To look and update from a terminal:
+A Rocket installed at a fixed version or from a folder can't be updated with a press; Settings shows the command.
 
-```sh
-pi-roam plugin check-updates
-pi-roam plugin update
-```
+Rocket looks when you open it and every ten minutes while it is open. Turning off "Check automatically" on Pi Roam's
+Plugins page stops that.
 
 ## HTTP API
 
@@ -247,8 +254,10 @@ Options for the browser test:
 | `worker.ts` | The two tools the agents call. |
 | `evidence.ts` | The screenshots and recordings kept for each task. |
 | `github.ts` | Every call to `gh`. |
+| `status.ts` | A pull request's status from GitHub's answer, and when to ask again. |
 | `draw-diff.mjs` | Draws a pull request's diff with [Diffs](https://diffs.com) (`@pierre/diffs`). |
-| `app.tsx`, `views.tsx`, `proof.tsx`, `palette.tsx`, `repo-picker.tsx` | The app's pages. |
+| `app.tsx`, `views.tsx`, `proof.tsx`, `palette.tsx`, `repo-picker.tsx`, `pull.tsx` | The app's pages. |
+| `update.ts`, `update-notice.tsx` | Whether a newer Rocket is out, and how this Pi gets it. |
 | `said.tsx`, `words.ts` | What an agent wrote, as formatted text and as plain text. |
 | `app.module.css` | Its styles. |
 

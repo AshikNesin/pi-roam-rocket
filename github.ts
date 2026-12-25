@@ -4,6 +4,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { GitHubCheck } from "./contract.ts";
+import { type PullView, pullViewOf, VIEW_FIELDS } from "./status.ts";
 
 const exec = promisify(execFile);
 
@@ -82,6 +83,35 @@ export async function prChecks(repository: string, number: number): Promise<Pull
 		commit: data.headRefOid ?? "",
 		github,
 	};
+}
+
+/** Reads of the same pull request that are still out, so many pages asking at once share one `gh` call. */
+const reading = new Map<string, Promise<PullView>>();
+
+/**
+ * A pull request's status as GitHub has it now: title, checks, reviews, draft and mergeability. Throws gh's own words
+ * when it can't be read.
+ */
+export async function prView(repository: string, number: number): Promise<PullView> {
+	const key = `${repository.toLowerCase()}#${number}`;
+	const had = reading.get(key);
+	if (had !== undefined) return had;
+	const read = (async () => {
+		if (offline())
+			return {
+				number,
+				title: "",
+				url: `https://github.com/${repository}/pull/${number}`,
+				status: "open" as const,
+				checks: { failing: 0, running: 0, passed: 0 },
+			};
+		const out = await gh(["pr", "view", String(number), "--repo", repository, "--json", VIEW_FIELDS]);
+		const view = pullViewOf(out);
+		if (view === undefined) throw new Error("gh answered no pull request");
+		return view;
+	})().finally(() => reading.delete(key));
+	reading.set(key, read);
+	return read;
 }
 
 /** Whether `given` (a commit's id, or its first seven letters or more) names `commit`. */
