@@ -15,8 +15,8 @@ export default defineFacet((_host, self) => {
 		icon: BoltIcon,
 		component: RocketAppView,
 		route: rocketRoute,
-		// Rocket draws to the top of the window; Pi Roam keeps only its account menu there, over the corner.
-		extendIntoTitleBar: true,
+		// Rocket draws the whole window: no Pi Roam bar and no account menu over it (`useChrome(false)` in the view).
+		chrome: "app",
 	});
 	command(self, RocketSearch);
 	command(self, RocketNewTask);

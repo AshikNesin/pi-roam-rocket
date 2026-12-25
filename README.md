@@ -29,8 +29,7 @@ That is the whole loop. Around it:
   stands, its project's badge and its pull request. Under the pointer the age gives way to the one thing to do: Merge
   a ready task, Stop a moving one. The **Projects** tab holds the same tasks by repository: each project's line counts what needs you and
   what is working, the ones that need you first, with a + for a new task there. Rocket's name, New task (+) and Search are at the top, with **Home**, **Inbox** (the Feed:
-  everything that waits for you, counted) and **Board** under them. Rocket draws to the top of the window: Pi Roam's own bar is gone on desktop, and only its account menu stays, in
-  the corner. The gear at its foot opens **Settings**, which holds the rest as tabs:
+  everything that waits for you, counted) and **Board** under them. Rocket draws the whole window: Pi Roam's own bar and account menu are hidden while it shows. The gear at its foot opens **Settings**, which holds the rest as tabs:
   General, Automations, Stats and API.
 - **Automations** start a task by themselves: every day or every weekday at a time (in your time zone), or every few
   hours. Each run is an ordinary task, reviewed and yours to merge.. Each is a card with a switch to pause it; the next runs
