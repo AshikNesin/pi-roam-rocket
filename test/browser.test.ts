@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type SessionId,
 } from "@earendil-works/pi-roam/v1";
@@ -733,6 +734,23 @@ it(
 			await shows(`[data-rocket-inbox-list] [data-rocket-inbox-type="${MergeRequest.name}"]`);
 			await browser.screenshot(join(SHOTS, "rocket-inbox-phone-list.png"));
 			await browser.size(DESKTOP);
+
+			// An automation that cannot start (it names no repository) has no task to ask with: Rocket's Inbox says so and counts it.
+			await server.host.root(async (ctx) => {
+				const store = await ctx.get((await import("../factory.ts")).RocketStore, {});
+				const when = { every: "day", hours: 1, at: "09:00", zone: "UTC" } as const;
+				const lost = { id: "lost", workspace: PI_WORKSPACE, goal: "Tidy the changelog.", repository: "", model };
+				const never = { enabled: false, nextAt: 0, lastAt: 0, lastTask: "", runs: 0 };
+				await store.putAutomation({ ...lost, ...when, ...never, owner: page.as.person }, ctx);
+				await assert.rejects(store.run({ id: "lost" }, ctx));
+			}, context);
+			await shows(`[data-rocket-need="2"]`);
+			await browser.wait(
+				`document.querySelector('[data-rocket-inbox-failed="lost"]').textContent.includes("Tidy the changelog.")`,
+			);
+			await browser.screenshot(join(SHOTS, "rocket-inbox-failed.png"));
+			await browser.click(`[data-rocket-inbox-failed="lost"]`);
+			await shows("[data-rocket-automation-failed]");
 
 			// Go back to Pi Roam's own Inbox and merge from there!
 			await page.open("/?app=pi.coding.app");

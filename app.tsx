@@ -46,7 +46,7 @@ import {
 	type Usage,
 } from "./contract.ts";
 import { GrowingTextarea } from "./growing-textarea.tsx";
-import { type RocketInboxData, RocketInboxPage, useRocketInbox } from "./inbox.tsx";
+import { RocketInboxPage, useRocketInbox } from "./inbox.tsx";
 import { RocketMark } from "./logo.tsx";
 import { Palette } from "./palette.tsx";
 import { ProjectThreads } from "./project-threads.tsx";
@@ -57,7 +57,15 @@ import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
 import { type Stand, standOf } from "./threads.ts";
 import { UpdateNotice } from "./update-notice.tsx";
-import { ApiView, Automations, ProjectInstructions, ProjectsView, SettingsView, StatsView } from "./views.tsx";
+import {
+	ApiView,
+	Automations,
+	ProjectInstructions,
+	ProjectsView,
+	SettingsView,
+	StatsView,
+	useFailures,
+} from "./views.tsx";
 import { plain } from "./words.ts";
 
 const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api", "settings"] as const;
@@ -336,7 +344,9 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const open = tasks.find((task) => task.id === screen.task);
 	const inProject = screen.project ?? null;
 	const working = tasks.filter(moves).length;
-	const waiting = inbox.count ?? 0;
+	// An automation that could not start has no task and so no request: it waits in the Inbox beside them.
+	const failures = useFailures(place);
+	const waiting = (inbox.count ?? 0) + failures.length;
 	// What needs the person shows where they look when Rocket is not in front of them: the tab's title, and a
 	// notification if they asked for one.
 	const [notify, setNotify] = useState(() =>
@@ -410,11 +420,11 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 			<Sidebar
 				compose={compose}
 				go={go}
-				inbox={inbox}
 				projects={projects}
 				screen={screen}
 				search={search}
 				tasks={tasks}
+				waiting={waiting}
 			/>
 			<div className={styles.stage}>
 				<main className={styles.main}>
@@ -447,7 +457,12 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					) : open !== undefined ? (
 						<TaskView go={(tab) => go({ ...screen, tab })} key={open.id} tab={screen.tab} task={open} />
 					) : screen.view === "feed" ? (
-						<RocketInboxPage inbox={inbox} openTask={(task) => go({ view: "home", task })} />
+						<RocketInboxPage
+							failures={failures}
+							inbox={inbox}
+							openAutomations={() => go({ view: "automations", task: null })}
+							openTask={(task) => go({ view: "home", task })}
+						/>
 					) : screen.view === "board" ? (
 						<Board go={go} tasks={tasks} />
 					) : screen.view === "projects" ? (
@@ -558,7 +573,7 @@ function SideRow({
  * its foot.
  */
 function Sidebar({
-	inbox: inboxData,
+	waiting,
 	tasks,
 	projects,
 	screen,
@@ -566,7 +581,8 @@ function Sidebar({
 	compose,
 	search,
 }: {
-	readonly inbox: RocketInboxData;
+	/** How many things wait for this person: the Inbox's count. */
+	readonly waiting: number;
 	readonly tasks: readonly Task[];
 	readonly projects: readonly string[];
 	readonly screen: Screen;
@@ -582,7 +598,6 @@ function Sidebar({
 	const shown = tasks.filter(
 		(task) => words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words),
 	);
-	const waiting = inboxData.count ?? 0;
 	const fold = (key: string) =>
 		setFolded(folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
 	const rows = (own: readonly Task[], inTree = false) =>

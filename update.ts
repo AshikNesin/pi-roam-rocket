@@ -1,7 +1,7 @@
 // Which Rocket runs, which one is out, and how this Pi gets it: its own plugin source updates it, else a command does.
 
 /** The version that runs, as `plugin.json` has it (a test keeps the two the same). */
-export const VERSION = "2.20.0";
+export const VERSION = "2.20.1";
 
 /** Rocket's source, as `pi-roam plugin install` takes it. */
 export const HOME = "git:github.com/AshikNesin/pi-roam-rocket";

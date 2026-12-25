@@ -1,3 +1,7 @@
+## [2.20.1]
+
+- An automation that could not start is in the Inbox and its count again, with the reason. 2.20.0 left it out.
+
 ## [2.20.0]
 
 - Rocket raises real Pi Roam requests (`rocket.merge`, `rocket.question`, `rocket.stopped`) whenever a task needs a
