@@ -24,7 +24,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
-import { ApiKey, Automation, Failure, Scope, TaskKind } from "./contract.ts";
+import { ApiKey, Automation, Failure, Project, Scope, TaskKind } from "./contract.ts";
 import { rocketPlugin } from "./plugin.ts";
 import { nextRun } from "./schedule.ts";
 
@@ -43,6 +43,11 @@ const KeysTable = rocketPlugin.table("keys", {
 	key: ["id"],
 });
 
+const ProjectsTable = rocketPlugin.table("projects", {
+	version: 1,
+	columns: { id: str(), data: json(Project, { version: 1 }) },
+	key: ["id"],
+});
 const FailuresTable = rocketPlugin.table("automation-failures", {
 	version: 1,
 	columns: { id: str(), data: json(Failure, { version: 1 }) },
@@ -63,10 +68,14 @@ const Sent = obj({ ok: bool(), message: str() });
 const Verified = obj({ ok: bool(), id: str(), scope: Scope, workspace: str(), owner: str() });
 
 export const RocketStore = rocketPlugin.local("store", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		automations: arr(Automation),
+		projects: arr(Project),
+		putProject: method(Project, nul()),
+		/** A repository's standing instructions, "" for none. */
+		instructions: method(obj({ repository: str() }), str()),
 		failures: arr(Failure),
 		keys: arr(ApiKey),
 		putAutomation: method(Automation, nul()),
@@ -140,6 +149,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		};
 		const runtime = self.registry(ServerRuntime);
 		const automations = self.writable<readonly Automation[]>([]);
+		const projectsTable = self.table(ProjectsTable);
+		const projects = self.writable<readonly Project[]>([]);
+		// A repository's name is one whatever its case, as GitHub has it.
+		const projectId = (repository: string) => repository.trim().toLowerCase();
 		const keys = self.writable<readonly StoredKey[]>([]);
 		const running = new Set<string>();
 		let clock: ReturnType<typeof setInterval> | undefined;
@@ -210,17 +223,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		self.open(
 			async (ctx) => {
-				const [savedAutomations, savedKeys, savedFailures, savedSettings] = await self.tx(
+				const [savedAutomations, savedKeys, savedFailures, savedSettings, savedProjects] = await self.tx(
 					async (tx) =>
 						[
 							await tx.page(automationsTable, query(AutomationsTable), 500),
 							await tx.page(keysTable, query(KeysTable), 500),
 							await tx.page(failuresTable, query(FailuresTable), 500),
 							await tx.page(settingsTable, query(SettingsTable), 5),
+							await tx.page(projectsTable, query(ProjectsTable), 500),
 						] as const,
 					ctx,
 				);
 				failures.set(savedFailures.items.map((row) => row.data));
+				projects.set(savedProjects.items.map((row) => row.data));
 				pushover.set(savedSettings.items.find((row) => row.id === "pushover")?.data ?? null);
 				automations.set(savedAutomations.items.map((row) => row.data));
 				keys.set(savedKeys.items.map((row) => row.data));
@@ -274,6 +289,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				keys.set(keys.value.filter((stored) => stored.key.id !== id));
 				return null;
 			},
+			projects: self.derive([projects], ([list]) => [...list]),
+			putProject: async (given, ctx) => {
+				const id = projectId(given.repository);
+				const data = { repository: given.repository.trim(), instructions: given.instructions.trim() };
+				const others = projects.value.filter((one) => projectId(one.repository) !== id);
+				if (data.instructions === "") await self.tx((tx) => tx.delete(projectsTable, { id }), ctx);
+				else await self.tx((tx) => tx.put(projectsTable, { id, data }), ctx);
+				projects.set(data.instructions === "" ? others : [...others, data]);
+				return null;
+			},
+			instructions: async ({ repository }) =>
+				projects.value.find((one) => projectId(one.repository) === projectId(repository))?.instructions ?? "",
 			pushover: self.derive([pushover], ([now]) => now !== null),
 			setPushover: async (given, ctx) => {
 				const data = {

@@ -9,14 +9,14 @@ import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/pr
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf } from "./app.tsx";
-import { type Automation, type Every, type Failure, RocketAdmin, type Scope } from "./contract.ts";
+import { type Automation, type Every, type Failure, type Project, RocketAdmin, type Scope } from "./contract.ts";
 import { RepoPicker } from "./repo-picker.tsx";
 import { inWords, upcomingOf } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
 import { newerOf, type Source } from "./update.ts";
 
 const NONE = {} as const;
-const ADMIN = ["automations", "failures", "keys", "base", "pushover"] as const;
+const ADMIN = ["automations", "failures", "keys", "base", "pushover", "projects"] as const;
 
 const SOURCES = ["sources"] as const;
 
@@ -73,6 +73,7 @@ function useAdmin(): {
 		keys: readonly Can[];
 		base: string;
 		pushover: boolean;
+		projects: readonly Project[];
 	};
 	readonly plain?: Can;
 	readonly wait?: string;
@@ -569,6 +570,94 @@ export function ApiView({ place }: { readonly place: WorkspaceId }) {
 }
 
 /** How Rocket reaches its person when it is not in front of them: this browser, and their phone through Pushover. */
+/** One project's standing instructions: a box that saves what it holds. */
+function Instructions({
+	repository,
+	saved,
+	save,
+}: {
+	readonly repository: string;
+	readonly saved: string;
+	readonly save: (instructions: string) => Promise<boolean>;
+}) {
+	const [text, setText] = useState(saved);
+	const [state, setState] = useState<"" | "saving" | "saved">("");
+	const changed = text.trim() !== saved.trim();
+	return (
+		<section className={styles.project} data-rocket-instructions={repository}>
+			<h2 className={styles.projectName}>
+				<Avatar repository={repository} />
+				{repository === "" ? "Scratch" : repository}
+				{repository === "" ? <small>quick tasks with no repository</small> : null}
+			</h2>
+			<textarea
+				aria-label={`Instructions for ${repository === "" ? "Scratch" : repository}`}
+				className={styles.field}
+				maxLength={16000}
+				onChange={(event) => {
+					setText(event.currentTarget.value);
+					setState("");
+				}}
+				placeholder="What every task here should know: how to run and test it, conventions to keep, what to leave alone."
+				rows={saved === "" && text === "" ? 2 : 5}
+				value={text}
+			/>
+			<div className={styles.fields}>
+				<span className={styles.grow}>{state === "saved" ? "Saved. New tasks here get it." : ""}</span>
+				<button
+					className={styles.quiet}
+					data-rocket-instructions-save=""
+					disabled={!changed || state === "saving"}
+					onClick={async () => {
+						setState("saving");
+						setState((await save(text)) ? "saved" : "");
+					}}
+					type="button"
+				>
+					Save
+				</button>
+			</div>
+		</section>
+	);
+}
+
+/**
+ * Projects: each repository worked in, and Scratch, with the standing instructions its tasks are given besides their
+ * goal. The owner's.
+ */
+export function ProjectsView({ projects }: { readonly projects: readonly string[] }) {
+	const admin = useAdmin();
+	const action = useAction();
+	if (admin.data === undefined)
+		return (
+			<Page lede="" title="Projects">
+				<p className={styles.none}>{admin.wait}</p>
+			</Page>
+		);
+	const saved = admin.data.projects;
+	const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+	// Every repository worked in or instructed, then Scratch.
+	const names = [...new Set([...projects, ...saved.map((one) => one.repository)].filter((name) => name !== "")), ""];
+	const save = async (repository: string, instructions: string) =>
+		(await action.run((ctx) => admin.plain.saveProject({ repository, instructions }, ctx))).kind === "done";
+	return (
+		<Page
+			lede="A project is a repository. What you write here is given to every task in it, quick or built, besides its goal."
+			title="Projects"
+		>
+			{names.map((repository) => (
+				<Instructions
+					key={repository}
+					repository={repository}
+					save={(text) => save(repository, text)}
+					saved={saved.find((one) => same(one.repository, repository))?.instructions ?? ""}
+				/>
+			))}
+			<ErrorLine text={action.error} />
+		</Page>
+	);
+}
+
 export function SettingsView({
 	notify,
 	setNotify,

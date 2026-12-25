@@ -141,6 +141,15 @@ at all. The agent just does it and comes back to you:
 
 ![A quick task](docs/screenshots/quick-task.png)
 
+## Projects
+
+A project is a repository you work in (and **Scratch**, for quick tasks with none). Under **Settings, Projects** each
+has its standing instructions: how to run and test it, conventions to keep, what to leave alone. They are written once
+and given to every task in that project, quick or built, besides its goal. The repository's own `AGENTS.md` or
+`CLAUDE.md` is still read; these are yours, and need no commit.
+
+![Projects](docs/screenshots/projects.png)
+
 ## Updates
 
 When Pi Roam's update check finds a newer Rocket, the owner sees "Update available" at the end of the status line,

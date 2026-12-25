@@ -47,9 +47,18 @@ import {
 import { Palette } from "./palette.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { costText, tokensText } from "./stats.ts";
-import { ApiView, Automations, type Failed, SettingsView, StatsView, UpdateNotice, useFailures } from "./views.tsx";
+import {
+	ApiView,
+	Automations,
+	type Failed,
+	ProjectsView,
+	SettingsView,
+	StatsView,
+	UpdateNotice,
+	useFailures,
+} from "./views.tsx";
 
-const VIEWS = ["home", "feed", "board", "automations", "stats", "api", "settings"] as const;
+const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api", "settings"] as const;
 type View = (typeof VIEWS)[number];
 
 /** The app's piece of the address: nothing (Home), a view's name, or `t/<task>`. */
@@ -121,6 +130,7 @@ const closes = (task: Task) => task.quick && standOf(task) === "waiting" && task
 /** The pages kept under Settings, each a tab there. */
 const UNDER_SETTINGS = [
 	["settings", "General"],
+	["projects", "Projects"],
 	["automations", "Automations"],
 	["stats", "Stats"],
 	["api", "API"],
@@ -340,6 +350,8 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						<Feed failures={failures} go={go} tasks={tasks} />
 					) : screen.view === "board" ? (
 						<Board go={go} tasks={tasks} />
+					) : screen.view === "projects" ? (
+						<ProjectsView projects={projects} />
 					) : screen.view === "automations" ? (
 						<Automations go={go} place={place} projects={projects} />
 					) : screen.view === "stats" ? (

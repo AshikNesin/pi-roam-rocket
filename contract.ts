@@ -156,6 +156,8 @@ export const TaskKind = rocketPlugin.thing("task", {
 		attend: method(obj({ waiting: bool(), said: str() }), nul()),
 		/** Rocket's own writes. */
 		set: method(TaskChange, nul()),
+		/** Rocket's own read: the standing instructions of the task's project, "" for none. */
+		brief: method(obj({}), str()),
 		/** Adds one model response's tokens and cost. */
 		spend: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }), doing: opt(str({ max: 300 })) }), nul()),
 	},
@@ -191,7 +193,7 @@ export const TaskKind = rocketPlugin.thing("task", {
 			gives: ["read", "merge", "stop", "reply"],
 			atLeast: { people: editor, agents: admin },
 		},
-		ops: { label: messages.message("tickOps"), gives: ["set", "spend", "attend"], atLeast: admin },
+		ops: { label: messages.message("tickOps"), gives: ["set", "spend", "attend", "brief"], atLeast: admin },
 	},
 });
 
@@ -281,6 +283,14 @@ export const Scope = oneOf("read", "write");
 /** What an API key may do (see `Scope`). */
 export type Scope = Static<typeof Scope>;
 
+/**
+ * A project's standing instructions: what every task in the repository is told besides its goal ("" is Scratch, the
+ * tasks with no repository). At most 16,000 characters.
+ */
+export const Project = obj({ repository: str({ max: 300 }), instructions: str({ max: 16000 }) });
+/** A project's standing instructions (see `Project`). */
+export type Project = Static<typeof Project>;
+
 /** An API key as the owner sees it: never the key itself, which is shown once when made. */
 export const ApiKey = obj({
 	id: str(),
@@ -308,7 +318,7 @@ export type Repository = Static<typeof Repository>;
  * keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 4,
+	version: 5,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -321,6 +331,8 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		base: str(),
 		/** Whether Pushover is set up. Its keys are never given back. */
 		pushover: bool(),
+		/** The projects with standing instructions. */
+		projects: arr(Project),
 	},
 	methods: {
 		/**
@@ -332,6 +344,8 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 			nul(),
 		),
 		removePushover: method(obj({}), nul()),
+		/** Sets a project's standing instructions; empty ones take them away. */
+		saveProject: method(Project, nul()),
 		/**
 		 * The GitHub repositories the Pi's own `gh` sign-in can reach, the ones pushed to last first: what the
 		 * repository field completes from. The owner's only, since they include private ones.
