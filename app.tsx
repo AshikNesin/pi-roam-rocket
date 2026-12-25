@@ -45,6 +45,7 @@ import {
 	type Usage,
 } from "./contract.ts";
 import { GrowingTextarea } from "./growing-textarea.tsx";
+import { RocketMark } from "./logo.tsx";
 import { Palette } from "./palette.tsx";
 import { ProjectThreads } from "./project-threads.tsx";
 import { ProofPage } from "./proof.tsx";
@@ -587,7 +588,7 @@ function Sidebar({
 		<nav className={styles.side}>
 			<div className={styles.brand}>
 				<span className={styles.mark}>
-					<BoltIcon />
+					<RocketMark />
 				</span>
 				<strong>Rocket</strong>
 				<button
