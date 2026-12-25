@@ -696,6 +696,18 @@ it("calls for its person when a session stops without handing over, and passes t
 	const idle = (session: string, said: string) =>
 		as(agent(session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
 	const call = () => onTask("server", task, ({ read: now }) => [now.waiting.value, now.said.value]);
+	const tokensOf = () => onTask("server", task, ({ read: now }) => now.tokens.value as number);
+	const waitForTurn = async (afterTokens: number) => {
+		for (let tries = 0; tries < 200; tries++) {
+			if ((await tokensOf()) > afterTokens && (await call())[0] === true) return;
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		throw new Error(`faux turn never finished (tokens=${await tokensOf()}, after=${afterTokens})`);
+	};
+
+	// Let the builder's initial faux turn finish so its `spent` doesn't race with the assertions below.
+	await waitForTurn(0);
+	await onTask("server", task, ({ ops }, ctx) => ops.attend({ waiting: false, said: "" }, ctx));
 
 	// A session of no task, or one that is not the task's to wait on, calls nobody.
 	await idle(uuidv7(), "Hello?");
@@ -707,8 +719,11 @@ it("calls for its person when a session stops without handing over, and passes t
 
 	// The answer goes to the builder, and the task moves again. An agent can't answer for the person.
 	await assert.rejects(onTask(agent(state.session), task, ({ edit }, ctx) => edit.reply({ text: "Any." }, ctx)));
+	const beforeReply = await tokensOf();
 	await onTask(owner, task, ({ edit }, ctx) => edit.reply({ text: "Stripe." }, ctx));
 	assert.deepEqual(await call(), [false, ""]);
+	// Wait for the reply's faux turn to finish before testing empty-said idle.
+	await waitForTurn(beforeReply);
 
 	// Waiting again, a model's next response shows the session is back at work.
 	await idle(state.session, "");
@@ -720,10 +735,13 @@ it("calls for its person when a session stops without handing over, and passes t
 
 	// Handed over: the builder ending its turn is as it should be; a reviewer that stops without a verdict is not.
 	await idle(state.session, "Still thinking.");
+	const beforeReview = await tokensOf();
 	await done(state.session);
 	assert.equal((await call())[0], false);
 	await idle(state.session, "Done, over to the reviewer.");
 	assert.equal((await call())[0], false);
+	// Let the reviewer's faux turn finish before calling idle so its `spent` doesn't clear waiting afterwards.
+	await waitForTurn(beforeReview);
 	const reviewer = (await read(task)).reviewer;
 	await idle(reviewer, "I could not check it out.");
 	assert.deepEqual(await call(), [true, "The reviewer stopped without a verdict.\n\nI could not check it out."]);
@@ -1107,6 +1125,15 @@ const answerRequest = (who: PiRoamPrincipal, request: RequestId, answer: unknown
 
 const taskRequestOf = (task: string) => onTask("server", task, ({ read: now }) => now.request.value as string);
 
+async function waitForRequest(task: string, excluding = ""): Promise<RequestId> {
+	for (let tries = 0; tries < 200; tries++) {
+		const req = await taskRequestOf(task);
+		if (req !== "" && req !== excluding) return req as RequestId;
+		await new Promise((r) => setTimeout(r, 25));
+	}
+	throw new Error(`the task never got a request (last=${await taskRequestOf(task)}, excluding=${excluding})`);
+}
+
 it("raises Pi Roam requests for questions, ready to merge, and stopped tasks, and settles them from the Inbox", async () => {
 	const { task, state } = await start();
 	const idle = (said: string) =>
@@ -1114,7 +1141,7 @@ it("raises Pi Roam requests for questions, ready to merge, and stopped tasks, an
 
 	// 1. Builder asks a question -> QuestionRequest raised in Pi Roam's Inbox.
 	await idle("Which payment provider should I use?");
-	const qReq = (await taskRequestOf(task)) as RequestId;
+	const qReq = await waitForRequest(task);
 	assert.notEqual(qReq, "");
 	assert.equal(await inboxCount(owner), 1);
 	const openRows = await inboxActionable(owner);
@@ -1133,7 +1160,7 @@ it("raises Pi Roam requests for questions, ready to merge, and stopped tasks, an
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const mReq1 = (await taskRequestOf(task)) as RequestId;
+	const mReq1 = await waitForRequest(task, qReq);
 	assert.notEqual(mReq1, "");
 	const mergeRows = (await inboxActionable(owner)).filter((r) => r.request === mReq1);
 	assert.equal(mergeRows.length, 1);
@@ -1148,7 +1175,7 @@ it("raises Pi Roam requests for questions, ready to merge, and stopped tasks, an
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const mReq2 = (await taskRequestOf(task)) as RequestId;
+	const mReq2 = await waitForRequest(task, mReq1);
 	assert.notEqual(mReq2, "");
 	assert.notEqual(mReq2, mReq1);
 	await answerRequest(owner, mReq2, { action: "merge" });
@@ -1162,7 +1189,7 @@ it("raises Pi Roam requests for questions, ready to merge, and stopped tasks, an
 	const second = await start();
 	await onTask(owner, second.task, ({ edit }, ctx) => edit.stop({}, ctx));
 	await until(second.task, (s) => s.status === "stopped");
-	const sReq = (await taskRequestOf(second.task)) as RequestId;
+	const sReq = await waitForRequest(second.task);
 	assert.notEqual(sReq, "");
 	assert.ok((await inboxActionable(owner)).some((r) => r.request === sReq && r.type === StoppedRequest.name));
 	await answerRequest(owner, sReq, { action: "reply", text: "Try again." });
@@ -1177,7 +1204,7 @@ it("refuses viewers from seeing or answering task requests, and lets editors ans
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const req = (await taskRequestOf(task)) as RequestId;
+	const req = await waitForRequest(task);
 	assert.notEqual(req, "");
 
 	// Viewer never sees the request in their Inbox and cannot read or answer it.
@@ -1210,7 +1237,7 @@ it("clears task.request when dealt with elsewhere and confirms server-raised req
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const req = (await taskRequestOf(task)) as RequestId;
+	const req = await waitForRequest(task);
 	assert.notEqual(req, "");
 
 	// Pi Roam 1.11.0 does not allow a person to withdraw a plugin-raised request (only the asker may withdraw).
@@ -1238,7 +1265,7 @@ it("does not duplicate requests across a server restart and still settles after 
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const reqBefore = (await taskRequestOf(task)) as RequestId;
+	const reqBefore = await waitForRequest(task);
 	assert.notEqual(reqBefore, "");
 	assert.equal(await inboxCount(owner), 1);
 
@@ -1276,7 +1303,7 @@ it("raises a new request when question text or merge note changes, and not when 
 		as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
 
 	await idle("First question?");
-	const q1 = (await taskRequestOf(task)) as RequestId;
+	const q1 = await waitForRequest(task);
 	assert.notEqual(q1, "");
 	assert.equal(((await readRequest(owner, q1)).input as { said: string }).said, "First question?");
 
@@ -1286,7 +1313,7 @@ it("raises a new request when question text or merge note changes, and not when 
 
 	// A different question raises a new request with the new text.
 	await idle("Second question?");
-	const q2 = (await taskRequestOf(task)) as RequestId;
+	const q2 = await waitForRequest(task, q1);
 	assert.notEqual(q2, "");
 	assert.notEqual(q2, q1);
 	assert.equal(((await readRequest(owner, q2)).input as { said: string }).said, "Second question?");
@@ -1295,10 +1322,10 @@ it("raises a new request when question text or merge note changes, and not when 
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const m1 = (await taskRequestOf(task)) as RequestId;
+	const m1 = await waitForRequest(task, q2);
 	assert.notEqual(m1, "");
 	await onTask("server", task, ({ ops }, ctx) => ops.set({ note: "Updated review note." }, ctx));
-	const m2 = (await taskRequestOf(task)) as RequestId;
+	const m2 = await waitForRequest(task, m1);
 	assert.notEqual(m2, "");
 	assert.notEqual(m2, m1);
 	assert.equal(((await readRequest(owner, m2)).input as { note: string }).note, "Updated review note.");
@@ -1321,22 +1348,14 @@ it("re-raises with the error and the person's text when applying a reply or requ
 
 	// 1. Failing reply on a waiting task: point session to a nonexistent session id so tell() throws.
 	await idle("Which database should I use?");
-	const q1 = (await taskRequestOf(task)) as RequestId;
+	const q1 = await waitForRequest(task);
 	assert.notEqual(q1, "");
 	await onTask("server", task, ({ ops }, ctx) => ops.set({ session: uuidv7() }, ctx));
 	await answerRequest(owner, q1, { action: "reply", text: "Use Postgres with pgvector." });
 
-	let q2 = "";
-	for (let tries = 0; tries < 100; tries++) {
-		const now = await taskRequestOf(task);
-		if (now !== "" && now !== q1) {
-			q2 = now;
-			break;
-		}
-		await new Promise((r) => setTimeout(r, 40));
-	}
+	const q2 = await waitForRequest(task, q1);
 	assert.notEqual(q2, "", "a new QuestionRequest should be raised after reply fails");
-	const q2View = await readRequest(owner, q2 as RequestId);
+	const q2View = await readRequest(owner, q2);
 	assert.match(String((q2View.input as { said: string }).said), /Could not send your reply/i);
 	assert.match(String((q2View.input as { said: string }).said), /Use Postgres with pgvector\./);
 
@@ -1345,22 +1364,14 @@ it("re-raises with the error and the person's text when applying a reply or requ
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const m1 = (await taskRequestOf(task)) as RequestId;
+	const m1 = await waitForRequest(task, q2);
 	assert.notEqual(m1, "");
 	await onTask("server", task, ({ ops }, ctx) => ops.set({ session: uuidv7() }, ctx));
 	await answerRequest(owner, m1, { action: "changes", text: "Rename foo to bar." });
 
-	let m2 = "";
-	for (let tries = 0; tries < 100; tries++) {
-		const now = await taskRequestOf(task);
-		if (now !== "" && now !== m1) {
-			m2 = now;
-			break;
-		}
-		await new Promise((r) => setTimeout(r, 40));
-	}
+	const m2 = await waitForRequest(task, m1);
 	assert.notEqual(m2, "", "a new MergeRequest should be raised after requestChanges fails");
-	const m2View = await readRequest(owner, m2 as RequestId);
+	const m2View = await readRequest(owner, m2);
 	assert.match(String((m2View.input as { note: string }).note), /Could not request changes/i);
 	assert.match(String((m2View.input as { note: string }).note), /Rename foo to bar\./);
 });
@@ -1372,12 +1383,12 @@ it("leaves out dead Rocket requests from Rocket's Inbox and count while keeping 
 
 	// Builder asks a question, then moves on without answering it (done -> review pass).
 	await idle("Dead question?");
-	const deadQ = (await taskRequestOf(task)) as RequestId;
+	const deadQ = await waitForRequest(task);
 	assert.notEqual(deadQ, "");
 	await done(state.session);
 	await review((await read(task)).reviewer, true);
 	await until(task, (s) => s.status === "ready");
-	const liveMerge = (await taskRequestOf(task)) as RequestId;
+	const liveMerge = await waitForRequest(task, deadQ);
 	assert.notEqual(liveMerge, "");
 
 	// Also raise a non-Rocket Pi Roam Question request: Rocket's filter must keep it.

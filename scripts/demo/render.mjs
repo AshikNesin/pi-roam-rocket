@@ -16,11 +16,9 @@ const fps = Number(FPS);
 const COLOURS =
 	"scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic,format=yuv420p";
 
-const icon = await readFile(join(ROOT, "node_modules/@earendil-works/elanor-icons-react/dist/bolt.js"), "utf8");
-const bolt = /"0 -960 960 960", "([^"]+)"/.exec(icon)[1];
 const film = async () => {
 	const files = (await readdir(SHOTS)).filter((one) => one.endsWith(".png")).map((one) => one.slice(0, -4));
-	return JSON.stringify({ ...JSON.parse(await readFile(join(SHOTS, "marks.json"), "utf8")), files, bolt });
+	return JSON.stringify({ ...JSON.parse(await readFile(join(SHOTS, "marks.json"), "utf8")), files });
 };
 const TYPES = { html: "text/html", png: "image/png", woff2: "font/woff2", json: "application/json" };
 const server = createServer(async (request, response) => {

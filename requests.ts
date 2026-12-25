@@ -576,7 +576,7 @@ export function serveRequests(host: FacetHost<PiRoamPrincipal>, actions: TaskAct
 				for (const row of rows.values()) {
 					if (row.request !== "") watchOutcome(row.task, row.workspace as WorkspaceId, row.request as RequestId);
 				}
-				// Reconcile all existing tasks across the Pi (picks up tasks already waiting when upgrading to 2.19.0).
+				// Reconcile all existing tasks across the Pi (picks up tasks already waiting when upgrading to 2.20.0).
 				void runtime.value.host
 					.root(async (root) => {
 						const pi = await (await root.get(Things, {})).pi({}, root);

@@ -1,4 +1,4 @@
-## [2.19.0]
+## [2.20.0]
 
 - Rocket raises real Pi Roam requests (`rocket.merge`, `rocket.question`, `rocket.stopped`) whenever a task needs a
   person: ready to merge, paused with a question or failed turn, or stopped. They appear in Pi Roam's own Inbox (with
@@ -15,6 +15,10 @@
   elsewhere (HTTP API, MCP, a merge on GitHub, or task removal) are detected live and shown as already dealt with.
 - Startup reconciliation raises requests for tasks already waiting when upgrading, without duplicating open requests
   across restarts. Permissions stay unchanged: only `editor` and above are asked or may answer.
+
+## [2.19.0]
+
+- Rocket has its own logo, in the sidebar and in Pi Roam's app switcher. The bolt now only means a quick task.
 
 ## [2.18.1]
 
