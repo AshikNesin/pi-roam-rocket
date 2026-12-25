@@ -1,6 +1,7 @@
 ## [2.22.0]
 
-- Settings' General page can make a Pi Roam sign-in link for another browser or device, as you.
+- Settings has a Notifications section for this browser and Pushover, and a Login section that can make a Pi Roam
+  sign-in link for another browser or device, as you. General keeps appearance and the version.
 
 ## [2.21.0]
 

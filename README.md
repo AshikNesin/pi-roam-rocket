@@ -87,7 +87,7 @@ You find out from:
 
 - the count on **Inbox** and in the browser tab's title;
 - browser notifications, while a Rocket tab is open (**Notify me** in the status line);
-- your phone, through [Pushover](https://pushover.net) (**Settings**).
+- your phone, through [Pushover](https://pushover.net) (**Settings → Notifications**).
 
 ## Around the app
 
@@ -99,9 +99,10 @@ You find out from:
 | **Automations** | Tasks that start on a schedule. |
 | **Stats** | Tasks, merges, time to merge, tokens and cost. |
 | **Appearance** | System, Light or Dark. |
-| **Sign in another device** | A one-time Pi Roam link that signs one more browser or device in as you. |
+| **Notifications** | This browser, and Pushover for your phone. |
+| **Login** | A one-time Pi Roam link that signs one more browser or device in as you. |
 
-Automations, Stats, Appearance and a Pi Roam sign-in link for another device are under **Settings**, the gear in the sidebar.
+Automations, Stats, Appearance, Notifications and Login are under **Settings**, the gear in the sidebar.
 
 <table>
   <tr>
