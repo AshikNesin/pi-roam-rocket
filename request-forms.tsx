@@ -104,6 +104,7 @@ export function MergeRequestForm({
 	mine,
 	answer,
 }: MergeProps) {
+	const inRocket = useContext(OpenTaskContext) !== undefined;
 	const stale = useStaleReason(workspace, input.task, request, status);
 	const [askingChanges, setAskingChanges] = useState(false);
 	const [changes, setChanges] = useState("");
@@ -129,7 +130,7 @@ export function MergeRequestForm({
 
 	return (
 		<div className={styles.box} data-rocket-request-form="merge">
-			{input.repository !== "" ? (
+			{!inRocket && input.repository !== "" ? (
 				<div className={styles.meta}>
 					<span>{input.repository}</span>
 					{input.prNumber > 0 ? <span>· PR #{input.prNumber}</span> : null}
@@ -263,6 +264,7 @@ export function QuestionRequestForm({
 	mine,
 	answer,
 }: QuestionProps) {
+	const inRocket = useContext(OpenTaskContext) !== undefined;
 	const stale = useStaleReason(workspace, input.task, request, status);
 	const [text, setText] = useState("");
 	const actionable = status === "open" && canAnswer && stale === undefined;
@@ -286,7 +288,7 @@ export function QuestionRequestForm({
 
 	return (
 		<div className={styles.box} data-rocket-request-form="question">
-			{input.repository !== "" ? (
+			{!inRocket && input.repository !== "" ? (
 				<div className={styles.meta}>
 					<span>{input.repository}</span>
 					{input.quick ? <span>· Quick</span> : null}
@@ -387,6 +389,7 @@ export function StoppedRequestForm({
 	mine,
 	answer,
 }: StoppedProps) {
+	const inRocket = useContext(OpenTaskContext) !== undefined;
 	const stale = useStaleReason(workspace, input.task, request, status);
 	const [text, setText] = useState("");
 	const actionable = status === "open" && canAnswer && stale === undefined;
@@ -410,7 +413,7 @@ export function StoppedRequestForm({
 
 	return (
 		<div className={styles.box} data-rocket-request-form="stopped">
-			{input.repository !== "" ? (
+			{!inRocket && input.repository !== "" ? (
 				<div className={styles.meta}>
 					<span>{input.repository}</span>
 					{input.quick ? <span>· Quick</span> : null}

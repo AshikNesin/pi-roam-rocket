@@ -230,6 +230,101 @@
 	inline-size: 100%;
 }
 
+.detailHead {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.detailMeta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem 0.5rem;
+	font-size: 0.8125rem;
+	color: var(--muted);
+}
+
+.detailStatus {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	font-weight: 500;
+	color: var(--fg);
+}
+
+.dot {
+	display: inline-block;
+	inline-size: 0.5rem;
+	block-size: 0.5rem;
+	border-radius: 999px;
+	background: var(--faint);
+	flex-shrink: 0;
+}
+
+.dotReady {
+	background: var(--success);
+}
+
+.dotWaiting {
+	background: var(--warning);
+}
+
+.dotStopped {
+	background: var(--danger);
+}
+
+.dotClosed {
+	background: var(--merged);
+}
+
+.detailPr {
+	color: var(--link);
+	text-decoration: none;
+}
+
+.detailPr:hover {
+	text-decoration: underline;
+}
+
+.detailTitle {
+	margin: 0;
+	font-size: 1.125rem;
+	font-weight: 600;
+	line-height: 1.35;
+	letter-spacing: -0.01em;
+	color: var(--fg);
+}
+
+.detailWhy {
+	margin: 0;
+	font-size: 0.875rem;
+	color: var(--muted);
+}
+
+.detailWaiting {
+	margin: 0;
+	font-size: 0.8125rem;
+	color: var(--faint);
+}
+
+.detailOpenTask {
+	appearance: none;
+	margin-inline-start: auto;
+	border: none;
+	background: none;
+	padding: 0.125rem 0.375rem;
+	color: var(--link);
+	font: inherit;
+	font-size: 0.8125rem;
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.detailOpenTask:hover {
+	text-decoration: underline;
+}
+
 @media (max-width: 760px) {
 	.page {
 		grid-template-columns: minmax(0, 1fr);

@@ -410,6 +410,14 @@ export default defineFacet((host) => {
 				await set({ note });
 			});
 		},
+		attendError: async (root, workspace, task, said) => {
+			const ref = await root.get(TaskKind.contract, { workspace, thing: task });
+			try {
+				await withTicks(ref, "ops")?.attend({ waiting: true, said }, root);
+			} finally {
+				ref.release();
+			}
+		},
 	});
 	const Info = rocketPlugin.thingValue(TaskKind, "state", { version: 1, schema: TaskFields, empty: EMPTY });
 
@@ -597,7 +605,8 @@ export default defineFacet((host) => {
 					if (change.status !== before && change.status === "ready")
 						phone("Ready to merge", change.note ?? "", ctx);
 					if (change.status !== before && change.status === "stopped") phone("Stopped", change.note ?? "", ctx);
-					if (change.status !== undefined) await syncRequest(ctx);
+					if (change.status !== undefined || change.note !== undefined || change.pr !== undefined)
+						await syncRequest(ctx);
 					return null;
 				},
 			};

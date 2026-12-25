@@ -324,9 +324,10 @@ function useTaskActions(task: Task) {
 
 export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const place = placeOf(root, path);
+	const placeId = useWorkspaceId(place);
 	const tasks = useTasks(place);
 	held = tasks;
-	const inbox = useRocketInbox();
+	const inbox = useRocketInbox(placeId, tasks);
 	const projects = useMemo(() => [...new Set(tasks.map((task) => task.repository))], [tasks]);
 	// The project a new task is for: the one picked on Home or in the sidebar, else the one worked in last.
 	const [picked, setPicked] = useState<string | null>(null);

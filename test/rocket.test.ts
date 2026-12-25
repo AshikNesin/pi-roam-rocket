@@ -15,6 +15,7 @@ import {
 	editor,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	Question,
 	Request,
 	type RequestId,
 	RequestInbox,
@@ -24,7 +25,7 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	ids,
 	owner as machineOwner,
@@ -53,6 +54,7 @@ import {
 import { doingOf } from "../doing.ts";
 import { due } from "../factory.ts";
 import { checksOf, parsePr, sameCommit } from "../github.ts";
+import { collectLivePage, countLiveWaiting, isLiveWaitingRow } from "../inbox-filter.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
@@ -1254,4 +1256,181 @@ it("does not duplicate requests across a server restart and still settles after 
 	await answerRequest(owner, reqBefore, { action: "merge" });
 	await until(task, (s) => s.status === "merged");
 	assert.equal(await inboxCount(owner), 0);
+});
+
+const readRequest = (who: PiRoamPrincipal, request: RequestId) =>
+	as(who, async (ctx) => {
+		const ref = await ctx.get(Request, { request });
+		try {
+			const view = withTicks(ref, "view");
+			if (view === undefined) throw new Error("no view tick");
+			return await view.read({}, ctx);
+		} finally {
+			ref.release();
+		}
+	});
+
+it("raises a new request when question text or merge note changes, and not when unchanged", async () => {
+	const { task, state } = await start();
+	const idle = (said: string) =>
+		as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
+
+	await idle("First question?");
+	const q1 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(q1, "");
+	assert.equal(((await readRequest(owner, q1)).input as { said: string }).said, "First question?");
+
+	// Repeating the exact same question does not raise a second request.
+	await idle("First question?");
+	assert.equal(await taskRequestOf(task), q1);
+
+	// A different question raises a new request with the new text.
+	await idle("Second question?");
+	const q2 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(q2, "");
+	assert.notEqual(q2, q1);
+	assert.equal(((await readRequest(owner, q2)).input as { said: string }).said, "Second question?");
+
+	// Ready to merge: updating the note while ready raises a new MergeRequest with the new note.
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const m1 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(m1, "");
+	await onTask("server", task, ({ ops }, ctx) => ops.set({ note: "Updated review note." }, ctx));
+	const m2 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(m2, "");
+	assert.notEqual(m2, m1);
+	assert.equal(((await readRequest(owner, m2)).input as { note: string }).note, "Updated review note.");
+
+	// Unchanged across restart: still the exact same request id.
+	t = await t.restart(context);
+	owner = await machineOwner(t, context);
+	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal(await taskRequestOf(task), m2);
+});
+
+it("re-raises with the error and the person's text when applying a reply or request-changes answer fails", async () => {
+	const { task, state } = await start();
+	const idle = (said: string) =>
+		as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
+	// Let the initial scripted turn finish so its `spent` does not clear `waiting` mid-test.
+	for (let i = 0; i < 100 && !(await onTask("server", task, ({ read: now }) => now.waiting.value as boolean)); i++)
+		await new Promise((r) => setTimeout(r, 30));
+
+	// 1. Failing reply on a waiting task: point session to a nonexistent session id so tell() throws.
+	await idle("Which database should I use?");
+	const q1 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(q1, "");
+	await onTask("server", task, ({ ops }, ctx) => ops.set({ session: uuidv7() }, ctx));
+	await answerRequest(owner, q1, { action: "reply", text: "Use Postgres with pgvector." });
+
+	let q2 = "";
+	for (let tries = 0; tries < 100; tries++) {
+		const now = await taskRequestOf(task);
+		if (now !== "" && now !== q1) {
+			q2 = now;
+			break;
+		}
+		await new Promise((r) => setTimeout(r, 40));
+	}
+	assert.notEqual(q2, "", "a new QuestionRequest should be raised after reply fails");
+	const q2View = await readRequest(owner, q2 as RequestId);
+	assert.match(String((q2View.input as { said: string }).said), /Could not send your reply/i);
+	assert.match(String((q2View.input as { said: string }).said), /Use Postgres with pgvector\./);
+
+	// 2. Failing requestChanges on a ready task: restore session, move to ready, break session, answer "changes".
+	await onTask("server", task, ({ ops }, ctx) => ops.set({ session: state.session }, ctx));
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const m1 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(m1, "");
+	await onTask("server", task, ({ ops }, ctx) => ops.set({ session: uuidv7() }, ctx));
+	await answerRequest(owner, m1, { action: "changes", text: "Rename foo to bar." });
+
+	let m2 = "";
+	for (let tries = 0; tries < 100; tries++) {
+		const now = await taskRequestOf(task);
+		if (now !== "" && now !== m1) {
+			m2 = now;
+			break;
+		}
+		await new Promise((r) => setTimeout(r, 40));
+	}
+	assert.notEqual(m2, "", "a new MergeRequest should be raised after requestChanges fails");
+	const m2View = await readRequest(owner, m2 as RequestId);
+	assert.match(String((m2View.input as { note: string }).note), /Could not request changes/i);
+	assert.match(String((m2View.input as { note: string }).note), /Rename foo to bar\./);
+});
+
+it("leaves out dead Rocket requests from Rocket's Inbox and count while keeping other plugins' requests and paging accurately", async () => {
+	const { task, state } = await start();
+	const idle = (said: string) =>
+		as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
+
+	// Builder asks a question, then moves on without answering it (done -> review pass).
+	await idle("Dead question?");
+	const deadQ = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(deadQ, "");
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const liveMerge = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(liveMerge, "");
+
+	// Also raise a non-Rocket Pi Roam Question request: Rocket's filter must keep it.
+	const otherReq = await asServer(async (ctx) => {
+		const raised = await raiseAsServer(
+			await ctx.get(Things, {}),
+			Question,
+			{
+				workspace: pi,
+				input: { question: "From another plugin?", choices: ["Yes", "No"] },
+				why: "Other plugin",
+				by: { kind: "person", person: owner.person },
+				key: "other-plugin-q",
+			},
+			ctx,
+		);
+		return raised.request;
+	});
+
+	const fetchPage = (after: RequestId | undefined, limit: number) =>
+		as(owner, async (ctx) => {
+			const ref = await ctx.get(RequestInbox, {});
+			try {
+				return await ref.actionablePage({ limit, ...(after === undefined ? {} : { after }) }, ctx);
+			} finally {
+				ref.release();
+			}
+		});
+
+	// While task is ready: raw Pi Roam Inbox has 3 (deadQ + liveMerge + otherReq), Rocket's live count is 2.
+	assert.equal(await inboxCount(owner), 3);
+	const liveReady = new Map<string, string>([[task, liveMerge]]);
+	const keepReady = (row: Parameters<typeof isLiveWaitingRow>[0]) => isLiveWaitingRow(row, pi, liveReady);
+	assert.equal(await countLiveWaiting(fetchPage, keepReady), 2);
+	// Paging with limit=1 skips deadQ cleanly across pages and returns [otherReq], then [liveMerge] with no dangling next.
+	const p1 = await collectLivePage(fetchPage, keepReady, 1);
+	assert.equal(p1?.rows.length, 1);
+	assert.equal(p1?.rows[0]?.request, otherReq);
+	assert.notEqual(p1?.next, undefined);
+	const p2 = await collectLivePage(fetchPage, keepReady, 1, p1?.next);
+	assert.equal(p2?.rows.length, 1);
+	assert.equal(p2?.rows[0]?.request, liveMerge);
+	assert.equal(p2?.next, undefined);
+
+	// After merge: deadQ is still open in Pi Roam, but Rocket's live count drops to 1 (only otherReq), 0 for Rocket tasks.
+	await answerRequest(owner, liveMerge, { action: "merge" });
+	await until(task, (s) => s.status === "merged");
+	const liveMerged = new Map<string, string>();
+	const keepMerged = (row: Parameters<typeof isLiveWaitingRow>[0]) => isLiveWaitingRow(row, pi, liveMerged);
+	assert.equal(await countLiveWaiting(fetchPage, keepMerged), 1);
+	const afterMerge = await collectLivePage(fetchPage, keepMerged, 10);
+	assert.deepEqual(
+		afterMerge?.rows.map((r) => r.request),
+		[otherReq],
+	);
 });

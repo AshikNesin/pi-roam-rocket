@@ -333,7 +333,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-section="ready"] [data-rocket-quick="merge"]`);
 		await browser.click(`[data-rocket-nav="home"]`);
 		await shows(`[data-rocket-project="acme/docs"]`);
-		await browser.wait(`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0) >= 2`);
+		await shows(`[data-rocket-need="2"]`);
 		await browser.screenshot(join(SHOTS, "rocket-5-home.png"));
 
 		// The docs builder ends its turn with a question: the task waits on the person, everywhere they look.
@@ -353,8 +353,8 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-waiting] a[href="https://example.com/list"]`);
 		await browser.wait(`document.querySelectorAll("[data-rocket-waiting] li code").length === 2`);
 		await browser.wait(`!/[*\`]|\\]\\(/.test(document.querySelector("[data-rocket-said]").innerText)`);
-		await browser.wait(`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0) >= 2`);
-		await browser.wait(`/^\\(\\d+\\) /.test(document.title)`);
+		await shows(`[data-rocket-need="2"]`);
+		await browser.wait(`document.title.startsWith("(2) ")`);
 		await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("spec.txt")`);
 		await browser.screenshot(join(SHOTS, "rocket-6a-waiting-task.png"));
 
@@ -427,15 +427,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(
 			`[data-rocket-inbox-detail] [data-rocket-request-form="merge"] [data-rocket-request-merge]:not(:disabled)`,
 		);
-		const needBeforeMerge = await browser.evaluate<number>(
-			`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0)`,
-		);
 		await browser.screenshot(join(SHOTS, "rocket-6e-inbox-merge.png"));
 		await browser.click(`[data-rocket-request-merge]`);
 		await browser.wait(`document.querySelector('[data-rocket-inbox-type="${MergeRequest.name}"]') === null`);
-		await browser.wait(
-			`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0) === ${needBeforeMerge - 1}`,
-		);
+		await shows(`[data-rocket-need="1"]`);
 		// Closed tab shows the settled requests.
 		await browser.click(`[data-rocket-inbox-tab="closed"]`);
 		await shows(`[data-rocket-inbox-list] [data-rocket-inbox-type="${MergeRequest.name}"]`);
@@ -717,6 +712,14 @@ it(
 			await shows(`[data-rocket-need="1"]`);
 			await browser.click(`[data-rocket-inbox-type="${MergeRequest.name}"]`);
 			await shows(`[data-rocket-inbox-detail] [data-rocket-request-form="merge"]`);
+			// Rocket's own Inbox uses Rocket's native header (status + repository + PR), never Pi Roam's "Plugin · Root".
+			await shows(`[data-rocket-inbox-head]`);
+			await browser.wait(
+				`!document.querySelector("[data-rocket-inbox-detail]").textContent.includes("Plugin · Root")`,
+			);
+			await browser.wait(
+				`document.querySelector("[data-rocket-inbox-head]").textContent.includes("Ready for you") && document.querySelector("[data-rocket-inbox-head]").textContent.includes("acme/shop")`,
+			);
 			await browser.screenshot(join(SHOTS, "rocket-inbox-light.png"));
 			await browser.colorScheme("dark");
 			await browser.screenshot(join(SHOTS, "rocket-inbox-dark.png"));

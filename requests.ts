@@ -14,6 +14,7 @@ import {
 	method,
 	nul,
 	obj,
+	opt,
 	type PiRoamPrincipal,
 	query,
 	type RequestId,
@@ -66,6 +67,8 @@ const TaskRequestRow = obj({
 	settledSeq: int(),
 	/** Last request id whose outcome was already applied (prevents re-applying after restart). */
 	handled: str(),
+	/** Fingerprint of what was asked in this episode (question text, reviewed commit + note, or stop note). */
+	digest: opt(str()),
 });
 type TaskRequestRow = Static<typeof TaskRequestRow>;
 
@@ -83,6 +86,7 @@ export type TaskActions = {
 	readonly doneQuick: (root: Root, workspace: WorkspaceId, task: TaskId) => Promise<void>;
 	readonly stop: (root: Root, workspace: WorkspaceId, task: TaskId) => Promise<void>;
 	readonly noteError: (root: Root, workspace: WorkspaceId, task: TaskId, note: string) => Promise<void>;
+	readonly attendError: (root: Root, workspace: WorkspaceId, task: TaskId, said: string) => Promise<void>;
 };
 
 export const RocketRequests = rocketPlugin.local("requests", {
@@ -140,6 +144,21 @@ function desiredKindOf(task: TaskSnapshot): DesiredKind {
 	if (task.status === "ready") return "ready";
 	if (task.status === "stopped") return "stopped";
 	return "";
+}
+
+/** Fingerprint of what the person is being asked so a changed question, reviewed commit, or note raises a new request. */
+function digestOf(task: TaskSnapshot, kind: Exclude<DesiredKind, "">): string {
+	if (kind === "waiting") return JSON.stringify([task.status === "reviewing", task.quick, task.said]);
+	if (kind === "ready") {
+		const reviewed = task.proof.findLast((one) => one.by === "reviewer")?.commit ?? "";
+		return JSON.stringify([task.pr, reviewed, task.note]);
+	}
+	return JSON.stringify([task.quick, task.session !== "", task.note]);
+}
+
+function failureMessage(what: string, why: string, text?: string): string {
+	const kept = text !== undefined && text.trim() !== "" ? `\n\nYour message (not sent):\n\n${text.trim()}` : "";
+	return `Could not ${what}: ${why}${kept}`;
 }
 
 /** Walks `workspace` and its non-session descendants, collecting every Rocket task. */
@@ -277,34 +296,67 @@ export function serveRequests(host: FacetHost<PiRoamPrincipal>, actions: TaskAct
 					const snap = await readTask(root, workspace, task);
 					if (snap === undefined) return;
 					const action = answer.action;
+					const recordFailure = async (what: string, error: unknown, userText?: string) => {
+						const why = error instanceof Error ? error.message : String(error);
+						const msg = failureMessage(what, why, userText);
+						if (current.kind === "waiting") {
+							const combined = snap.said.trim() === "" ? msg : `${msg}\n\n---\n\n${snap.said}`;
+							await actions.attendError(root, workspace, task, combined.slice(0, 20_000));
+						} else {
+							await actions.noteError(root, workspace, task, msg.slice(0, 20_000));
+						}
+						reraiseOnFailure = true;
+					};
 					if (current.kind === "ready") {
 						if (snap.status !== "ready") return;
 						if (action === "merge") {
 							try {
 								await actions.merge(root, workspace, task);
 							} catch (error) {
-								const why = error instanceof Error ? error.message : String(error);
-								await actions.noteError(root, workspace, task, why);
-								reraiseOnFailure = true;
+								await recordFailure("merge the pull request", error);
 							}
 						} else if (action === "changes" && typeof answer.text === "string" && answer.text.trim() !== "") {
-							await actions.requestChanges(root, workspace, task, answer.text.trim());
+							try {
+								await actions.requestChanges(root, workspace, task, answer.text.trim());
+							} catch (error) {
+								await recordFailure("request changes", error, answer.text);
+							}
 						}
 					} else if (current.kind === "waiting") {
 						if (!snap.waiting) return;
 						if (action === "reply" && typeof answer.text === "string" && answer.text.trim() !== "") {
-							await actions.reply(root, workspace, task, answer.text.trim());
+							try {
+								await actions.reply(root, workspace, task, answer.text.trim());
+							} catch (error) {
+								await recordFailure("send your reply", error, answer.text);
+							}
 						} else if (action === "done" && snap.quick) {
-							await actions.doneQuick(root, workspace, task);
+							try {
+								await actions.doneQuick(root, workspace, task);
+							} catch (error) {
+								await recordFailure("close the task", error);
+							}
 						} else if (action === "stop") {
-							await actions.stop(root, workspace, task);
+							try {
+								await actions.stop(root, workspace, task);
+							} catch (error) {
+								await recordFailure("stop the task", error);
+							}
 						}
 					} else if (current.kind === "stopped") {
 						if (snap.status !== "stopped") return;
 						if (action === "reply" && typeof answer.text === "string" && answer.text.trim() !== "") {
-							await actions.reply(root, workspace, task, answer.text.trim());
+							try {
+								await actions.reply(root, workspace, task, answer.text.trim());
+							} catch (error) {
+								await recordFailure("send your reply", error, answer.text);
+							}
 						} else if (action === "done" && snap.quick) {
-							await actions.doneQuick(root, workspace, task);
+							try {
+								await actions.doneQuick(root, workspace, task);
+							} catch (error) {
+								await recordFailure("close the task", error);
+							}
 						}
 					}
 				}, BACKGROUND_CONTEXT);
@@ -315,7 +367,7 @@ export function serveRequests(host: FacetHost<PiRoamPrincipal>, actions: TaskAct
 			}
 			if (reraiseOnFailure) {
 				const latest = rows.get(task);
-				if (latest !== undefined) await save({ ...latest, kind: "" }, BACKGROUND_CONTEXT);
+				if (latest !== undefined) await save({ ...latest, kind: "", digest: "" }, BACKGROUND_CONTEXT);
 			}
 			await reconcile(workspace, task, BACKGROUND_CONTEXT);
 		};
@@ -454,22 +506,27 @@ export function serveRequests(host: FacetHost<PiRoamPrincipal>, actions: TaskAct
 			const desired = desiredKindOf(snap);
 			if (desired === "") {
 				if (existing.request !== "") unwatch(existing.request);
-				if (existing.request !== "" || existing.kind !== "") {
-					await save({ ...existing, workspace, request: "", kind: "" }, ctx);
+				if (existing.request !== "" || existing.kind !== "" || (existing.digest ?? "") !== "") {
+					await save({ ...existing, workspace, request: "", kind: "", digest: "" }, ctx);
 				}
 				return;
 			}
 
-			// Already have an open request for this exact waiting episode.
-			if (existing.kind === desired && existing.request !== "") {
+			const digest = digestOf(snap, desired);
+			const sameDigest = existing.digest === undefined || existing.digest === digest;
+
+			// Already have an open request for this exact waiting episode and content.
+			if (existing.kind === desired && existing.request !== "" && sameDigest) {
+				if (existing.digest === undefined) await save({ ...existing, digest }, ctx);
 				watchOutcome(task, workspace, existing.request as RequestId);
 				return;
 			}
 
-			// This episode's request already settled (e.g. declined or expired); don't raise in a loop.
+			// This episode's request already settled (e.g. declined or expired) with the same content; don't raise in a loop.
 			if (
 				existing.kind === desired &&
 				existing.request === "" &&
+				sameDigest &&
 				existing.settledSeq >= existing.seq &&
 				existing.seq > 0
 			) {
@@ -478,7 +535,8 @@ export function serveRequests(host: FacetHost<PiRoamPrincipal>, actions: TaskAct
 
 			// Start a new episode (or resume an episode that crashed before saving its request id).
 			if (existing.request !== "") unwatch(existing.request);
-			const resuming = existing.kind === desired && existing.request === "" && existing.settledSeq < existing.seq;
+			const resuming =
+				existing.kind === desired && existing.request === "" && sameDigest && existing.settledSeq < existing.seq;
 			const seq = resuming ? existing.seq : existing.seq + 1;
 			const prepared: TaskRequestRow = {
 				...existing,
@@ -486,6 +544,7 @@ export function serveRequests(host: FacetHost<PiRoamPrincipal>, actions: TaskAct
 				request: "",
 				seq,
 				kind: desired,
+				digest,
 			};
 			if (!resuming) await save(prepared, ctx);
 

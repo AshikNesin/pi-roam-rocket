@@ -1,11 +1,13 @@
 // Rocket's Inbox: reads Pi Roam's `RequestInbox` directly (one source of truth with Pi Roam's own Inbox) and renders
 // selected requests with `RequestSheet` and the same registered `requestForm`s.
 
-import { type RequestId, RequestInbox, type RequestView } from "@earendil-works/pi-roam/v1";
+import { type RequestId, RequestInbox, type RequestView, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { InboxIcon, RequestSheet, useAction, useComponent, useHeld, useRequest } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Avatar } from "./app.tsx";
 import { MergeRequest, QuestionRequest, StoppedRequest } from "./contract.ts";
 import styles from "./inbox.module.css";
+import { collectLivePage, countLiveWaiting, isLiveWaitingRow, isRocketRequestType } from "./inbox-filter.ts";
 import { OpenTaskContext } from "./request-forms.tsx";
 
 export type InboxTab = "waiting" | "closed";
@@ -23,41 +25,73 @@ export type RocketInboxData = {
 	) => Promise<{ readonly rows: readonly RequestView[]; readonly next?: RequestId } | undefined>;
 };
 
-/** Follows Pi Roam's `RequestInbox` live: count, revision, and paging for Waiting for you and Closed. */
-export function useRocketInbox(): RocketInboxData {
+/** Follows Pi Roam's `RequestInbox` live, excluding dead Rocket requests that are no longer their task's live one. */
+export function useRocketInbox(
+	placeId: WorkspaceId | undefined,
+	tasks: readonly { readonly id: string; readonly request: string }[],
+): RocketInboxData {
 	const hold = useHeld(RequestInbox, {}, REVISION);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const revision = held?.data.revision;
 	const { overlap } = useAction(held);
 	const [count, setCount] = useState<number | undefined>(undefined);
 
-	useEffect(() => {
-		if (held === undefined) return;
-		void revision;
-		let active = true;
-		void overlap((ctx) => held.plain.count({}, ctx)).then((reply) => {
-			if (active && reply.kind === "done") setCount(reply.value);
-		});
-		return () => {
-			active = false;
-		};
-	}, [held, revision, overlap]);
+	const liveKey = tasks
+		.filter((task) => task.request !== "")
+		.map((task) => `${task.id}:${task.request}`)
+		.sort()
+		.join(",");
 
-	const load = useCallback(
-		async (tab: InboxTab, after?: RequestId) => {
+	const liveByTask = useMemo(() => {
+		const map = new Map<string, string>();
+		if (liveKey === "") return map;
+		for (const entry of liveKey.split(",")) {
+			const at = entry.indexOf(":");
+			if (at > 0) map.set(entry.slice(0, at), entry.slice(at + 1));
+		}
+		return map;
+	}, [liveKey]);
+
+	const version = `${revision ?? ""}|${placeId ?? ""}|${liveKey}`;
+
+	const keep = useCallback((row: RequestView) => isLiveWaitingRow(row, placeId, liveByTask), [placeId, liveByTask]);
+
+	const fetchActionable = useCallback(
+		async (after: RequestId | undefined, limit: number) => {
 			if (held === undefined) return undefined;
-			const cursor = { limit: PAGE_SIZE, ...(after === undefined ? {} : { after }) };
-			const reply = await overlap((ctx) =>
-				tab === "closed"
-					? held.plain.page({ ...cursor, closed: true }, ctx)
-					: held.plain.actionablePage(cursor, ctx),
-			);
+			const cursor = { limit, ...(after === undefined ? {} : { after }) };
+			const reply = await overlap((ctx) => held.plain.actionablePage(cursor, ctx));
 			return reply.kind === "done" ? reply.value : undefined;
 		},
 		[held, overlap],
 	);
 
-	return { count, revision, ready: held !== undefined, load };
+	useEffect(() => {
+		if (held === undefined) return;
+		void version;
+		let active = true;
+		void countLiveWaiting(fetchActionable, keep).then((total) => {
+			if (active && total !== undefined) setCount(total);
+		});
+		return () => {
+			active = false;
+		};
+	}, [held, version, fetchActionable, keep]);
+
+	const load = useCallback(
+		async (tab: InboxTab, after?: RequestId) => {
+			if (held === undefined) return undefined;
+			if (tab === "closed") {
+				const cursor = { limit: PAGE_SIZE, ...(after === undefined ? {} : { after }) };
+				const reply = await overlap((ctx) => held.plain.page({ ...cursor, closed: true }, ctx));
+				return reply.kind === "done" ? reply.value : undefined;
+			}
+			return collectLivePage(fetchActionable, keep, PAGE_SIZE, after);
+		},
+		[held, overlap, fetchActionable, keep],
+	);
+
+	return { count, revision: version, ready: held !== undefined, load };
 }
 
 function ago(at: number): string {
@@ -92,6 +126,102 @@ function outcomeLabelOf(row: RequestView): string | undefined {
 	return undefined;
 }
 
+type RocketMeta = {
+	readonly task: string;
+	readonly repository: string;
+	readonly pr: string;
+	readonly prNumber: number;
+	readonly round: number;
+	readonly quick: boolean;
+};
+
+function rocketMetaOf(row: RequestView): RocketMeta | undefined {
+	if (!isRocketRequestType(row.type)) return undefined;
+	const input = row.input as Record<string, unknown> | null;
+	if (input === null || typeof input !== "object") return undefined;
+	return {
+		task: typeof input.task === "string" ? input.task : "",
+		repository: typeof input.repository === "string" ? input.repository : "",
+		pr: typeof input.pr === "string" ? input.pr : "",
+		prNumber: typeof input.prNumber === "number" ? input.prNumber : 0,
+		round: typeof input.round === "number" ? input.round : 0,
+		quick: input.quick === true,
+	};
+}
+
+function rocketStatusOf(row: RequestView, meta: RocketMeta): { readonly label: string; readonly dot: string } {
+	const outcome = outcomeLabelOf(row);
+	if (outcome !== undefined) return { label: outcome, dot: styles.dotClosed };
+	if (row.type === MergeRequest.name) return { label: "Ready for you", dot: styles.dotReady };
+	if (row.type === StoppedRequest.name) return { label: "Stopped", dot: styles.dotStopped };
+	return { label: meta.quick ? "Your turn" : "Waiting on you", dot: styles.dotWaiting };
+}
+
+/** Rocket's own detail panel for Rocket requests; falls back to Pi Roam's RequestSheet for other plugins' requests. */
+function RocketRequestDetail({
+	state,
+	openTask,
+}: {
+	readonly state: ReturnType<typeof useRequest>;
+	readonly openTask: (task: string) => void;
+}) {
+	const Sheet = useComponent(RequestSheet);
+	const view = state.shown;
+	if (view === undefined) {
+		return <p className={styles.empty}>{state.failed || state.unavailable ? "Not available." : "Loading…"}</p>;
+	}
+	const meta = rocketMetaOf(view);
+	if (meta === undefined) {
+		return Sheet !== undefined ? <Sheet state={state} /> : null;
+	}
+	const status = rocketStatusOf(view, meta);
+	const settledBy = state.settled?.by?.name;
+	const settledLine =
+		state.settled === undefined
+			? undefined
+			: state.settled.kind === "declined"
+				? settledBy
+					? `Declined by ${settledBy}`
+					: "Declined"
+				: state.settled.kind === "resolved"
+					? settledBy
+						? `Answered by ${settledBy}`
+						: "Answered"
+					: state.settled.kind === "expired"
+						? "Expired"
+						: "Closed";
+
+	return (
+		<OpenTaskContext.Provider value={openTask}>
+			<header className={styles.detailHead} data-rocket-inbox-head="">
+				<div className={styles.detailMeta}>
+					<span className={styles.detailStatus}>
+						<i aria-hidden="true" className={`${styles.dot} ${status.dot}`} />
+						{status.label}
+					</span>
+					<Avatar repository={meta.repository} />
+					<span>{meta.repository === "" ? "Scratch" : meta.repository}</span>
+					{meta.pr !== "" ? (
+						<a className={styles.detailPr} href={meta.pr} rel="noreferrer" target="_blank">
+							{meta.prNumber > 0 ? `#${meta.prNumber} ↗` : "Pull request ↗"}
+						</a>
+					) : null}
+					{meta.round > 1 ? <span>· round {meta.round}</span> : null}
+					<span>· {ago(view.raisedAt)}</span>
+				</div>
+				<h2 className={styles.detailTitle}>{view.description}</h2>
+				{view.why ? <p className={styles.detailWhy}>{view.why}</p> : null}
+				{settledLine !== undefined ? (
+					<p className={styles.detailWaiting}>{settledLine}</p>
+				) : view.waiting ? (
+					<p className={styles.detailWaiting}>{view.waiting}</p>
+				) : null}
+			</header>
+			{state.renderForm()}
+		</OpenTaskContext.Provider>
+	);
+}
+
 /** Rocket's Inbox page: Waiting for you and Closed tabs on the left, Pi Roam's RequestSheet on the right. */
 export function RocketInboxPage({
 	inbox,
@@ -105,7 +235,6 @@ export function RocketInboxPage({
 	const [next, setNext] = useState<RequestId | undefined>(undefined);
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [selected, setSelected] = useState<RequestId | undefined>(undefined);
-	const Sheet = useComponent(RequestSheet);
 	const state = useRequest(selected);
 
 	useEffect(() => {
@@ -233,9 +362,7 @@ export function RocketInboxPage({
 						</button>
 					</div>
 					<div className={styles.detailBody}>
-						<OpenTaskContext.Provider value={openTask}>
-							{Sheet !== undefined ? <Sheet state={state} /> : null}
-						</OpenTaskContext.Provider>
+						<RocketRequestDetail openTask={openTask} state={state} />
 					</div>
 				</section>
 			) : null}
