@@ -12,10 +12,15 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	editor,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	Request,
+	type RequestId,
+	RequestInbox,
 	type SessionId,
 	uuidv7,
+	viewer,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -24,6 +29,7 @@ import {
 	ids,
 	owner as machineOwner,
 	type PagePerson,
+	person,
 	TEST_MODEL_PROVIDER,
 	TEST_PLACES,
 	type TestServer,
@@ -32,11 +38,14 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import {
 	type Automation,
+	MergeRequest,
 	PIECE_BYTES,
 	type Proof,
+	QuestionRequest,
 	REVIEW_ROUNDS,
 	RocketAdmin,
 	RocketRemote,
+	StoppedRequest,
 	type TaskFields,
 	type TaskId,
 	TaskKind,
@@ -946,4 +955,199 @@ it("reads a task's pull request for whoever may read the task, and a quick task 
 		),
 	);
 	assert.equal((await read(quick.task)).pr, "https://github.com/acme/shop/pull/9");
+});
+
+const inboxCount = (who: PiRoamPrincipal) =>
+	as(who, async (ctx) => {
+		const ref = await ctx.get(RequestInbox, {});
+		try {
+			return await ref.count({}, ctx);
+		} finally {
+			ref.release();
+		}
+	});
+
+const inboxActionable = (who: PiRoamPrincipal) =>
+	as(who, async (ctx) => {
+		const ref = await ctx.get(RequestInbox, {});
+		try {
+			return (await ref.actionablePage({ limit: 50 }, ctx)).rows;
+		} finally {
+			ref.release();
+		}
+	});
+
+const inboxClosed = (who: PiRoamPrincipal) =>
+	as(who, async (ctx) => {
+		const ref = await ctx.get(RequestInbox, {});
+		try {
+			return (await ref.page({ closed: true, limit: 50 }, ctx)).rows;
+		} finally {
+			ref.release();
+		}
+	});
+
+const answerRequest = (who: PiRoamPrincipal, request: RequestId, answer: unknown) =>
+	as(who, async (ctx) => {
+		const ref = await ctx.get(Request, { request });
+		try {
+			const respond = withTicks(ref, "respond");
+			if (respond === undefined) throw new Error("not allowed to respond");
+			return await respond.answer({ answer: answer as never }, ctx);
+		} finally {
+			ref.release();
+		}
+	});
+
+const taskRequestOf = (task: string) => onTask("server", task, ({ read: now }) => now.request.value as string);
+
+it("raises Pi Roam requests for questions, ready to merge, and stopped tasks, and settles them from the Inbox", async () => {
+	const { task, state } = await start();
+	const idle = (said: string) =>
+		as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
+
+	// 1. Builder asks a question -> QuestionRequest raised in Pi Roam's Inbox.
+	await idle("Which payment provider should I use?");
+	const qReq = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(qReq, "");
+	assert.equal(await inboxCount(owner), 1);
+	const openRows = await inboxActionable(owner);
+	assert.equal(openRows.length, 1);
+	assert.equal(openRows[0]!.request, qReq);
+	assert.equal(openRows[0]!.type, QuestionRequest.name);
+
+	// Answering via Request.answer replies to the builder and closes qReq.
+	await answerRequest(owner, qReq, { action: "reply", text: "Use Stripe." });
+	for (let tries = 0; tries < 100 && (await taskRequestOf(task)) === qReq; tries++)
+		await new Promise((r) => setTimeout(r, 30));
+	assert.notEqual(await taskRequestOf(task), qReq);
+	assert.ok((await inboxClosed(owner)).some((r) => r.request === qReq));
+
+	// 2. Ready to merge -> MergeRequest raised with the hand-over report.
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const mReq1 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(mReq1, "");
+	const mergeRows = (await inboxActionable(owner)).filter((r) => r.request === mReq1);
+	assert.equal(mergeRows.length, 1);
+	assert.equal(mergeRows[0]!.type, MergeRequest.name);
+
+	// Request changes -> builder resumes working with the person's feedback, request closes.
+	await answerRequest(owner, mReq1, { action: "changes", text: "Handle null payloads." });
+	await until(task, (s) => s.status === "working" && s.note === "Handle null payloads.");
+	assert.ok((await inboxClosed(owner)).some((r) => r.request === mReq1));
+
+	// 3. Ready again -> a new MergeRequest is raised; answering "merge" merges the task.
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const mReq2 = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(mReq2, "");
+	assert.notEqual(mReq2, mReq1);
+	await answerRequest(owner, mReq2, { action: "merge" });
+	await until(task, (s) => s.status === "merged");
+	assert.equal(await taskRequestOf(task), "");
+	assert.ok((await inboxClosed(owner)).some((r) => r.request === mReq2));
+	// A racing second answer is refused by Pi Roam.
+	await assert.rejects(answerRequest(owner, mReq2, { action: "merge" }));
+
+	// 4. Stopped task -> StoppedRequest raised; replying resumes it.
+	const second = await start();
+	await onTask(owner, second.task, ({ edit }, ctx) => edit.stop({}, ctx));
+	await until(second.task, (s) => s.status === "stopped");
+	const sReq = (await taskRequestOf(second.task)) as RequestId;
+	assert.notEqual(sReq, "");
+	assert.ok((await inboxActionable(owner)).some((r) => r.request === sReq && r.type === StoppedRequest.name));
+	await answerRequest(owner, sReq, { action: "reply", text: "Try again." });
+	await until(second.task, (s) => s.status === "working");
+	assert.ok((await inboxClosed(owner)).some((r) => r.request === sReq));
+});
+
+it("refuses viewers from seeing or answering task requests, and lets editors answer", async () => {
+	const ada = await person(t, { name: "Ada", in: [pi], role: viewer }, context);
+	const ben = await person(t, { name: "Ben", in: [pi], role: editor }, context);
+	const { task, state } = await start();
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const req = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(req, "");
+
+	// Viewer never sees the request in their Inbox and cannot read or answer it.
+	assert.equal(await inboxCount(ada), 0);
+	assert.deepEqual(await inboxActionable(ada), []);
+	await assert.rejects(
+		as(ada, async (ctx) => {
+			const ref = await ctx.get(Request, { request: req });
+			try {
+				const view = withTicks(ref, "view");
+				if (view === undefined) throw new Error("no view tick");
+				await view.read({}, ctx);
+			} finally {
+				ref.release();
+			}
+		}),
+	);
+	await assert.rejects(answerRequest(ada, req, { action: "merge" }));
+
+	// Editor sees it and can merge from the Inbox.
+	assert.equal(await inboxCount(ben), 1);
+	await answerRequest(ben, req, { action: "merge" });
+	await until(task, (s) => s.status === "merged");
+	assert.equal(await inboxCount(ben), 0);
+	assert.equal(await inboxCount(owner), 0);
+});
+
+it("clears task.request when dealt with elsewhere and confirms server-raised requests cannot be withdrawn by callers", async () => {
+	const { task, state } = await start();
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const req = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(req, "");
+
+	// Pi Roam 1.11.0 does not allow a person to withdraw a plugin-raised request (only the asker may withdraw).
+	await assert.rejects(
+		as(owner, async (ctx) => {
+			const ref = await ctx.get(Request, { request: req });
+			try {
+				const ask = withTicks(ref, "ask");
+				if (ask === undefined) throw new Error("no ask tick");
+				await ask.withdraw({}, ctx);
+			} finally {
+				ref.release();
+			}
+		}),
+	);
+
+	// Merging directly via TaskKind (e.g. HTTP API or MCP) clears task.request immediately.
+	await merge(task);
+	assert.equal((await read(task)).status, "merged");
+	assert.equal(await taskRequestOf(task), "");
+});
+
+it("does not duplicate requests across a server restart and still settles after restart", async () => {
+	const { task, state } = await start();
+	await done(state.session);
+	await review((await read(task)).reviewer, true);
+	await until(task, (s) => s.status === "ready");
+	const reqBefore = (await taskRequestOf(task)) as RequestId;
+	assert.notEqual(reqBefore, "");
+	assert.equal(await inboxCount(owner), 1);
+
+	// Restart the server in place on the same data directory.
+	t = await t.restart(context);
+	owner = await machineOwner(t, context);
+	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+
+	// Wait a beat for startup reconciliation, then verify still exactly one request with the same id.
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal(await taskRequestOf(task), reqBefore);
+	assert.equal(await inboxCount(owner), 1);
+
+	// Answering it after restart still merges the task cleanly.
+	await answerRequest(owner, reqBefore, { action: "merge" });
+	await until(task, (s) => s.status === "merged");
+	assert.equal(await inboxCount(owner), 0);
 });

@@ -97,19 +97,24 @@ project's page or under **Settings → Projects**.
 
 ## When a task needs you
 
-A task needs you when:
+Whenever a task needs a person, Rocket raises a Pi Roam request for it:
 
-- it is ready to merge;
-- it stopped;
-- its agent ended a turn without handing over: it asked a question, gave up, or the turn failed.
+- **Ready to merge** (`rocket.merge`): shows the review verdict, what was checked, what was not, and GitHub's checks,
+  with **Merge**, **Request changes** (with feedback for the builder), and links to the task and pull request.
+- **Waiting on you** (`rocket.question`): when an agent ended its turn without handing over (a question, a quick task
+  coming back, or a failed turn), formatted with a reply box (and **Done** for quick tasks, or **Stop**).
+- **Stopped** (`rocket.stopped`): shows why it stopped, with a reply box to pick it up again (and **Done** for quick
+  tasks).
 
-In the last case the task shows **Waiting on you** with the agent's last words. Answer on the task's page or on its
-Inbox card, and it carries on.
+Each request shows in **Pi Roam's own Inbox** (with its badge) without Rocket open, and in **Rocket's Inbox** with
+**Waiting for you** and **Closed** tabs — one source of truth. Only people who may act on the task (`editor` or above)
+are asked or can answer.
 
 ![A task waiting on its person](docs/screenshots/waiting.webp)
 
 Ways to find out without watching:
 
+- Pi Roam's own Inbox and badge, even when Rocket is closed.
 - The count on **Inbox**, in the status line and in the browser tab's title.
 - **Notify me** in the status line turns on browser notifications. They work while a Rocket tab is open.
 - [Pushover](https://pushover.net) reaches your phone with nothing open. Under **Settings**, the Pi's owner enters a
@@ -120,7 +125,7 @@ Ways to find out without watching:
 
 | Where | What it is |
 | --- | --- |
-| **Inbox** | Tasks that wait for you, with Merge or a reply box on each card, then tasks still working, with Stop. |
+| **Inbox** | Pi Roam's own requests (**Waiting for you** and **Closed**), opening the request's form beside the list so you can merge, request changes, reply or resume in one place. |
 | **Board** | Every task in a column: Waiting on you, Building, In review, Ready to merge, Merged. |
 | **Sidebar** | **Threads** lists tasks by state: what needs you, what is working, merged. **Projects** lists them by repository. A task with a pull request has a small icon coloured by GitHub's status of it. |
 | **Search** | `/` filters the sidebar. ⌘P or Ctrl+P opens a palette that jumps to any task, page or project. `N` starts a new task. |

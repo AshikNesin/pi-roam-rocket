@@ -68,6 +68,7 @@ import { mergePr, parsePr, prChecks, prDiff, prView, repositories, sameCommit } 
 import { answerMcp, type Operation } from "./mcp.ts";
 import manifest from "./plugin.json" with { type: "json" };
 import { rocketPlugin } from "./plugin.ts";
+import { RocketRequests, serveRequests } from "./requests.ts";
 import { knownZone, nextRun, parseTime } from "./schedule.ts";
 import { statsOf } from "./stats.ts";
 import { pullIn } from "./status.ts";
@@ -388,6 +389,28 @@ const works = new Map<SessionId, { workspace: WorkspaceId; thing: string } | nul
 
 export default defineFacet((host) => {
 	serveStore(host);
+	serveRequests(host, {
+		merge: (root, workspace, task) => act(root, workspace, task, "merge"),
+		requestChanges: async (root, workspace, task, text) => {
+			await withTask(root, workspace, task, async (now, set) => {
+				if (now.status !== "ready" || now.session === "") return;
+				await tell(
+					root,
+					now.session,
+					`A person asked for changes before merging:\n\n${text}\n\nMake the changes, push, wait for the checks, and call rocket__task__done again.`,
+				);
+				await set({ status: "working", reviewer: "", note: text });
+			});
+		},
+		reply: (root, workspace, task, text) => act(root, workspace, task, "reply", { text }),
+		doneQuick: (root, workspace, task) => act(root, workspace, task, "merge"),
+		stop: (root, workspace, task) => act(root, workspace, task, "stop"),
+		noteError: async (root, workspace, task, note) => {
+			await withTask(root, workspace, task, async (_now, set) => {
+				await set({ note });
+			});
+		},
+	});
 	const Info = rocketPlugin.thingValue(TaskKind, "state", { version: 1, schema: TaskFields, empty: EMPTY });
 
 	const Spent = rocketPlugin.thingValue(TaskKind, "usage", { version: 1, schema: Usage, empty: UNSPENT });
@@ -402,7 +425,7 @@ export default defineFacet((host) => {
 
 	thingServer(host, TaskKind, {
 		values: [Info, Spent, Call, Now, How, Shown],
-		implement: ({ thing, self }) => {
+		implement: ({ thing, workspace, self }) => {
 			const info = Info.at(self, thing);
 			const spent = Spent.at(self, thing);
 			const attention = Call.at(self, thing);
@@ -410,6 +433,8 @@ export default defineFacet((host) => {
 			const mode = How.at(self, thing);
 			const shown = Shown.at(self, thing);
 			const store = self.get(RocketStore, {});
+			const requests = self.get(RocketRequests, {});
+			const syncRequest = (ctx: Root) => requests.sync({ workspace, task: thing }, ctx);
 			/** Tells the person's phone, if Pushover is set up; never holds the task up. */
 			const phone = (what: string, words: string, ctx: Root) =>
 				void store
@@ -437,6 +462,8 @@ export default defineFacet((host) => {
 				doing: () => self.derive([activity.value], ([now]) => now.doing),
 				quick: () => self.derive([mode.value], ([now]) => now.quick),
 				proof: () => self.derive([shown.value], ([now]) => now.proof),
+				request: () =>
+					self.derive([requests.active], ([list]) => list.find((one) => one.task === thing)?.request ?? ""),
 				prove: async (entry, ctx) => {
 					await shown.update((now) => ({ proof: [...now.proof, entry].slice(-PROOFS) }), ctx);
 					const named = new Set(shown.value.value.proof.flatMap((one) => one.seen.map(({ id }) => id)));
@@ -452,13 +479,16 @@ export default defineFacet((host) => {
 					if (doing !== undefined && doing !== activity.value.value.doing)
 						await activity.update(() => ({ doing }), ctx);
 					// A model answered: its session is at work again.
+					const wasWaiting = attention.value.value.waiting;
 					await moving(ctx);
+					if (wasWaiting) await syncRequest(ctx);
 					return null;
 				},
 				attend: async ({ waiting, said }, ctx) => {
 					const was = attention.value.value;
 					await attention.update(() => (waiting ? { waiting, said, waitingAt: Date.now() } : MOVING), ctx);
 					if (waiting && !(was.waiting && was.said === said)) phone("Waiting on you", said, ctx);
+					await syncRequest(ctx);
 					return null;
 				},
 				reply: async ({ text }, ctx) => {
@@ -469,6 +499,7 @@ export default defineFacet((host) => {
 					await runtime.value.host.root((root) => tell(root, to, text.trim()), ctx);
 					if (task.status === "stopped") await info.update((now) => ({ ...now, status: "working" as const }), ctx);
 					await moving(ctx);
+					await syncRequest(ctx);
 					return null;
 				},
 				diff: async () => {
@@ -476,12 +507,19 @@ export default defineFacet((host) => {
 					if (pr === undefined) return [];
 					return drawDiff(await prDiff(pr.repository, pr.number));
 				},
-				pull: async (): Promise<PullRead> => {
+				pull: async (_args, ctx): Promise<PullRead> => {
 					// Only this task's pull request: the caller never names one, so Read cannot become a GitHub proxy.
 					const pr = parsePr(info.value.value.pr);
 					if (pr === undefined) return { kind: "none" };
 					try {
 						const view = await prView(pr.repository, pr.number);
+						// If the pull request was merged directly on GitHub while ready, reflect that and clear the open request.
+						if (view.status === "merged" && info.value.value.status === "ready") {
+							await info.update((now) => ({ ...now, status: "merged" as const, note: "" }), ctx);
+							await spent.update((now) => ({ ...now, endedAt: now.endedAt || Date.now() }), ctx);
+							await moving(ctx);
+							await syncRequest(ctx);
+						}
 						return {
 							kind: "read",
 							number: view.number,
@@ -514,6 +552,7 @@ export default defineFacet((host) => {
 						await info.update((now) => ({ ...now, status: "merged" as const, note: "" }), ctx);
 						await spent.update((now) => ({ ...now, endedAt: Date.now() }), ctx);
 						await moving(ctx);
+						await syncRequest(ctx);
 						return null;
 					}
 					if (task.status !== "ready" || pr === undefined) throw invalid("args", "rocket: nothing to merge yet");
@@ -533,6 +572,7 @@ export default defineFacet((host) => {
 					await info.update((now) => ({ ...now, status: "merged" as const, note: "" }), ctx);
 					await spent.update((now) => ({ ...now, endedAt: Date.now() }), ctx);
 					await moving(ctx);
+					await syncRequest(ctx);
 					return null;
 				},
 				stop: async (_args, ctx) => {
@@ -545,6 +585,7 @@ export default defineFacet((host) => {
 					}, ctx);
 					await info.update((now) => ({ ...now, status: "stopped" as const, reviewer: "" }), ctx);
 					await moving(ctx);
+					await syncRequest(ctx);
 					return null;
 				},
 				brief: (_args, ctx) => store.instructions({ repository: info.value.value.repository }, ctx),
@@ -556,11 +597,12 @@ export default defineFacet((host) => {
 					if (change.status !== before && change.status === "ready")
 						phone("Ready to merge", change.note ?? "", ctx);
 					if (change.status !== before && change.status === "stopped") phone("Stopped", change.note ?? "", ctx);
+					if (change.status !== undefined) await syncRequest(ctx);
 					return null;
 				},
 			};
 		},
-		accepts: { 7: {} },
+		accepts: { 7: {}, 8: {} },
 		making: async ({ thing, input, by }, ctx) => {
 			const quick = input.quick === true;
 			// A quick task may have no repository; a built one is a pull request in one.
@@ -602,9 +644,10 @@ export default defineFacet((host) => {
 				}
 			});
 		},
-		/** Its pictures and recordings go with it. */
+		/** Its pictures, recordings and request tracking go with it. */
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(RocketStore, {})).forget({ task: thing }, ctx);
+			await (await ctx.get(RocketRequests, {})).forget({ task: thing }, ctx);
 		},
 	});
 

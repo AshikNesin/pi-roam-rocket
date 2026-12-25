@@ -2,7 +2,7 @@
 // where it stands; Home, with the composer, what is ready and the projects; Feed, the tasks that wait for a decision
 // with the decision on the card; and a task's own page, its chat and its diff.
 
-import { PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { PI_WORKSPACE, Request, type RequestId, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	AddIcon,
@@ -22,6 +22,7 @@ import {
 	useCommand,
 	useCommandKeys,
 	useComponent,
+	useHeld,
 	useHeldEach,
 	useThings,
 	useWorkspace,
@@ -46,6 +47,7 @@ import {
 	type Usage,
 } from "./contract.ts";
 import { GrowingTextarea } from "./growing-textarea.tsx";
+import { type RocketInboxData, RocketInboxPage, useRocketInbox } from "./inbox.tsx";
 import { Palette } from "./palette.tsx";
 import { ProofPage } from "./proof.tsx";
 import { PullBadge, PullChip } from "./pull.tsx";
@@ -53,16 +55,7 @@ import { RepoPicker } from "./repo-picker.tsx";
 import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
 import { UpdateNotice } from "./update-notice.tsx";
-import {
-	ApiView,
-	Automations,
-	type Failed,
-	ProjectInstructions,
-	ProjectsView,
-	SettingsView,
-	StatsView,
-	useFailures,
-} from "./views.tsx";
+import { ApiView, Automations, ProjectInstructions, ProjectsView, SettingsView, StatsView } from "./views.tsx";
 import { plain } from "./words.ts";
 
 const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api", "settings"] as const;
@@ -135,11 +128,15 @@ const READ = [
 	"doing",
 	"quick",
 	"proof",
-] as const satisfies readonly (keyof (TaskFields & Usage & Attention & Activity & Mode & Proof))[];
+	"request",
+] as const;
 
 // biome-ignore lint/suspicious/noExplicitAny: a held thing's ticks are read loosely on the page
 export type Can = any;
-export type Task = Pick<TaskFields & Usage & Attention & Activity & Mode & Proof, (typeof READ)[number]> & {
+export type Task = Pick<
+	TaskFields & Usage & Attention & Activity & Mode & Proof & { readonly request: string },
+	(typeof READ)[number]
+> & {
 	readonly id: string;
 	readonly can: Can;
 };
@@ -289,10 +286,50 @@ function useTopEnd(): number {
 	return end;
 }
 
+/**
+ * Runs a person's action on `task`, preferring to answer its open Pi Roam request so the request closes cleanly in the
+ * Inbox; falls back to the task's own `edit` method when no open request can be answered.
+ */
+function useTaskActions(task: Task) {
+	const action = useAction();
+	const reqHold = useHeld(
+		Request,
+		task.request !== "" ? { request: task.request as RequestId } : undefined,
+		[] as const,
+	);
+	const respond = reqHold.kind === "ready" ? reqHold.held.can.respond : undefined;
+	const stand = standOf(task);
+
+	const merge = () =>
+		action.run((ctx) => {
+			if (respond !== undefined) {
+				if (task.quick && task.status !== "merged") return respond.answer({ answer: { action: "done" } }, ctx);
+				if (task.status === "ready") return respond.answer({ answer: { action: "merge" } }, ctx);
+			}
+			return task.can.edit.merge({}, ctx);
+		});
+
+	const stop = () =>
+		action.run((ctx) => {
+			if (respond !== undefined && stand === "waiting") return respond.answer({ answer: { action: "stop" } }, ctx);
+			return task.can.edit.stop({}, ctx);
+		});
+
+	const reply = (text: string) =>
+		action.run((ctx) => {
+			if (respond !== undefined && (stand === "waiting" || task.status === "stopped"))
+				return respond.answer({ answer: { action: "reply", text } }, ctx);
+			return task.can.edit.reply({ text }, ctx);
+		});
+
+	return { pending: action.pending, error: action.error, merge, stop, reply };
+}
+
 export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const place = placeOf(root, path);
 	const tasks = useTasks(place);
 	held = tasks;
+	const inbox = useRocketInbox();
 	const projects = useMemo(() => [...new Set(tasks.map((task) => task.repository))], [tasks]);
 	// The project a new task is for: the one picked on Home or in the sidebar, else the one worked in last.
 	const [picked, setPicked] = useState<string | null>(null);
@@ -300,8 +337,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const open = tasks.find((task) => task.id === screen.task);
 	const inProject = screen.project ?? null;
 	const working = tasks.filter(moves).length;
-	const failures = useFailures(place);
-	const waiting = tasks.filter(needs).length + failures.length;
+	const waiting = inbox.count ?? 0;
 	// What needs the person shows where they look when Rocket is not in front of them: the tab's title, and a
 	// notification if they asked for one.
 	const [notify, setNotify] = useState(() =>
@@ -375,7 +411,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 			<Sidebar
 				compose={compose}
 				go={go}
-				place={place}
+				inbox={inbox}
 				projects={projects}
 				screen={screen}
 				search={search}
@@ -404,7 +440,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					) : open !== undefined ? (
 						<TaskView go={(tab) => go({ ...screen, tab })} key={open.id} tab={screen.tab} task={open} />
 					) : screen.view === "feed" ? (
-						<Feed failures={failures} go={go} tasks={tasks} />
+						<RocketInboxPage inbox={inbox} openTask={(task) => go({ view: "home", task })} />
 					) : screen.view === "board" ? (
 						<Board go={go} tasks={tasks} />
 					) : screen.view === "projects" ? (
@@ -467,7 +503,7 @@ function SideRow({
 	/** Under its project's header: the project is not said again. */
 	readonly inTree?: boolean;
 }) {
-	const action = useAction();
+	const actions = useTaskActions(task);
 	const stand = standOf(task);
 	const quick =
 		task.can.edit === undefined ? null : stand === "ready" || closes(task) ? "merge" : moves(task) ? "stop" : null;
@@ -497,8 +533,8 @@ function SideRow({
 				<button
 					className={quick === "stop" ? `${styles.quick} ${styles.quickStop}` : styles.quick}
 					data-rocket-quick={quick}
-					disabled={action.pending}
-					onClick={() => void action.run((ctx) => task.can.edit[quick]({}, ctx))}
+					disabled={actions.pending}
+					onClick={() => void (quick === "stop" ? actions.stop() : actions.merge())}
 					type="button"
 				>
 					{quick === "stop" ? "Stop" : task.quick ? "Done" : "Merge"}
@@ -515,7 +551,7 @@ function SideRow({
  * its foot.
  */
 function Sidebar({
-	place,
+	inbox: inboxData,
 	tasks,
 	projects,
 	screen,
@@ -523,7 +559,7 @@ function Sidebar({
 	compose,
 	search,
 }: {
-	readonly place: WorkspaceId;
+	readonly inbox: RocketInboxData;
 	readonly tasks: readonly Task[];
 	readonly projects: readonly string[];
 	readonly screen: Screen;
@@ -539,7 +575,7 @@ function Sidebar({
 	const shown = tasks.filter(
 		(task) => words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words),
 	);
-	const waiting = tasks.filter(needs).length + useFailures(place).length;
+	const waiting = inboxData.count ?? 0;
 	const fold = (key: string) =>
 		setFolded(folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
 	const rows = (own: readonly Task[], inTree = false) =>
@@ -883,89 +919,6 @@ function Home({
 	);
 }
 
-/** The tasks that wait for a decision, the decision on the card; then the ones still moving. */
-function Feed({
-	tasks,
-	failures,
-	go,
-}: {
-	readonly tasks: readonly Task[];
-	readonly failures: readonly Failed[];
-	readonly go: Go;
-}) {
-	const action = useAction();
-	const waiting = tasks.filter(needs);
-	const moving = tasks.filter(moves);
-	const card = (task: Task) => {
-		const stand = standOf(task);
-		const words = stand === "waiting" ? task.said : task.note;
-		return (
-			<article className={styles.feedCard} data-rocket-card={stand} key={task.id}>
-				<Row go={go} task={task}>
-					{(stand === "ready" && task.can.edit !== undefined) || closes(task) ? (
-						<button
-							className={styles.primary}
-							disabled={action.pending}
-							onClick={() => void action.run((ctx) => task.can.edit.merge({}, ctx))}
-							type="button"
-						>
-							{task.quick ? "Done" : "Merge"}
-						</button>
-					) : null}
-					{task.status !== "ready" && task.status !== "merged" && task.status !== "stopped" && task.can.edit ? (
-						<button
-							className={`${styles.quiet} ${styles.danger}`}
-							disabled={action.pending}
-							onClick={() => void action.run((ctx) => task.can.edit.stop({}, ctx))}
-							type="button"
-						>
-							Stop
-						</button>
-					) : null}
-				</Row>
-				{words !== "" ? (
-					<div className={styles.feedNote}>
-						<Said text={words} />
-					</div>
-				) : null}
-				{moves(task) && task.doing !== "" ? (
-					<p className={styles.feedNote}>
-						<Doing task={task} />
-					</p>
-				) : null}
-				{stand === "waiting" && task.can.edit !== undefined ? <Reply task={task} /> : null}
-			</article>
-		);
-	};
-	return (
-		<div className={styles.feed} data-rocket-feed="">
-			<h1 className={styles.heading}>Needs you</h1>
-			{waiting.length + failures.length === 0 ? <p className={styles.none}>Nothing waits for you.</p> : null}
-			{waiting.map(card)}
-			{failures.map((failed) => (
-				<article className={styles.feedCard} data-rocket-card="failed" key={failed.id}>
-					<div className={styles.row}>
-						<button
-							className={styles.rowMain}
-							onClick={() => go({ view: "automations", task: null })}
-							type="button"
-						>
-							<span className={`${styles.dot} ${styles.stopped}`} />
-							<span className={styles.rowTitle}>{titleOf(failed.goal)}</span>
-							<span className={styles.rowMeta}>An automation could not run</span>
-							<span className={styles.age}>{ago(failed.at)}</span>
-						</button>
-					</div>
-					<pre className={styles.feedNote}>{failed.error}</pre>
-				</article>
-			))}
-			<ErrorLine text={action.error} />
-			{moving.length > 0 ? <h2 className={styles.heading}>Working</h2> : null}
-			{moving.map(card)}
-		</div>
-	);
-}
-
 /** The board's columns, in the order a task crosses them. */
 const COLUMNS: readonly { readonly key: string; readonly title: string; readonly has: readonly Stand[] }[] = [
 	{ key: "waiting", title: "Waiting on you", has: ["waiting", "stopped"] },
@@ -975,15 +928,53 @@ const COLUMNS: readonly { readonly key: string; readonly title: string; readonly
 	{ key: "merged", title: "Merged", has: ["merged"] },
 ];
 
+function BoardTicket({ task, go }: { readonly task: Task; readonly go: Go }) {
+	const actions = useTaskActions(task);
+	const words = plain(standOf(task) === "waiting" ? task.said : task.note);
+	return (
+		<article className={styles.ticket} data-rocket-ticket={standOf(task)}>
+			<button className={styles.ticketMain} onClick={() => go({ view: "home", task: task.id })} type="button">
+				<span className={styles.ticketTitle}>{titleOf(task.goal)}</span>
+				{words !== "" ? <span className={styles.ticketWords}>{words}</span> : null}
+				<Doing task={task} />
+				<span className={styles.itemMeta}>
+					<Avatar repository={task.repository} />
+					{nameOf(task.repository)}
+					{standOf(task) === "stopped" ? " · Stopped" : ""}
+					{task.round > 1 ? ` · round ${task.round}` : ""}
+					{task.tokens > 0 ? ` · ${tokensText(task.tokens)}` : ""}
+					<span className={styles.ticketAge}>{ago(task.startedAt)}</span>
+				</span>
+			</button>
+			{standOf(task) === "ready" && task.can.edit !== undefined ? (
+				<div className={styles.ticketActions}>
+					{task.pr !== "" ? (
+						<a href={task.pr} rel="noreferrer" target="_blank">
+							Pull request ↗
+						</a>
+					) : null}
+					<button
+						className={styles.primary}
+						disabled={actions.pending}
+						onClick={() => void actions.merge()}
+						type="button"
+					>
+						Merge
+					</button>
+				</div>
+			) : null}
+			<ErrorLine text={actions.error} />
+		</article>
+	);
+}
+
 /**
  * Every task by where it stands, a column a stage. Tasks cross the board by themselves (the loop moves them, not a
  * drag); the one move that is a person's, Merge, is on the card.
  */
 function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go }) {
-	const action = useAction();
 	return (
 		<div className={styles.boardPage}>
-			<ErrorLine text={action.error} />
 			<div className={styles.board} data-rocket-board="">
 				{COLUMNS.map((column) => {
 					const own = tasks.filter((task) => column.has.includes(standOf(task)));
@@ -994,47 +985,9 @@ function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go
 								{column.title}
 								<span className={styles.badge}>{own.length}</span>
 							</h2>
-							{own.map((task) => {
-								const words = plain(standOf(task) === "waiting" ? task.said : task.note);
-								return (
-									<article className={styles.ticket} data-rocket-ticket={standOf(task)} key={task.id}>
-										<button
-											className={styles.ticketMain}
-											onClick={() => go({ view: "home", task: task.id })}
-											type="button"
-										>
-											<span className={styles.ticketTitle}>{titleOf(task.goal)}</span>
-											{words !== "" ? <span className={styles.ticketWords}>{words}</span> : null}
-											<Doing task={task} />
-											<span className={styles.itemMeta}>
-												<Avatar repository={task.repository} />
-												{nameOf(task.repository)}
-												{standOf(task) === "stopped" ? " · Stopped" : ""}
-												{task.round > 1 ? ` · round ${task.round}` : ""}
-												{task.tokens > 0 ? ` · ${tokensText(task.tokens)}` : ""}
-												<span className={styles.ticketAge}>{ago(task.startedAt)}</span>
-											</span>
-										</button>
-										{standOf(task) === "ready" && task.can.edit !== undefined ? (
-											<div className={styles.ticketActions}>
-												{task.pr !== "" ? (
-													<a href={task.pr} rel="noreferrer" target="_blank">
-														Pull request ↗
-													</a>
-												) : null}
-												<button
-													className={styles.primary}
-													disabled={action.pending}
-													onClick={() => void action.run((ctx) => task.can.edit.merge({}, ctx))}
-													type="button"
-												>
-													Merge
-												</button>
-											</div>
-										) : null}
-									</article>
-								);
-							})}
+							{own.map((task) => (
+								<BoardTicket go={go} key={task.id} task={task} />
+							))}
 							{own.length === 0 ? <p className={styles.columnNone}>Nothing here</p> : null}
 						</section>
 					);
@@ -1046,11 +999,11 @@ function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go
 
 /** The answer to a waiting task, typed where the question shows: Enter sends it to the session that waits. */
 function Reply({ task }: { readonly task: Task }) {
-	const action = useAction();
+	const actions = useTaskActions(task);
 	const [text, setText] = useState("");
 	const send = async () => {
-		if (text.trim() === "" || action.pending) return;
-		const sent = await action.run((ctx) => task.can.edit.reply({ text: text.trim() }, ctx));
+		if (text.trim() === "" || actions.pending) return;
+		const sent = await actions.reply(text.trim());
 		if (sent.kind === "done") setText("");
 	};
 	return (
@@ -1071,13 +1024,13 @@ function Reply({ task }: { readonly task: Task }) {
 			<button
 				aria-label="Send"
 				className={styles.send}
-				disabled={text.trim() === "" || action.pending}
+				disabled={text.trim() === "" || actions.pending}
 				onClick={send}
 				type="button"
 			>
 				<ArrowUpwardIcon />
 			</button>
-			<ErrorLine text={action.error} />
+			<ErrorLine text={actions.error} />
 		</div>
 	);
 }
@@ -1321,9 +1274,8 @@ function TaskView({
 	readonly tab: TaskTab | undefined;
 	readonly go: (tab: TaskTab | undefined) => void;
 }) {
-	const action = useAction();
+	const actions = useTaskActions(task);
 	const Frame = useComponent(SessionFrame);
-	const call = (name: "merge" | "stop") => void action.run((ctx) => task.can.edit[name]({}, ctx));
 	const busy = task.status === "working" || task.status === "reviewing";
 	return (
 		<div
@@ -1379,8 +1331,8 @@ function TaskView({
 				{busy && task.can.edit !== undefined ? (
 					<button
 						className={`${styles.quiet} ${styles.danger}`}
-						disabled={action.pending}
-						onClick={() => call("stop")}
+						disabled={actions.pending}
+						onClick={() => void actions.stop()}
 						type="button"
 					>
 						Stop
@@ -1390,19 +1342,19 @@ function TaskView({
 					<button
 						className={styles.primary}
 						data-rocket-merge=""
-						disabled={action.pending}
-						onClick={() => call("merge")}
+						disabled={actions.pending}
+						onClick={() => void actions.merge()}
 						type="button"
 					>
-						{action.pending ? "Merging…" : "Merge"}
+						{actions.pending ? "Merging…" : "Merge"}
 					</button>
 				) : null}
 				{task.quick && task.status !== "merged" && task.can.edit !== undefined ? (
 					<button
 						className={closes(task) ? styles.primary : styles.quiet}
 						data-rocket-done=""
-						disabled={action.pending}
-						onClick={() => call("merge")}
+						disabled={actions.pending}
+						onClick={() => void actions.merge()}
 						title="Close this quick task"
 						type="button"
 					>
@@ -1425,7 +1377,7 @@ function TaskView({
 					<Said text={task.note} />
 				</div>
 			) : null}
-			<ErrorLine text={action.error} />
+			<ErrorLine text={actions.error} />
 			<div className={styles.body}>
 				{tab === "diff" ? (
 					<Diff task={task} />

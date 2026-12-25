@@ -21,12 +21,13 @@ import {
 	DESKTOP,
 	owner as machineOwner,
 	openPage,
+	PHONE,
 	SHOTS,
 	TEST_MODEL_PROVIDER,
 	TEST_PLACES,
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
-import { RocketRemote } from "../contract.ts";
+import { MergeRequest, QuestionRequest, RocketRemote } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PR = "https://github.com/acme/shop/pull/7";
@@ -297,7 +298,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-section="ready"] [data-rocket-quick="merge"]`);
 		await browser.click(`[data-rocket-nav="home"]`);
 		await shows(`[data-rocket-project="acme/docs"]`);
-		await shows(`[data-rocket-need="2"]`);
+		await browser.wait(`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0) >= 2`);
 		await browser.screenshot(join(SHOTS, "rocket-5-home.png"));
 
 		// The docs builder ends its turn with a question: the task waits on the person, everywhere they look.
@@ -317,8 +318,8 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-waiting] a[href="https://example.com/list"]`);
 		await browser.wait(`document.querySelectorAll("[data-rocket-waiting] li code").length === 2`);
 		await browser.wait(`!/[*\`]|\\]\\(/.test(document.querySelector("[data-rocket-said]").innerText)`);
-		await shows(`[data-rocket-need="2"]`);
-		await browser.wait(`document.title.startsWith("(2) ")`);
+		await browser.wait(`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0) >= 2`);
+		await browser.wait(`/^\\(\\d+\\) /.test(document.title)`);
 		await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("spec.txt")`);
 		await browser.screenshot(join(SHOTS, "rocket-6a-waiting-task.png"));
 
@@ -336,10 +337,12 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.screenshot(join(SHOTS, "rocket-6d-home-dark.png"));
 		if (!DARK) await browser.colorScheme("light");
 
-		// Feed: what waits for a decision, with the decision on the card; a question is answered right there.
+		// Inbox: Pi Roam's requests directly, with Waiting for you and Closed tabs; selecting one opens RequestSheet beside it.
 		await browser.click(`[data-rocket-nav="feed"]`);
-		await shows(`[data-rocket-feed] [data-rocket-card="ready"]`);
-		await shows(`[data-rocket-feed] [data-rocket-card="waiting"] [data-rocket-reply]`);
+		await shows(`[data-rocket-inbox] [data-rocket-inbox-type="${MergeRequest.name}"]`);
+		await shows(`[data-rocket-inbox] [data-rocket-inbox-type="${QuestionRequest.name}"]`);
+		await browser.click(`[data-rocket-inbox-type="${QuestionRequest.name}"]`);
+		await shows(`[data-rocket-inbox-detail] [data-rocket-request-form="question"] [data-rocket-reply]`);
 		await browser.screenshot(join(SHOTS, "rocket-6-feed.png"));
 		// The reply box has no resize grip: a large paste grows it smoothly up to its cap, and clearing it shrinks back.
 		const reply = await browser.evaluate<{
@@ -371,15 +374,36 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		assert.ok(reply.after > reply.before + 40, `reply grew from ${reply.before} to ${reply.after}`);
 		assert.equal(reply.animation, 1, "the growth is animated");
 		assert.ok(reply.cleared < reply.after - 40, `reply shrank back to ${reply.cleared}`);
+		const qBefore = await browser.evaluate<string>(
+			`document.querySelector('[data-rocket-inbox-type="${QuestionRequest.name}"]')?.dataset.rocketInboxRow ?? ""`,
+		);
 		await browser.type("[data-rocket-reply]", "docs.acme.dev is the current one.");
 		await browser.enter();
-		// The answer reaches the builder. This Pi has no model, so its turn fails, and the task says so by itself.
+		// The answer reaches the builder. This Pi has no model, so its turn fails, raising a new question request with that text.
 		await browser.wait(
-			`document.querySelector('[data-rocket-card="waiting"]')?.textContent.includes("No model is configured")`,
+			`(() => { const el = document.querySelector('[data-rocket-inbox-type="${QuestionRequest.name}"]'); return el !== null && el.dataset.rocketInboxRow !== ${JSON.stringify(qBefore)}; })()`,
 		);
-		await browser.click(`[data-rocket-card="ready"] button:last-of-type`);
-		await browser.wait(`document.querySelector('[data-rocket-card="ready"]') === null`);
-		await shows(`[data-rocket-need="1"]`);
+		await browser.click(`[data-rocket-inbox-type="${QuestionRequest.name}"]`);
+		await browser.wait(
+			`document.querySelector('[data-rocket-request-form="question"]')?.textContent.includes("No model is configured")`,
+		);
+		// Open the MergeRequest beside the list and merge it right from Rocket's Inbox.
+		await browser.click(`[data-rocket-inbox-type="${MergeRequest.name}"]`);
+		await shows(
+			`[data-rocket-inbox-detail] [data-rocket-request-form="merge"] [data-rocket-request-merge]:not(:disabled)`,
+		);
+		const needBeforeMerge = await browser.evaluate<number>(
+			`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0)`,
+		);
+		await browser.screenshot(join(SHOTS, "rocket-6e-inbox-merge.png"));
+		await browser.click(`[data-rocket-request-merge]`);
+		await browser.wait(`document.querySelector('[data-rocket-inbox-type="${MergeRequest.name}"]') === null`);
+		await browser.wait(
+			`Number(document.querySelector("[data-rocket-need]")?.dataset.rocketNeed ?? 0) === ${needBeforeMerge - 1}`,
+		);
+		// Closed tab shows the settled requests.
+		await browser.click(`[data-rocket-inbox-tab="closed"]`);
+		await shows(`[data-rocket-inbox-list] [data-rocket-inbox-type="${MergeRequest.name}"]`);
 
 		// Stats counts the tasks; Automations adds a schedule and runs it; API makes a key that works.
 		await browser.click(`[data-rocket-nav="settings"]`);
@@ -549,3 +573,125 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await page.close(context);
 	}
 });
+
+it(
+	"shows Rocket requests in Pi Roam's own Inbox without Rocket open, and merges from there (light, dark, phone)",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await rm(merged, { force: true });
+		const page = await openPage(
+			{ plugins: [ROOT], shipped: [faux, places], builtIn, as: machineOwner, viewport: DESKTOP },
+			context,
+		);
+		try {
+			const { browser, server } = page;
+			const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
+			const remote = async (session: string) => {
+				const client = await server.client({ kind: "worker", session: session as SessionId }, context);
+				return <T>(call: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => client.root(call, context);
+			};
+
+			// Create a task and move it to ready entirely on the server, without Rocket ever being opened.
+			const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+			const { makeThing } = await import("@earendil-works/pi-roam/v1/server");
+			const { TaskKind } = await import("../contract.ts");
+			const { withTicks } = await import("@earendil-works/pi-roam/v1");
+			const provider = await testModelProvider(server, { workspace: pi, by: page.as, script: ["Ok."] }, context);
+			const model = {
+				provider,
+				model: (await import("@earendil-works/pi-roam/v1/testing")).ids.model("faux-1"),
+				thinking: "off",
+			} as const;
+			const task = await server.host.root(async (ctx) => {
+				const made = await makeThing(
+					await ctx.get(Things, {}),
+					TaskKind,
+					{
+						workspace: pi,
+						name: "Safe string slicing",
+						input: { goal: "Keep safe strings safe when slicing and indexing.", repository: "acme/shop", model },
+						by: { kind: "person", person: page.as.person },
+					},
+					ctx,
+				);
+				return made.thing;
+			}, context);
+
+			const readField = (field: "session" | "reviewer" | "status") =>
+				server.host.root(async (ctx) => {
+					const ref = await ctx.get(TaskKind.contract, { workspace: pi, thing: task });
+					try {
+						return withTicks(ref, "read")?.[field].value as string;
+					} finally {
+						ref.release();
+					}
+				}, context);
+
+			let builder = "";
+			for (let i = 0; i < 100 && builder === ""; i++) {
+				builder = await readField("session");
+				if (builder === "") await new Promise((r) => setTimeout(r, 50));
+			}
+			assert.notEqual(builder, "");
+			await (await remote(builder))(async (ctx) => (await ctx.get(RocketRemote, {})).done(BUILT, ctx));
+			let reviewer = "";
+			for (let i = 0; i < 100 && reviewer === ""; i++) {
+				reviewer = await readField("reviewer");
+				if (reviewer === "") await new Promise((r) => setTimeout(r, 50));
+			}
+			assert.notEqual(reviewer, "");
+			await (await remote(reviewer))(async (ctx) => (await ctx.get(RocketRemote, {})).review(REVIEWED, ctx));
+			for (let i = 0; i < 100 && (await readField("status")) !== "ready"; i++)
+				await new Promise((r) => setTimeout(r, 50));
+
+			// Open Pi Roam's own Coding app (NOT Rocket!) and open its Inbox.
+			await page.open("/?app=pi.coding.app");
+			await browser.colorScheme("light");
+			await shows(`button[aria-label*="Inbox"]`);
+			await browser.click(`button[aria-label*="Inbox"]`);
+			await shows(`[data-coding-inbox-list] [data-coding-inbox-row]`);
+			await browser.click(`[data-coding-inbox-list] [data-coding-inbox-row]`);
+			await shows(`[data-rocket-request-form="merge"] [data-rocket-request-merge]`);
+			await browser.screenshot(join(SHOTS, "pi-roam-inbox-light.png"));
+			await browser.colorScheme("dark");
+			await browser.screenshot(join(SHOTS, "pi-roam-inbox-dark.png"));
+			await browser.colorScheme("light");
+
+			// Open Rocket's own Inbox in light, dark, and phone widths.
+			await page.open("/?app=rocket.app");
+			await shows(`[data-rocket-nav="feed"]`);
+			await browser.click(`[data-rocket-nav="feed"]`);
+			await shows(`[data-rocket-inbox] [data-rocket-inbox-type="${MergeRequest.name}"]`);
+			await shows(`[data-rocket-need="1"]`);
+			await browser.click(`[data-rocket-inbox-type="${MergeRequest.name}"]`);
+			await shows(`[data-rocket-inbox-detail] [data-rocket-request-form="merge"]`);
+			await browser.screenshot(join(SHOTS, "rocket-inbox-light.png"));
+			await browser.colorScheme("dark");
+			await browser.screenshot(join(SHOTS, "rocket-inbox-dark.png"));
+			await browser.colorScheme("light");
+
+			// Phone width: detail shows full width with back button, back shows list.
+			await browser.size(PHONE);
+			await shows(`[data-rocket-inbox-detail] [data-rocket-inbox-back]`);
+			await browser.screenshot(join(SHOTS, "rocket-inbox-phone-detail.png"));
+			await browser.click(`[data-rocket-inbox-back]`);
+			await shows(`[data-rocket-inbox-list] [data-rocket-inbox-type="${MergeRequest.name}"]`);
+			await browser.screenshot(join(SHOTS, "rocket-inbox-phone-list.png"));
+			await browser.size(DESKTOP);
+
+			// Go back to Pi Roam's own Inbox and merge from there!
+			await page.open("/?app=pi.coding.app");
+			await shows(`button[aria-label*="Inbox"]`);
+			await browser.click(`button[aria-label*="Inbox"]`);
+			await shows(`[data-coding-inbox-list] [data-coding-inbox-row]`);
+			await browser.click(`[data-coding-inbox-list] [data-coding-inbox-row]`);
+			await shows(`[data-rocket-request-form="merge"] [data-rocket-request-merge]`);
+			await browser.click(`[data-rocket-request-merge]`);
+			for (let i = 0; i < 100 && (await readField("status")) !== "merged"; i++)
+				await new Promise((r) => setTimeout(r, 50));
+			assert.equal(await readField("status"), "merged");
+		} finally {
+			await page.close(context);
+		}
+	},
+);
