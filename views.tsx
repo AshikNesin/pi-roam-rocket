@@ -8,16 +8,21 @@ import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/pr
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { ago, type Can, type Go, nameOf, Swatch, type Task, titleOf } from "./app.tsx";
-import { type Automation, type Every, RocketAdmin, type Scope } from "./contract.ts";
+import { type Automation, type Every, type Failure, RocketAdmin, type Scope } from "./contract.ts";
 import { inWords } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
 
 const NONE = {} as const;
-const ADMIN = ["automations", "keys", "base"] as const;
+const ADMIN = ["automations", "failures", "keys", "base"] as const;
 
 /** The owner's remote, or the line to show in its place. */
 function useAdmin(): {
-	readonly data?: { automations: readonly Automation[]; keys: readonly Can[]; base: string };
+	readonly data?: {
+		automations: readonly Automation[];
+		failures: readonly Failure[];
+		keys: readonly Can[];
+		base: string;
+	};
 	readonly plain?: Can;
 	readonly wait?: string;
 } {
@@ -25,6 +30,22 @@ function useAdmin(): {
 	if (hold.kind === "ready") return { data: hold.held.data, plain: hold.held.plain };
 	if (hold.kind === "loading") return { wait: "" };
 	return { wait: hold.kind === "failed" ? hold.error : "Only this Pi's owner sets this up." };
+}
+
+/** An automation of this place whose last run could not start. */
+export type Failed = Failure & { readonly goal: string };
+
+/** The automations of `place` whose last run could not start; none for whoever is not the owner. */
+export function useFailures(place: WorkspaceId): readonly Failed[] {
+	const admin = useAdmin();
+	return useMemo(() => {
+		const data = admin.data;
+		if (data === undefined) return [];
+		return data.failures.flatMap((failed) => {
+			const one = data.automations.find((other) => other.id === failed.id && other.workspace === place);
+			return one === undefined ? [] : [{ ...failed, goal: one.goal }];
+		});
+	}, [admin.data, place]);
 }
 
 function Page({
@@ -76,6 +97,7 @@ export function Automations({
 	const repository = typed ?? projects[0] ?? "";
 	if (admin.data === undefined) return <Page lede={admin.wait ?? ""} title="Automations" />;
 	const own = admin.data.automations.filter((one) => one.workspace === place);
+	const failed = new Map(admin.data.failures.map((one) => [one.id, one]));
 	const save = (input: object) => action.run((ctx) => admin.plain.saveAutomation(input, ctx));
 	const add = async () => {
 		const saved = await save({
@@ -112,7 +134,9 @@ export function Automations({
 					<article className={styles.feedCard} data-rocket-automation={one.enabled ? "on" : "off"} key={one.id}>
 						<div className={styles.row}>
 							<div className={styles.rowMain}>
-								<span className={`${styles.dot} ${one.enabled ? styles.ready : ""}`} />
+								<span
+									className={`${styles.dot} ${failed.has(one.id) ? styles.stopped : one.enabled ? styles.ready : ""}`}
+								/>
 								<span className={styles.rowTitle} title={one.goal}>
 									{titleOf(one.goal)}
 								</span>
@@ -152,6 +176,11 @@ export function Automations({
 								Delete
 							</button>
 						</div>
+						{failed.has(one.id) ? (
+							<p className={styles.feedNote} data-rocket-automation-failed="">
+								Its last run could not start ({ago(failed.get(one.id)!.at)} ago): {failed.get(one.id)!.error}
+							</p>
+						) : null}
 						{one.runs > 0 ? (
 							<p className={styles.feedNote}>
 								Ran {one.runs} {one.runs === 1 ? "time" : "times"}, last {ago(one.lastAt)} ago.{" "}

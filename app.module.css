@@ -262,6 +262,11 @@
 	box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantic-color-text-positive, #16a34a) 25%, transparent);
 }
 
+.waiting {
+	background: var(--semantic-color-text-warning, #d97706);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantic-color-text-warning, #d97706) 25%, transparent);
+}
+
 .merged {
 	background: var(--muted);
 	opacity: 0.5;
@@ -776,6 +781,35 @@
 	flex: 1;
 	min-inline-size: 0;
 	overflow-wrap: anywhere;
+}
+
+.reply {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 0.5rem;
+	padding: 0.5rem 0.625rem;
+	border-block-start: 1px solid var(--line);
+}
+
+.reply textarea {
+	flex: 1;
+	min-block-size: 2rem;
+	padding: 0.375rem 0.625rem;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--semantic-color-background-surface);
+	resize: vertical;
+	outline: none;
+}
+
+.reply textarea:focus {
+	border-color: var(--semantic-color-focus-ring);
+}
+
+.note .reply {
+	margin: 0.5rem -0.375rem -0.25rem;
+	padding: 0.5rem 0 0;
 }
 
 /* A task */

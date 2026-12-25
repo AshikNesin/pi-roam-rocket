@@ -159,20 +159,39 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 
 		// The sidebar sorts by where a task stands; merged work is folded away.
 		await shows(`[data-rocket-section="ready"] [data-rocket-task="ready"]`);
-		await shows(`[data-rocket-section="working"] [data-rocket-task="working"]`);
+		await shows(`[data-rocket-section="ready"] [data-rocket-task="working"]`);
 		await browser.wait(`document.querySelector('[data-rocket-section="merged"] [data-rocket-task]') === null`);
 		await browser.click(`[data-rocket-nav="home"]`);
 		await shows(`[data-rocket-project="acme/docs"]`);
-		await shows(`[data-rocket-need="1"]`);
+		await shows(`[data-rocket-need="2"]`);
 		await browser.screenshot(join(SHOTS, "rocket-5-home.png"));
 
-		// Feed: what waits for a decision, with the decision on the card.
+		// The docs builder ends its turn with a question: the task waits on the person, everywhere they look.
+		await browser.click(`[data-rocket-task="working"]`);
+		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
+		const asking = (await sessionOf("session")).result.value;
+		await (await remote(asking))(async (ctx) =>
+			(await ctx.get(RocketRemote, {})).idle({ said: "The guide links to two domains. Which one is current?" }, ctx),
+		);
+		await browser.wait(`document.querySelector("[data-rocket-waiting]")?.textContent.includes("Which one")`);
+		await shows(`[data-rocket-need="2"]`);
+		await browser.wait(`document.title.startsWith("(2) ")`);
+		await browser.screenshot(join(SHOTS, "rocket-6a-waiting-task.png"));
+
+		// Feed: what waits for a decision, with the decision on the card; a question is answered right there.
 		await browser.click(`[data-rocket-nav="feed"]`);
 		await shows(`[data-rocket-feed] [data-rocket-card="ready"]`);
+		await shows(`[data-rocket-feed] [data-rocket-card="waiting"] [data-rocket-reply]`);
 		await browser.screenshot(join(SHOTS, "rocket-6-feed.png"));
+		await browser.type("[data-rocket-reply]", "docs.acme.dev is the current one.");
+		await browser.enter();
+		// The answer reaches the builder. This Pi has no model, so its turn fails, and the task says so by itself.
+		await browser.wait(
+			`document.querySelector('[data-rocket-card="waiting"]')?.textContent.includes("No model is configured")`,
+		);
 		await browser.click(`[data-rocket-card="ready"] button:last-of-type`);
 		await browser.wait(`document.querySelector('[data-rocket-card="ready"]') === null`);
-		await shows(`[data-rocket-need="0"]`);
+		await shows(`[data-rocket-need="1"]`);
 
 		// Stats counts the tasks; Automations adds a schedule and runs it; API makes a key that works.
 		await browser.click(`[data-rocket-nav="stats"]`);

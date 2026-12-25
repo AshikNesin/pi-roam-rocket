@@ -24,7 +24,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
-import { ApiKey, Automation, Scope, TaskKind } from "./contract.ts";
+import { ApiKey, Automation, Failure, Scope, TaskKind } from "./contract.ts";
 import { rocketPlugin } from "./plugin.ts";
 import { nextRun } from "./schedule.ts";
 
@@ -43,14 +43,21 @@ const KeysTable = rocketPlugin.table("keys", {
 	key: ["id"],
 });
 
+const FailuresTable = rocketPlugin.table("automation-failures", {
+	version: 1,
+	columns: { id: str(), data: json(Failure, { version: 1 }) },
+	key: ["id"],
+});
+
 /** Who a key speaks for; `ok: false` for a key that is unknown or removed. */
 const Verified = obj({ ok: bool(), id: str(), scope: Scope, workspace: str(), owner: str() });
 
 export const RocketStore = rocketPlugin.local("store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		automations: arr(Automation),
+		failures: arr(Failure),
 		keys: arr(ApiKey),
 		putAutomation: method(Automation, nul()),
 		dropAutomation: method(obj({ id: str() }), nul()),
@@ -86,6 +93,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(RocketStore, (_params, self) => {
 		const automationsTable = self.table(AutomationsTable);
 		const keysTable = self.table(KeysTable);
+		const failuresTable = self.table(FailuresTable);
+		const failures = self.writable<readonly Failure[]>([]);
 		const runtime = self.registry(ServerRuntime);
 		const automations = self.writable<readonly Automation[]>([]);
 		const keys = self.writable<readonly StoredKey[]>([]);
@@ -97,22 +106,41 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			automations.set([...automations.value.filter((other) => other.id !== one.id), one]);
 		};
 
-		/** Makes `one`'s task for its owner, and notes the run. A run that can't start is told to the caller. */
+		/** Notes that `id`'s run failed (`error`), or that it ran (no error). */
+		const noteRun = async (id: string, error: string | undefined, ctx: Context) => {
+			if (error === undefined && !failures.value.some((one) => one.id === id)) return;
+			const failed = error === undefined ? undefined : { id, error, at: Date.now() };
+			await self.tx(
+				(tx) =>
+					failed === undefined ? tx.delete(failuresTable, { id }) : tx.put(failuresTable, { id, data: failed }),
+				ctx,
+			);
+			failures.set([...failures.value.filter((one) => one.id !== id), ...(failed === undefined ? [] : [failed])]);
+		};
+
+		/** Makes `one`'s task for its owner, and notes the run. A run that can't start is noted and told to the caller. */
 		const run = async (one: Automation, ctx: Context): Promise<string> => {
-			const task = await runtime.value.host.root(async (root) => {
-				const made = await makeThing(
-					await root.get(Things, {}),
-					TaskKind,
-					{
-						workspace: await placeOf(root, one.workspace),
-						name: one.goal.split("\n")[0]!.slice(0, 80),
-						input: { goal: one.goal, repository: one.repository, model: one.model },
-						by: { kind: "person", person: one.owner as PersonId },
-					},
-					root,
-				);
-				return made.thing as string;
-			}, ctx);
+			let task: string;
+			try {
+				task = await runtime.value.host.root(async (root) => {
+					const made = await makeThing(
+						await root.get(Things, {}),
+						TaskKind,
+						{
+							workspace: await placeOf(root, one.workspace),
+							name: one.goal.split("\n")[0]!.slice(0, 80),
+							input: { goal: one.goal, repository: one.repository, model: one.model },
+							by: { kind: "person", person: one.owner as PersonId },
+						},
+						root,
+					);
+					return made.thing as string;
+				}, ctx);
+			} catch (error) {
+				await noteRun(one.id, String((error as Error).message ?? error), ctx);
+				throw error;
+			}
+			await noteRun(one.id, undefined, ctx);
 			const now = automations.value.find((other) => other.id === one.id);
 			if (now !== undefined) await put({ ...now, lastAt: Date.now(), lastTask: task, runs: now.runs + 1 }, ctx);
 			return task;
@@ -137,14 +165,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		self.open(
 			async (ctx) => {
-				const [savedAutomations, savedKeys] = await self.tx(
+				const [savedAutomations, savedKeys, savedFailures] = await self.tx(
 					async (tx) =>
 						[
 							await tx.page(automationsTable, query(AutomationsTable), 500),
 							await tx.page(keysTable, query(KeysTable), 500),
+							await tx.page(failuresTable, query(FailuresTable), 500),
 						] as const,
 					ctx,
 				);
+				failures.set(savedFailures.items.map((row) => row.data));
 				automations.set(savedAutomations.items.map((row) => row.data));
 				keys.set(savedKeys.items.map((row) => row.data));
 				clock = setInterval(() => void tick(), TICK_MS);
@@ -155,6 +185,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		return {
 			automations: self.derive([automations], ([list]) => [...list].sort((a, b) => a.id.localeCompare(b.id))),
+			failures: self.derive([failures], ([list]) => [...list]),
 			keys: self.derive([keys], ([list]) => list.map((stored) => stored.key)),
 			putAutomation: async (one, ctx) => {
 				await put(one, ctx);
@@ -163,6 +194,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			dropAutomation: async ({ id }, ctx) => {
 				await self.tx((tx) => tx.delete(automationsTable, { id }), ctx);
 				automations.set(automations.value.filter((one) => one.id !== id));
+				await noteRun(id, undefined, ctx);
 				return null;
 			},
 			run: async ({ id }, ctx) => {

@@ -71,6 +71,20 @@ export const Usage = obj(UsageState);
 /** A task's usage (see `Usage`). */
 export type Usage = Static<typeof Usage>;
 
+/**
+ * Whether a task that should be moving stands still for its person: its builder (or reviewer) ended its turn without
+ * handing over, most often with a question. `said` is that turn's last words.
+ */
+const AttentionState = {
+	waiting: bool(),
+	said: str(),
+	waitingAt: int(),
+};
+/** A task's call for its person (see `AttentionState`). */
+export const Attention = obj(AttentionState);
+/** A task's call for its person (see `Attention`). */
+export type Attention = Static<typeof Attention>;
+
 /** One changed file of a pull request: its name and its diff as HTML for a shadow root (styles included, no script). */
 export const FileDiff = obj({ name: str(), html: str() });
 /** One changed file's drawn diff (see `FileDiff`). */
@@ -102,9 +116,9 @@ export type TaskChange = Static<typeof TaskChange>;
  * forward is the `done` and `review` tools, which the server checks).
  */
 export const TaskKind = rocketPlugin.thing("task", {
-	version: 3,
+	version: 4,
 	make: { atLeast: { people: editor, agents: admin } },
-	state: { ...TaskState, ...UsageState },
+	state: { ...TaskState, ...UsageState, ...AttentionState },
 	input: TaskInput,
 	methods: {
 		/** The pull request's diff, a file at a time, drawn by Diffs (diffs.com) on the server; none before there is one. */
@@ -113,6 +127,10 @@ export const TaskKind = rocketPlugin.thing("task", {
 		merge: method(obj({}), nul()),
 		/** Stops the task's sessions. Writing to its builder in the chat picks it up again. */
 		stop: method(obj({}), nul()),
+		/** A person's answer to a waiting task, sent to the session that waits. */
+		reply: method(obj({ text: str({ min: 1, max: 20000 }) }), nul()),
+		/** Marks the task as waiting for its person, or no longer. */
+		attend: method(obj({ waiting: bool(), said: str() }), nul()),
 		/** Rocket's own writes. */
 		set: method(TaskChange, nul()),
 		/** Adds one model response's tokens and cost. */
@@ -136,16 +154,19 @@ export const TaskKind = rocketPlugin.thing("task", {
 				"tokens",
 				"micros",
 				"endedAt",
+				"waiting",
+				"said",
+				"waitingAt",
 				"diff",
 			],
 			atLeast: viewer,
 		},
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["read", "merge", "stop"],
+			gives: ["read", "merge", "stop", "reply"],
 			atLeast: { people: editor, agents: admin },
 		},
-		ops: { label: messages.message("tickOps"), gives: ["set", "spend"], atLeast: admin },
+		ops: { label: messages.message("tickOps"), gives: ["set", "spend", "attend"], atLeast: admin },
 	},
 });
 
@@ -162,7 +183,7 @@ export type ToolAnswer = Static<typeof ToolAnswer>;
  * a session can only move its own task.
  */
 export const RocketRemote = rocketPlugin.remote("dispatch", {
-	version: 3,
+	version: 4,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -173,6 +194,8 @@ export const RocketRemote = rocketPlugin.remote("dispatch", {
 		review: method(obj({ pass: bool(), findings: str() }), ToolAnswer),
 		/** Any session: one model response's tokens and cost, counted on the task the session works for (if any). */
 		spent: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }) }), nul()),
+		/** Any session: its turn ended, with these last words. A task still waiting on that session now waits for its person. */
+		idle: method(obj({ said: str({ max: 20000 }) }), nul()),
 	},
 });
 
@@ -209,6 +232,11 @@ export const Automation = obj({
 });
 /** An automation (see `Automation`). */
 export type Automation = Static<typeof Automation>;
+
+/** An automation's run that could not start, until one does. */
+export const Failure = obj({ id: str(), error: str(), at: int() });
+/** A failed run (see `Failure`). */
+export type Failure = Static<typeof Failure>;
 
 /** What the owner gives for an automation; with `id`, the one to change. */
 export const AutomationInput = obj({
@@ -250,12 +278,14 @@ export type ApiKey = Static<typeof ApiKey>;
  * keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
 	state: {
 		automations: arr(Automation),
+		/** The automations whose last run could not start. */
+		failures: arr(Failure),
 		keys: arr(ApiKey),
 		/** The HTTP API's path on this Pi. */
 		base: str(),
