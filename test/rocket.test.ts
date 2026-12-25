@@ -460,6 +460,58 @@ it("runs an automation's task, and serves the loop over HTTP to a key", async ()
 	assert.equal((await call(`/automations/${saved.id}/run`, writer.token, {})).status, 201);
 	assert.equal((await call("/tasks", reader.token)).json.data.length, 4);
 
+	// Quick tasks, replies and projects: what the page does, a key does.
+	const quick = await call("/tasks", writer.token, { goal: "Which file holds the prices?", quick: true });
+	assert.equal(quick.status, 201);
+	assert.deepEqual([quick.json.data.quick, quick.json.data.repository], [true, ""]);
+	assert.equal((await call("/tasks", writer.token, { goal: "No repository, not quick." })).status, 400);
+	assert.equal((await call(`/tasks/${quick.json.data.id}/reply`, reader.token, { text: "And taxes?" })).status, 403);
+	assert.equal((await call(`/tasks/${quick.json.data.id}/reply`, writer.token, { text: "" })).status, 400);
+	assert.equal((await call(`/tasks/${quick.json.data.id}/reply`, writer.token, { text: "And taxes?" })).status, 200);
+	assert.equal((await call(`/tasks/${quick.json.data.id}/merge`, writer.token, {})).json.data.status, "merged");
+	assert.equal((await call("/tasks?repository=acme/shop", reader.token)).json.data.length, 4);
+	assert.equal((await call("/projects", reader.token, { repository: "acme/shop", instructions: "x" })).status, 403);
+	assert.equal((await call("/projects", writer.token, { repository: "nope", instructions: "x" })).status, 400);
+	const set = await call("/projects", writer.token, { repository: "acme/shop", instructions: " Run npm test. " });
+	assert.deepEqual(set.json.data, { repository: "acme/shop", instructions: "Run npm test." });
+	const shop = (await call("/projects", reader.token)).json.data.find(
+		(one: { repository: string }) => one.repository === "acme/shop",
+	);
+	assert.deepEqual([shop.instructions, shop.tasks], ["Run npm test.", 4]);
+	await call("/projects", writer.token, { repository: "acme/shop", instructions: "" });
+
+	// MCP: the same operations as tools, behind the same keys.
+	const mcp = async (token: string | undefined, method: string, params?: unknown, id: number | null = 1) =>
+		call("/mcp", token, { jsonrpc: "2.0", ...(id === null ? {} : { id }), method, ...(params ? { params } : {}) });
+	assert.equal((await mcp(undefined, "initialize")).status, 401);
+	const hello = await mcp(reader.token, "initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+	assert.deepEqual(
+		[hello.status, hello.json.result.protocolVersion, hello.json.result.serverInfo.name],
+		[200, "2025-03-26", "rocket"],
+	);
+	assert.equal((await mcp(reader.token, "notifications/initialized", undefined, null)).status, 202);
+	assert.equal((await mcp(reader.token, "nope")).json.error.code, -32601);
+	const tools = (await mcp(reader.token, "tools/list")).json.result.tools.map((tool: { name: string }) => tool.name);
+	assert.ok(
+		["list_tasks", "start_task", "reply_to_task", "merge_task", "set_project_instructions"].every((name) =>
+			tools.includes(name),
+		),
+	);
+	const tool = async (token: string, name: string, args: unknown = {}) => {
+		const said = (await mcp(token, "tools/call", { name, arguments: args })).json.result;
+		return { failed: said.isError as boolean, text: said.content[0].text as string };
+	};
+	const seen = await tool(reader.token, "list_tasks", { repository: "acme/shop" });
+	assert.deepEqual([seen.failed, JSON.parse(seen.text).length], [false, 4]);
+	assert.equal((await tool(reader.token, "start_task", { goal: "x", quick: true })).failed, true);
+	assert.match((await tool(writer.token, "start_task", {})).text, /Missing: goal/);
+	const begun = await tool(writer.token, "start_task", { goal: "Count the tests.", quick: true });
+	assert.equal(begun.failed, false);
+	const done = await tool(writer.token, "merge_task", { id: JSON.parse(begun.text).id });
+	assert.equal(JSON.parse(done.text).status, "merged");
+	assert.equal((await tool(writer.token, "get_task", { id: "nope" })).failed, true);
+	assert.equal((await mcp(writer.token, "tools/call", { name: "nope" })).json.error.code, -32602);
+
 	// A removed key stops working at once.
 	await admin(owner, (remote, ctx) => remote.removeKey({ id: writer.key.id }, ctx));
 	assert.equal((await call("/tasks", writer.token)).status, 401);

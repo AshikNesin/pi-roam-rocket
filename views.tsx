@@ -446,11 +446,14 @@ export function StatsView({ tasks }: { readonly tasks: readonly Task[] }) {
 }
 
 const ENDPOINTS = [
-	["GET", "/tasks", "The tasks, newest first"],
-	["POST", "/tasks", "Start a task: { goal, repository }"],
+	["GET", "/tasks", "The tasks, newest first; ?repository=owner/name for one project's"],
+	["POST", "/tasks", "Start a task: { goal, repository, quick }"],
 	["GET", "/tasks/:id", "One task"],
-	["POST", "/tasks/:id/merge", "Merge a ready task"],
+	["POST", "/tasks/:id/reply", "Answer a task, or tell it more: { text }"],
+	["POST", "/tasks/:id/merge", "Merge a ready task; close a quick one"],
 	["POST", "/tasks/:id/stop", "Stop a task"],
+	["GET", "/projects", "The projects and their instructions"],
+	["POST", "/projects", "Set a project's instructions: { repository, instructions }"],
 	["GET", "/stats", "What the factory did and spent"],
 	["GET", "/automations", "The automations"],
 	["POST", "/automations/:id/run", "Run an automation now"],
@@ -482,6 +485,13 @@ export function ApiView({ place }: { readonly place: WorkspaceId }) {
 		>
 			<pre className={styles.code} data-rocket-api-url="">{`curl ${url}/tasks \\
   -H "Authorization: Bearer $ROCKET_KEY"`}</pre>
+			<h2 className={styles.heading}>MCP</h2>
+			<p className={styles.pageLede}>
+				The same things as tools for an MCP client (Claude Code, Cursor and others): add this server with a key as
+				its bearer token. A key that reads gets the tools that read.
+			</p>
+			<pre className={styles.code} data-rocket-mcp-url="">{`claude mcp add --transport http rocket ${url}/mcp \\
+  --header "Authorization: Bearer $ROCKET_KEY"`}</pre>
 			<h2 className={styles.heading}>Keys</h2>
 			{token !== null ? (
 				<div className={styles.reveal} data-rocket-token="">

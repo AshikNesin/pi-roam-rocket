@@ -60,6 +60,8 @@ import {
 } from "./contract.ts";
 import { newId, placeOf, RocketStore, serveStore } from "./factory.ts";
 import { mergePr, parsePr, prChecks, prDiff, repositories } from "./github.ts";
+import { answerMcp, type Operation } from "./mcp.ts";
+import manifest from "./plugin.json" with { type: "json" };
 import { rocketPlugin } from "./plugin.ts";
 import { knownZone, nextRun, parseTime } from "./schedule.ts";
 import { statsOf } from "./stats.ts";
@@ -278,7 +280,7 @@ async function taskOf(
 }
 
 /** A task as the HTTP API gives it. */
-type Snapshot = Omit<TaskFields, "owner" | "model"> & Usage & Attention & { readonly id: string };
+type Snapshot = Omit<TaskFields, "owner" | "model"> & Usage & Attention & Mode & { readonly id: string };
 
 /** Reads a task whole, as the server. */
 async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Promise<Snapshot> {
@@ -293,7 +295,7 @@ async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Prom
 		} = Object.fromEntries(
 			[...FIELDS, ...SPENT, ...ATTENTION, "doing" as const].map((key) => [key, read[key].value]),
 		) as TaskFields & Usage & Attention & Activity;
-		return { id: thing, ...task };
+		return { id: thing, ...task, quick: read.quick.value };
 	} finally {
 		ref.release();
 	}
@@ -316,12 +318,19 @@ async function snapshots(root: Root, workspace: WorkspaceId): Promise<Snapshot[]
 }
 
 /** Calls a person's method of a task (`merge`, `stop`) as the server. */
-async function act(root: Root, workspace: WorkspaceId, thing: string, what: "merge" | "stop"): Promise<void> {
+async function act(
+	root: Root,
+	workspace: WorkspaceId,
+	thing: string,
+	what: "merge" | "stop" | "reply",
+	args: { text?: string } = {},
+): Promise<void> {
 	const ref = await root.get(TaskKind.contract, { workspace, thing: thing as TaskId });
 	try {
 		const edit = withTicks(ref, "edit");
 		if (edit === undefined) throw invalid("args", "rocket: the task can't be changed");
-		await edit[what]({}, root);
+		if (what === "reply") await edit.reply({ text: args.text ?? "" }, root);
+		else await edit[what]({}, root);
 	} finally {
 		ref.release();
 	}
@@ -338,6 +347,9 @@ function answer(status: number, value: unknown): HttpResponse {
 }
 const refuse = (status: number, code: string, message: string) => answer(status, { error: { code, message } });
 
+/** Rocket's version, as an MCP client is told it. */
+const version: string = manifest.version;
+
 /** What the HTTP API answers to, and which keys may call each. */
 const ENDPOINTS = [
 	["GET", "/tasks", "read"],
@@ -345,6 +357,10 @@ const ENDPOINTS = [
 	["GET", "/tasks/:id", "read"],
 	["POST", "/tasks/:id/merge", "write"],
 	["POST", "/tasks/:id/stop", "write"],
+	["POST", "/tasks/:id/reply", "write"],
+	["GET", "/projects", "read"],
+	["POST", "/projects", "write"],
+	["POST", "/mcp", "read"],
 	["GET", "/stats", "read"],
 	["GET", "/automations", "read"],
 	["POST", "/automations/:id/run", "write"],
@@ -777,53 +793,121 @@ export default defineFacet((host) => {
 			if (known[2] === "write" && key.scope !== "write")
 				return refuse(403, "read_only", "This key only reads. Make one that can write.");
 			const id = path[1] ?? "";
-			try {
-				return await runtime.value.host.root(async (root): Promise<HttpResponse> => {
+			const text = (value: unknown) => (typeof value === "string" ? value : "");
+			/** One operation of the API, as the key's place; throws with what went wrong. */
+			const run = (does: Operation, args: Record<string, unknown>): Promise<unknown> =>
+				runtime.value.host.root(async (root): Promise<unknown> => {
 					const workspace = await placeOf(root, key.workspace);
-					switch (route) {
-						case "GET /tasks":
-							return answer(200, { data: await snapshots(root, workspace) });
-						case "GET /stats":
-							return answer(200, { data: statsOf(await snapshots(root, workspace), Date.now()) });
-						case "GET /tasks/:id":
-							return answer(200, { data: await snapshot(root, workspace, id) });
-						case "POST /tasks": {
-							const body = (await request.json()) as { goal?: unknown; repository?: unknown };
-							if (
-								typeof body?.goal !== "string" ||
-								body.goal.trim() === "" ||
-								typeof body.repository !== "string"
-							)
-								return refuse(400, "bad_request", "Give { goal, repository } as JSON.");
+					const task = text(args.id);
+					switch (does) {
+						case "tasks.list": {
+							const all = await snapshots(root, workspace);
+							const only = typeof args.repository === "string" ? args.repository.toLowerCase() : null;
+							return only === null ? all : all.filter((one) => one.repository.toLowerCase() === only);
+						}
+						case "stats":
+							return statsOf(await snapshots(root, workspace), Date.now());
+						case "tasks.get":
+							return snapshot(root, workspace, task);
+						case "tasks.start": {
+							const goal = text(args.goal).trim();
+							const quick = args.quick === true;
+							if (goal === "" || (!quick && typeof args.repository !== "string"))
+								throw invalid(
+									"args",
+									"rocket: give { goal, repository }; the repository is optional with quick: true",
+								);
 							const made = await makeThing(
 								await root.get(Things, {}),
 								TaskKind,
 								{
 									workspace,
-									name: titleOf(body.goal),
-									input: { goal: body.goal, repository: body.repository },
+									name: titleOf(goal),
+									input: { goal, repository: text(args.repository), ...(quick ? { quick } : {}) },
 									by: { kind: "person", person: key.owner as PersonId },
 								},
 								root,
 							);
-							return answer(201, { data: await snapshot(root, workspace, made.thing) });
+							return snapshot(root, workspace, made.thing);
 						}
-						case "POST /tasks/:id/merge":
-						case "POST /tasks/:id/stop":
-							await act(root, workspace, id, route.endsWith("merge") ? "merge" : "stop");
-							return answer(200, { data: await snapshot(root, workspace, id) });
-						case "GET /automations":
-							return answer(200, {
-								data: store.automations.value.filter((one) => one.workspace === key.workspace),
+						case "tasks.reply":
+							if (text(args.text).trim() === "") throw invalid("args", "rocket: give { text }");
+							await act(root, workspace, task, "reply", { text: text(args.text) });
+							return snapshot(root, workspace, task);
+						case "tasks.merge":
+						case "tasks.stop":
+							await act(root, workspace, task, does === "tasks.merge" ? "merge" : "stop");
+							return snapshot(root, workspace, task);
+						case "projects.list": {
+							const tasks = await snapshots(root, workspace);
+							const saved = store.projects.value;
+							const names = new Map<string, string>();
+							for (const name of [...tasks.map((one) => one.repository), ...saved.map((one) => one.repository)])
+								if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+							return [...names].map(([lower, repository]) => {
+								const own = tasks.filter((one) => one.repository.toLowerCase() === lower);
+								return {
+									repository,
+									instructions:
+										saved.find((one) => one.repository.toLowerCase() === lower)?.instructions ?? "",
+									tasks: own.length,
+									waiting: own.filter((one) => one.waiting || one.status === "ready").length,
+								};
 							});
-						default: {
-							const one = store.automations.value.find((other) => other.id === id);
+						}
+						case "projects.set": {
+							if (typeof args.repository !== "string" || typeof args.instructions !== "string")
+								throw invalid("args", "rocket: give { repository, instructions }");
+							const repository = args.repository.trim() === "" ? "" : repositoryOf(args.repository);
+							if (repository === undefined) throw invalid("args", "rocket: name the repository as owner/name");
+							if (args.instructions.length > 16000)
+								throw invalid("args", "rocket: instructions are at most 16,000 characters");
+							await store.putProject({ repository, instructions: args.instructions }, root);
+							return { repository, instructions: args.instructions.trim() };
+						}
+						case "automations.list":
+							return store.automations.value.filter((one) => one.workspace === key.workspace);
+						case "automations.run": {
+							const one = store.automations.value.find((other) => other.id === task);
 							if (one === undefined || one.workspace !== key.workspace)
-								return refuse(404, "not_found", "No such automation.");
-							return answer(201, { data: await store.run({ id }, root) });
+								throw invalid("args", "rocket: no such automation");
+							return store.run({ id: task }, root);
 						}
 					}
 				}, ctx);
+			try {
+				if (route === "POST /mcp") {
+					const reply = await answerMcp(await request.json(), key.scope, version, run);
+					return reply === null ? answer(202, {}) : answer(200, reply);
+				}
+				const body = request.method.toUpperCase() === "POST" ? await request.json().catch(() => ({})) : {};
+				const args = { ...(typeof body === "object" && body !== null ? body : {}), id } as Record<string, unknown>;
+				switch (route) {
+					case "GET /tasks": {
+						const repository = request.query.get("repository");
+						return answer(200, { data: await run("tasks.list", repository === null ? {} : { repository }) });
+					}
+					case "GET /stats":
+						return answer(200, { data: await run("stats", {}) });
+					case "GET /tasks/:id":
+						return answer(200, { data: await run("tasks.get", args) });
+					case "POST /tasks":
+						return answer(201, { data: await run("tasks.start", args) });
+					case "POST /tasks/:id/merge":
+						return answer(200, { data: await run("tasks.merge", args) });
+					case "POST /tasks/:id/stop":
+						return answer(200, { data: await run("tasks.stop", args) });
+					case "POST /tasks/:id/reply":
+						return answer(200, { data: await run("tasks.reply", args) });
+					case "GET /projects":
+						return answer(200, { data: await run("projects.list", {}) });
+					case "POST /projects":
+						return answer(200, { data: await run("projects.set", args) });
+					case "GET /automations":
+						return answer(200, { data: await run("automations.list", {}) });
+					default:
+						return answer(201, { data: await run("automations.run", args) });
+				}
 			} catch (error) {
 				const message = error instanceof Error ? error.message : "The request failed.";
 				return refuse(/no such|not found|can't be opened/i.test(message) ? 404 : 400, "failed", message);
