@@ -497,6 +497,27 @@ function Sidebar({
 					New
 				</button>
 			</div>
+			{/* The two places a person works from, by name; the other pages are the icons at the foot. */}
+			<div className={styles.sideNav}>
+				{[
+					["feed", "Inbox", <InboxIcon key="feed" />, waiting] as const,
+					["board", "Board", <ViewAgendaIcon key="board" />, 0] as const,
+				].map(([view, label, icon, badge]) => (
+					<button
+						className={
+							screen.task === null && screen.view === view ? `${styles.nav} ${styles.navOpen}` : styles.nav
+						}
+						data-rocket-nav={view}
+						key={view}
+						onClick={() => go({ view, task: null })}
+						type="button"
+					>
+						{icon}
+						<span>{label}</span>
+						{badge > 0 ? <span className={styles.badge}>{badge}</span> : null}
+					</button>
+				))}
+			</div>
 			<div className={styles.sideTabs} role="tablist">
 				<button aria-selected={tab === "threads"} onClick={() => setTab("threads")} role="tab" type="button">
 					Threads
@@ -573,8 +594,6 @@ function Sidebar({
 					<BoltIcon />
 				</span>
 				{nav("home", "Home", <HomeIcon />)}
-				{nav("feed", "Feed", <InboxIcon />, waiting)}
-				{nav("board", "Board", <ViewAgendaIcon />)}
 				{nav("automations", "Automations", <CalendarMonthIcon />)}
 				{nav("stats", "Stats", <MonitoringIcon />)}
 				{nav("api", "API", <KeyIcon />)}

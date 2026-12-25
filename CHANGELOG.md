@@ -1,3 +1,7 @@
+## [2.8.2]
+
+- Inbox (the Feed) and Board are at the top of the sidebar, by name.
+
 ## [2.8.1]
 
 - Projects read better: in the sidebar's Projects tab a project's line counts what needs you and what is working, its
