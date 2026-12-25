@@ -202,9 +202,10 @@ await executable(
 	`case "$1 $2" in
 "repo clone") sleep 0.5; rm -rf "$4"; cp -r "${scratch}/origin" "$4" && cd "$4" && git init -q && git config user.name film && git config user.email film@example.com && git add -A && git commit -qm start && echo "Cloning into '$4'..." ;;
 "pr create") if [ "$5" = quick ]; then echo "https://github.com/acme/shop/pull/9"; else git diff HEAD~1 > "${scratch}/patch"; echo "${PR}"; fi ;;
-"pr view") echo '{"state":"OPEN","headRefOid":"${HEAD}","statusCheckRollup":[{"name":"test","conclusion":"SUCCESS"},{"name":"lint","conclusion":"SUCCESS"},{"name":"build","conclusion":"SUCCESS"}]}' ;;
+"pr view") state=OPEN; [ -e "${scratch}/merged-$3" ] && state=MERGED
+  echo '{"number":'"$3"',"title":"","url":"https://github.com/'"$5/pull/$3"'","mergeable":"MERGEABLE","state":"'"$state"'","headRefOid":"${HEAD}","statusCheckRollup":[{"name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"lint","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]}' ;;
 "pr diff") cat "${scratch}/patch" ;;
-"pr merge") echo merged ;;
+"pr merge") touch "${scratch}/merged-$3"; echo merged ;;
 api*) cat "${scratch}/repos.json" ;;
 esac`,
 );

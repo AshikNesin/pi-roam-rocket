@@ -1135,10 +1135,17 @@ function Composer({
 	const why = offered.kind === "unavailable" ? offered.why : offered.kind === "failed" ? offered.error : noModel;
 	const where = useMemo(() => ({ workspace: place }), [place]);
 
-	// The goal is the message's words. Every send is handed over to the builder's session once the server made it: the
-	// composer holds attached files in its draft and only the handover uploads them there, and in `parts` a held file is
-	// its plain name, indistinguishable from words, so a text-only guard would let attached files go unuploaded.
+	// The goal is the message's words, and the builder gets it in its prompt. A message holding files or mentions is also
+	// handed over to the builder's session, the only place they can go; one of words alone is not, or the builder would
+	// be told its goal twice and answer twice. In `parts` a held file is only its name, so whether the message holds one
+	// is read off the field, before the press or key that sends it empties it.
+	const box = useRef<HTMLDivElement>(null);
+	const holds = useRef(false);
+	const lookForFiles = () => {
+		holds.current = box.current?.querySelector('[data-chip-kind="upload"]') != null;
+	};
 	const send: ComposerProps["send"] = async (parts, _how, context, handOver) => {
+		const files = holds.current || parts.some((part) => typeof part !== "string");
 		const goal = parts
 			.map((part) => (typeof part === "string" ? part : `@${part.label}`))
 			.join("")
@@ -1149,13 +1156,19 @@ function Composer({
 		const made = await make.makeThing({ kind: TaskKind.name, name: titleOf(goal), input }, context);
 		const task = (made as { thing: string }).thing;
 		onStarted(task);
-		if (handOver === undefined) return;
+		if (handOver === undefined || !files) return;
 		const session = await sessionOfTask(task);
 		if (session !== "") handOver(session as SessionId);
 	};
 
 	return (
-		<div className={styles.composer} data-rocket-composer="">
+		<div
+			className={styles.composer}
+			data-rocket-composer=""
+			onClickCapture={lookForFiles}
+			onKeyDownCapture={lookForFiles}
+			ref={box}
+		>
 			{Field === undefined ? null : (
 				<Field
 					draft={`rocket.new/${place}`}
