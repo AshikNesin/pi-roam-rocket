@@ -13,11 +13,14 @@ PI_ROAM_BROWSER_TESTS=1 SHOTS=$PWD/.film/shots LIMIT=100 node --import @earendil
 SHOTS=.film/shots FRAMES=.film/look node scripts/demo/render.mjs --at 2.5,16.5,44.5
 
 # 3. Render it, with an optional WAV as its score. Needs Playwright and ffmpeg.
-SHOTS=.film/shots FRAMES=.film/frames SCORE=score.wav OUT=.film/rocket.mp4 node scripts/demo/render.mjs
+python3 scripts/demo/score.py calm .film/score.wav
+SHOTS=.film/shots FRAMES=.film/frames SCORE=.film/score.wav OUT=.film/rocket.mp4 node scripts/demo/render.mjs
 
 # 4. The copy in this repository is lighter: 30 frames a second.
 ffmpeg -i .film/rocket.mp4 -r 30 -c:v libx264 -crf 23 -tune animation -c:a aac -b:a 128k -movflags +faststart docs/demo/rocket.mp4
 ```
 
-`film.html` holds the edit: what is shown when, where the camera looks, and the captions. The score is 120 BPM and
-53 seconds, from tiny-agents' `scripts/demo/launch/tools/music.py`.
+`film.html` holds the edit: what is shown when, where the camera looks, and the captions.
+
+`score.py` composes the music (needs numpy): the film has `calm`, a soft piano, and `lofi` and `pulse` are there to swap
+in. Each is 53 seconds in two-second bars, with its last chord on the logo.
