@@ -696,3 +696,24 @@ it("does a quick task without a repository, a review or a merge: it comes back, 
 	const built = await start();
 	assert.equal(await onTask("server", built.task, ({ read: now }) => now.quick.value), false);
 });
+
+it("gives a project's standing instructions to its tasks, whatever the repository's case, and to the owner alone to set", async () => {
+	const brief = (task: string) => onTask("server", task, ({ ops }, ctx) => ops.brief({}, ctx));
+	const before = await start("acme/shop");
+	assert.equal(await brief(before.task), "");
+
+	await admin(owner, (remote, ctx) =>
+		remote.saveProject({ repository: "Acme/Shop", instructions: "  Run npm test before a pull request.  " }, ctx),
+	);
+	assert.equal(await brief(before.task), "Run npm test before a pull request.");
+	// Another project's tasks get none of it; Scratch has its own.
+	assert.equal(await brief((await start("acme/docs")).task), "");
+	await admin(owner, (remote, ctx) => remote.saveProject({ repository: "", instructions: "Answer in a line." }, ctx));
+	assert.equal(await brief((await start("", true)).task), "Answer in a line.");
+
+	// Nobody but the owner sets them, and no agent reads them through a task.
+	await assert.rejects(onTask(agent(before.state.session), before.task, ({ ops }, ctx) => ops.brief({}, ctx)));
+	// Empty instructions take them away.
+	await admin(owner, (remote, ctx) => remote.saveProject({ repository: "acme/shop", instructions: "" }, ctx));
+	assert.equal(await brief(before.task), "");
+});

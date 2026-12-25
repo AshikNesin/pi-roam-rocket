@@ -223,7 +223,11 @@ async function withTask<T>(
 	root: Root,
 	workspace: WorkspaceId,
 	thing: string,
-	fn: (task: TaskFields & Mode, set: (change: TaskChange) => Promise<null>) => Promise<T>,
+	fn: (
+		task: TaskFields & Mode,
+		set: (change: TaskChange) => Promise<null>,
+		brief: () => Promise<string>,
+	) => Promise<T>,
 ): Promise<T> {
 	const ref = await root.get(TaskKind.contract, { workspace, thing: thing as TaskId });
 	try {
@@ -231,7 +235,11 @@ async function withTask<T>(
 		const ops = withTicks(ref, "ops");
 		if (read === undefined || ops === undefined) throw invalid("args", "rocket: the task can't be opened");
 		const task = Object.fromEntries(FIELDS.map((key) => [key, read[key].value])) as TaskFields;
-		return await fn({ ...task, quick: read.quick.value }, (change) => ops.set(change, root));
+		return await fn(
+			{ ...task, quick: read.quick.value },
+			(change) => ops.set(change, root),
+			() => ops.brief({}, root),
+		);
 	} finally {
 		ref.release();
 	}
@@ -462,6 +470,7 @@ export default defineFacet((host) => {
 					await moving(ctx);
 					return null;
 				},
+				brief: (_args, ctx) => store.instructions({ repository: info.value.value.repository }, ctx),
 				set: async (change, ctx) => {
 					const given = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
 					const before = info.value.value.status;
@@ -498,10 +507,14 @@ export default defineFacet((host) => {
 		},
 		// Starting the builder is all a new task waits for. A start that fails stops the task and says why.
 		made: async ({ thing, workspace }, ctx) => {
-			await withTask(ctx, workspace, thing, async (task, set) => {
+			await withTask(ctx, workspace, thing, async (task, set, brief) => {
 				if (task.session !== "") return;
 				try {
-					const prompt = task.quick ? quickPrompt(task) : builderPrompt(task);
+					// The project's standing instructions go with every task in it; a read that fails holds no task up.
+					const standing = await brief().catch(() => "");
+					const prompt = `${task.quick ? quickPrompt(task) : builderPrompt(task)}${
+						standing === "" ? "" : `\n\nThis project's standing instructions, from its person:\n${standing}`
+					}`;
 					await startSession(ctx, workspace, task, titleOf(task.goal), prompt, (session) => set({ session }));
 				} catch (error) {
 					await set({
@@ -682,6 +695,8 @@ export default defineFacet((host) => {
 				keys: store.keys,
 				base: constant(base),
 				pushover: store.pushover,
+				projects: store.projects,
+				saveProject: (given, ctx) => store.putProject(given, ctx),
 				setPushover: (given, ctx) => store.setPushover(given, ctx),
 				removePushover: (_args, ctx) => store.removePushover({}, ctx),
 				repositories: async ({ fresh }) => {

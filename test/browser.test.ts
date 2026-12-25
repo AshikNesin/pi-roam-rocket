@@ -364,6 +364,19 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		})) as { result: { value: boolean } };
 		assert.equal(fits.result.value, true, "the picked repository's full name fits in the field");
 
+		// Projects: a project's standing instructions are written once and saved.
+		await browser.click(`[data-rocket-nav="settings"]`);
+		await browser.click(`[data-rocket-nav="projects"]`);
+		await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
+		await browser.type(`[data-rocket-instructions="acme/shop"] textarea`, "Run npm test before a pull request.");
+		await browser.click(`[data-rocket-instructions="acme/shop"] [data-rocket-instructions-save]`);
+		await browser.wait(
+			`document.querySelector('[data-rocket-instructions="acme/shop"]').innerText.includes("Saved")`,
+		);
+		await browser.screenshot(join(SHOTS, "rocket-12a-projects.png"));
+		await browser.click(`[data-rocket-nav="home"]`);
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+
 		// Quick: a small thing, asked in the same composer. It is done and comes back; its person closes it.
 		await browser.click("[data-rocket-quick-mode]");
 		await shows(`[data-rocket-quick-mode][aria-pressed="true"]`);

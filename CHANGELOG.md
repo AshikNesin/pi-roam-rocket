@@ -1,3 +1,8 @@
+## [2.12.0]
+
+- Projects have standing instructions: written once under Settings, Projects, and given to every task in that
+  repository (and to Scratch's), quick or built, besides its goal.
+
 ## [2.11.0]
 
 - Quick tasks, for the small things: switch the composer to Quick and the agent just does it and comes back to you. No

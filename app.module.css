@@ -1101,6 +1101,33 @@
 	text-align: center;
 }
 
+/* Projects: a name and the instructions its tasks are given. */
+.project {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	margin-block-start: 1.5rem;
+}
+
+.projectName {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.projectName small {
+	color: var(--muted);
+	font-weight: 400;
+}
+
+.project textarea {
+	inline-size: 100%;
+	resize: vertical;
+}
+
 /* Board */
 
 .boardPage {
