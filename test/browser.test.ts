@@ -67,7 +67,7 @@ case "$2" in
   merge) echo "$@" > "${merged}" ;;
 esac
 case "$1" in
-  api) echo '[{"full_name":"acme/shop","private":true,"description":"The storefront"},{"full_name":"acme/docs","private":false,"description":"Guides and reference"},{"full_name":"acme/shop-mobile","private":true,"description":null},{"full_name":"acme/old","archived":true}]' ;;
+  api) echo '[{"full_name":"acme/shop","private":true,"description":"The storefront"},{"full_name":"acme/docs","private":false,"description":"Guides and reference"},{"full_name":"acme/shop-mobile","private":true,"description":null},{"full_name":"acme/warehouse-inventory-dashboard","private":false,"description":"Stock across stores"},{"full_name":"acme/old","archived":true}]' ;;
 esac
 `,
 	);
@@ -319,6 +319,18 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows("[data-rocket-pushover-tested]");
 		await browser.wait(`document.querySelector("[data-rocket-pushover-user]") === null`);
 		await browser.screenshot(join(SHOTS, "rocket-11-pushover.png"));
+
+		// Home: a picked repository's full name shows in the field, however long it is.
+		await browser.click(`[data-rocket-nav="home"]`);
+		await browser.settled("[data-rocket-goal]");
+		await browser.click("[data-rocket-repo]");
+		await browser.click(`[data-rocket-option="acme/warehouse-inventory-dashboard"]`);
+		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/warehouse-inventory-dashboard"`);
+		const fits = (await browser.call("Runtime.evaluate", {
+			expression: `(() => { const el = document.querySelector("[data-rocket-repo]"); return el.scrollWidth <= el.clientWidth; })()`,
+			returnByValue: true,
+		})) as { result: { value: boolean } };
+		assert.equal(fits.result.value, true, "the picked repository's full name fits in the field");
 
 		const errors = browser.errors.filter((line) => !line.includes("reads "));
 		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);

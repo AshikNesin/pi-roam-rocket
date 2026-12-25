@@ -464,7 +464,7 @@
 }
 
 .repo {
-	max-inline-size: 60%;
+	max-inline-size: 100%;
 	padding: 0.15rem 0.4rem;
 	border: 0;
 	border-block-end: 1px dashed var(--input);
@@ -481,6 +481,8 @@
 .picker {
 	position: relative;
 	display: inline-flex;
+	min-inline-size: 0;
+	max-inline-size: 100%;
 }
 
 .options {
