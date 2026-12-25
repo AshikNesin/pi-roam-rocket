@@ -1,3 +1,8 @@
+## [2.8.7]
+
+- The composer's model selector no longer sits in its loading shape for good where the place gives no models or the
+  list failed: it opens, and the reason is said under the box.
+
 ## [2.8.6]
 
 - Pi Roam's account menu no longer lies over Rocket's corner: Rocket draws the whole window.

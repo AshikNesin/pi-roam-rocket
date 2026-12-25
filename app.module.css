@@ -1032,6 +1032,14 @@
 	border: 0;
 }
 
+/* Why the composer offers no model: under its box, quietly. */
+.modelNote {
+	margin: 0.5rem 0.25rem 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	text-align: center;
+}
+
 /* Board */
 
 .boardPage {
