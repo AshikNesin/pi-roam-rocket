@@ -42,6 +42,29 @@ index 1111111..2222222 100644
  }
 `;
 
+/** The pull request's last commit, as the scripted gh gives it. */
+const HEAD = "9f2c41d07be1a4c2d8e35f60718293a4b5c6d7e8";
+const BUILT = {
+	pr: PR,
+	checked: [
+		{ what: "A repeated event charges once.", how: "npm test -- charge", saw: "48 passed" },
+		{
+			what: "The new test fails without the change.",
+			how: "git stash -- src && npm test -- charge",
+			saw: "expected 4200, received 8400",
+		},
+	],
+	seen: [] as { id: string; caption: string }[],
+	untested: "A webhook from the live payment provider.",
+};
+const REVIEWED = {
+	pass: true,
+	commit: HEAD.slice(0, 10),
+	checked: [{ what: "The event's id is remembered after the charge.", how: "Read src/retry.ts:2-4", saw: "" }],
+	seen: [],
+	findings: "",
+};
+
 let scratch: string;
 let builtIn: string;
 let faux: string;
@@ -64,7 +87,7 @@ before(async () => {
 		join(scratch, "gh"),
 		`#!/bin/sh
 case "$2" in
-  view) echo '{"state":"OPEN","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
+  view) echo '{"state":"OPEN","headRefOid":"${HEAD}","statusCheckRollup":[{"name":"test","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/shop/actions/runs/1"},{"name":"lint","conclusion":"SUCCESS"}]}' ;;
   diff) cat "${join(scratch, "patch")}" ;;
   merge) echo "$@" > "${merged}" ;;
 esac
@@ -144,15 +167,17 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		// And what it is doing right now, on the task and beside it in the sidebar.
 		await browser.wait(`document.querySelectorAll("[data-rocket-doing]").length >= 2`);
 		await browser.screenshot(join(SHOTS, "rocket-2a-doing.png"));
-		const answer = await (await remote(builder))(async (ctx) =>
-			(await ctx.get(RocketRemote, {})).done({ pr: PR }, ctx),
-		);
+		const answer = await (await remote(builder))(async (ctx) => (await ctx.get(RocketRemote, {})).done(BUILT, ctx));
 		assert.equal(answer.ok, true, answer.message);
 		await shows(`[data-rocket-open="reviewing"]:not([data-rocket-reviewer=""])`);
 		const reviewer = (await sessionOf("reviewer")).result.value;
-		await (await remote(reviewer))(async (ctx) =>
-			(await ctx.get(RocketRemote, {})).review({ pass: true, findings: "" }, ctx),
+		// A verdict on a commit that is no longer the pull request's last is refused.
+		const stale = await (await remote(reviewer))(async (ctx) =>
+			(await ctx.get(RocketRemote, {})).review({ ...REVIEWED, commit: "0000000" }, ctx),
 		);
+		assert.match(stale.message, new RegExp(`is at ${HEAD} now`));
+		await shows(`[data-rocket-open="reviewing"]`);
+		await (await remote(reviewer))(async (ctx) => (await ctx.get(RocketRemote, {})).review(REVIEWED, ctx));
 		await shows(`[data-rocket-open="ready"]`);
 
 		await browser.click("[data-rocket-diff-tab]");
@@ -161,9 +186,20 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		);
 		await browser.screenshot(join(SHOTS, "rocket-3-ready-diff.png"));
 
+		// The proof has its own address: what each side checked, what was not, GitHub's checks.
+		await browser.click("[data-rocket-proof-tab]");
+		await shows(`[data-rocket-proof="2"] [data-rocket-review="pass"]`);
+		await browser.wait(`location.pathname.endsWith("/proof")`);
+		await browser.wait(`document.querySelectorAll('[data-rocket-check="SUCCESS"]').length === 2`);
+		await browser.wait(`document.querySelector("[data-rocket-untested]").textContent.includes("live payment")`);
+		await browser.screenshot(join(SHOTS, "rocket-3a-proof.png"));
+
 		await browser.click("[data-rocket-merge]");
 		await shows(`[data-rocket-open="merged"]`);
-		assert.match(await readFile(merged, "utf8"), /pr merge 7 --repo acme\/shop --squash/);
+		assert.match(
+			await readFile(merged, "utf8"),
+			new RegExp(`pr merge 7 --repo acme/shop --squash --delete-branch --match-head-commit ${HEAD}`),
+		);
 		await browser.screenshot(join(SHOTS, "rocket-4-merged.png"));
 
 		// Home again: the project's card starts the next task there, which needs only its goal.
@@ -177,12 +213,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.enter();
 		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
 		const second = (await sessionOf("session")).result.value;
-		await (await remote(second))(async (ctx) => (await ctx.get(RocketRemote, {})).done({ pr: PR }, ctx));
+		await (await remote(second))(async (ctx) => (await ctx.get(RocketRemote, {})).done(BUILT, ctx));
 		await shows(`[data-rocket-open="reviewing"]:not([data-rocket-reviewer=""])`);
 		const again = (await sessionOf("reviewer")).result.value;
-		await (await remote(again))(async (ctx) =>
-			(await ctx.get(RocketRemote, {})).review({ pass: true, findings: "" }, ctx),
-		);
+		await (await remote(again))(async (ctx) => (await ctx.get(RocketRemote, {})).review(REVIEWED, ctx));
 		await shows(`[data-rocket-open="ready"]`);
 
 		// A task for another repository starts another project.

@@ -46,7 +46,8 @@ export const TOOLS: readonly Tool[] = [
 		name: "get_task",
 		does: "tasks.get",
 		scope: "read",
-		description: "Reads one task: its goal, status, pull request, cost and what it last said.",
+		description:
+			"Reads one task: its goal, status, pull request, cost, what it last said, and its proof: what the builder and each reviewer checked and saw, and the pull request's checks.",
 		properties: ID,
 		required: ["id"],
 	},

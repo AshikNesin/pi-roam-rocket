@@ -39,12 +39,14 @@ import {
 	type Attention,
 	type FileDiff,
 	type Mode,
+	type Proof,
 	type Status,
 	type TaskFields,
 	TaskKind,
 	type Usage,
 } from "./contract.ts";
 import { Palette } from "./palette.tsx";
+import { ProofPage } from "./proof.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { costText, tokensText } from "./stats.ts";
 import {
@@ -62,13 +64,19 @@ import {
 const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api", "settings"] as const;
 type View = (typeof VIEWS)[number];
 
-/** The app's piece of the address: nothing (Home), a view's name, or `t/<task>`. */
+/** The app's piece of the address: nothing (Home), a view's name, or `t/<task>[/diff|/proof]`. */
 export type Screen = {
 	readonly view: View;
 	readonly task: string | null;
 	/** The project whose page shows: a repository (owner/name), or "" for Scratch. Left out: no project's page. */
 	readonly project?: string | null;
+	/** The open task's page beside its chat: left out, the chat. */
+	readonly tab?: TaskTab;
 };
+/** An open task's pages besides its chat, each with its own address. */
+const TASK_TABS = ["diff", "proof"] as const;
+export type TaskTab = (typeof TASK_TABS)[number];
+const tabOf = (segment: string | undefined) => TASK_TABS.find((one) => one === segment);
 /** A project's piece of the address: `p/<owner>/<name>`, or `p/scratch`. */
 const projectPath = (project: string) => (project === "" ? ["p", "scratch"] : ["p", ...project.split("/")]);
 
@@ -77,8 +85,12 @@ export const rocketRoute: RouteShape<Screen> = {
 		if (segments.length === 0) return { value: { view: "home", task: null }, inner: [] };
 		const view = VIEWS.find((one) => one !== "home" && one === segments[0]);
 		if (view !== undefined && segments.length === 1) return { value: { view, task: null }, inner: [] };
-		if (segments[0] === "t" && segments[1] !== undefined && segments.length === 2)
-			return { value: { view: "home", task: segments[1] }, inner: [] };
+		if (segments[0] === "t" && segments[1] !== undefined) {
+			const tab = tabOf(segments[2]);
+			if (segments.length === 2) return { value: { view: "home", task: segments[1] }, inner: [] };
+			if (segments.length === 3 && tab !== undefined)
+				return { value: { view: "home", task: segments[1], tab }, inner: [] };
+		}
 		if (segments[0] === "p") {
 			// A project's page, and a thread open in it: p/<owner>/<name>[/t/<task>], p/scratch[/t/<task>].
 			const names = segments[1] === "scratch" ? 2 : 3;
@@ -87,17 +99,17 @@ export const rocketRoute: RouteShape<Screen> = {
 				return { value: { view: "home", task: null, project }, inner: [] };
 			if (segments.length === names + 2 && segments[names] === "t")
 				return { value: { view: "home", task: segments[names + 1] ?? null, project }, inner: [] };
+			const tab = tabOf(segments[names + 2]);
+			if (segments.length === names + 3 && segments[names] === "t" && tab !== undefined)
+				return { value: { view: "home", task: segments[names + 1] ?? null, project, tab }, inner: [] };
 		}
 		return undefined;
 	},
-	format: (value) =>
-		value.project !== undefined && value.project !== null
-			? [...projectPath(value.project), ...(value.task !== null ? ["t", value.task] : [])]
-			: value.task !== null
-				? ["t", value.task]
-				: value.view === "home"
-					? []
-					: [value.view],
+	format: (value) => {
+		const task = value.task === null ? [] : ["t", value.task, ...(value.tab !== undefined ? [value.tab] : [])];
+		if (value.project !== undefined && value.project !== null) return [...projectPath(value.project), ...task];
+		return value.task !== null ? task : value.view === "home" ? [] : [value.view];
+	},
 };
 
 const READ = [
@@ -118,11 +130,12 @@ const READ = [
 	"said",
 	"doing",
 	"quick",
-] as const satisfies readonly (keyof (TaskFields & Usage & Attention & Activity & Mode))[];
+	"proof",
+] as const satisfies readonly (keyof (TaskFields & Usage & Attention & Activity & Mode & Proof))[];
 
 // biome-ignore lint/suspicious/noExplicitAny: a held thing's ticks are read loosely on the page
 export type Can = any;
-export type Task = Pick<TaskFields & Usage & Attention & Activity & Mode, (typeof READ)[number]> & {
+export type Task = Pick<TaskFields & Usage & Attention & Activity & Mode & Proof, (typeof READ)[number]> & {
 	readonly id: string;
 	readonly can: Can;
 };
@@ -383,9 +396,9 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						</div>
 					) : null}
 					{inProject !== null ? (
-						<ProjectPage go={go} open={open} place={place} project={inProject} tasks={tasks} />
+						<ProjectPage screen={screen} go={go} open={open} place={place} project={inProject} tasks={tasks} />
 					) : open !== undefined ? (
-						<TaskView key={open.id} task={open} />
+						<TaskView go={(tab) => go({ ...screen, tab })} key={open.id} tab={screen.tab} task={open} />
 					) : screen.view === "feed" ? (
 						<Feed failures={failures} go={go} tasks={tasks} />
 					) : screen.view === "board" ? (
@@ -1213,7 +1226,9 @@ function ProjectPage({
 	tasks,
 	open,
 	go,
+	screen,
 }: {
+	readonly screen: Screen;
 	readonly project: string;
 	readonly place: WorkspaceId;
 	readonly tasks: readonly Task[];
@@ -1228,7 +1243,7 @@ function ProjectPage({
 		<div className={styles.projectPage} data-rocket-project-page={project}>
 			<div className={styles.projectMain}>
 				{open !== undefined ? (
-					<TaskView key={open.id} task={open} />
+					<TaskView go={(tab) => go({ ...screen, tab })} key={open.id} tab={screen.tab} task={open} />
 				) : (
 					<div className={styles.home}>
 						<h1 className={styles.hero}>{nameOf(project)}</h1>
@@ -1303,10 +1318,17 @@ function ProjectPage({
 	);
 }
 
-function TaskView({ task }: { readonly task: Task }) {
+function TaskView({
+	task,
+	tab,
+	go,
+}: {
+	readonly task: Task;
+	readonly tab: TaskTab | undefined;
+	readonly go: (tab: TaskTab | undefined) => void;
+}) {
 	const action = useAction();
 	const Frame = useComponent(SessionFrame);
-	const [tab, setTab] = useState<"chat" | "diff">("chat");
 	const call = (name: "merge" | "stop") => void action.run((ctx) => task.can.edit[name]({}, ctx));
 	const busy = task.status === "working" || task.status === "reviewing";
 	return (
@@ -1340,18 +1362,29 @@ function TaskView({ task }: { readonly task: Task }) {
 					) : null}
 				</div>
 				<div className={styles.tabs}>
-					<button aria-pressed={tab === "chat"} onClick={() => setTab("chat")} type="button">
+					<button aria-pressed={tab === undefined} onClick={() => go(undefined)} type="button">
 						Chat
 					</button>
 					<button
 						aria-pressed={tab === "diff"}
 						data-rocket-diff-tab=""
 						disabled={task.pr === ""}
-						onClick={() => setTab("diff")}
+						onClick={() => go("diff")}
 						type="button"
 					>
 						Diff
 					</button>
+					{task.quick ? null : (
+						<button
+							aria-pressed={tab === "proof"}
+							data-rocket-proof-tab=""
+							onClick={() => go("proof")}
+							title="What shows that this was done right"
+							type="button"
+						>
+							Proof
+						</button>
+					)}
 				</div>
 				{busy && task.can.edit !== undefined ? (
 					<button
@@ -1406,6 +1439,8 @@ function TaskView({ task }: { readonly task: Task }) {
 			<div className={styles.body}>
 				{tab === "diff" ? (
 					<Diff task={task} />
+				) : tab === "proof" ? (
+					<ProofPage task={task} />
 				) : task.session === "" || Frame === undefined ? (
 					<p className={styles.empty}>{task.status === "stopped" ? "" : "Starting the builder…"}</p>
 				) : (

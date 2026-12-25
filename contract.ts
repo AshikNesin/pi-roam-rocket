@@ -6,6 +6,7 @@ import {
 	admin,
 	arr,
 	bool,
+	bytes,
 	editor,
 	type IdOf,
 	int,
@@ -106,6 +107,58 @@ export const Activity = obj(ActivityState);
 /** A task's activity (see `Activity`). */
 export type Activity = Static<typeof Activity>;
 
+/** One thing an agent checked: what should hold, how it looked (the command, or what it did), and what it saw. */
+export const Checked = obj({ what: str({ max: 2000 }), how: str({ max: 2000 }), saw: str({ max: 4000 }) });
+/** One thing an agent checked (see `Checked`). */
+export type Checked = Static<typeof Checked>;
+
+/** The largest picture or recording kept, and the pieces it travels in. */
+export const EVIDENCE_BYTES = 50 * 1024 * 1024;
+export const PIECE_BYTES = 256 * 1024;
+/** The most files one hand-over brings. */
+export const EVIDENCE_FILES = 12;
+/** A picture or recording handed over: Rocket's own copy of it, read with the task's `evidence`. */
+export const Evidence = obj({ id: str(), caption: str(), type: str(), size: int() });
+/** A picture or recording handed over (see `Evidence`). */
+export type Evidence = Static<typeof Evidence>;
+/** Files a session has sent (`keep`), named by its hand-over. */
+const Sent = arr(obj({ id: str({ max: 36 }), caption: str({ max: 500 }) }), { max: EVIDENCE_FILES });
+
+/** One of the pull request's checks, as GitHub names it and says it went. */
+export const GitHubCheck = obj({ name: str(), state: str(), url: str() });
+/** One of the pull request's checks (see `GitHubCheck`). */
+export type GitHubCheck = Static<typeof GitHubCheck>;
+
+/** One hand-over: the builder's (what it checked before review) or a reviewer's (its verdict), and GitHub's checks then. */
+export const ProofEntry = obj({
+	by: oneOf("builder", "reviewer"),
+	at: int(),
+	round: int(),
+	/** A reviewer's verdict; true for a builder. */
+	pass: bool(),
+	/** The commit it is about; "" when GitHub was left alone. */
+	commit: str(),
+	checked: arr(Checked),
+	/** Pictures and recordings of it. */
+	seen: arr(Evidence),
+	/** What the builder says it did not check; "" for nothing. */
+	untested: str(),
+	/** What a reviewer wants changed; "" when it passed. */
+	findings: str(),
+	github: arr(GitHubCheck),
+});
+/** One hand-over of a task (see `ProofEntry`). */
+export type ProofEntry = Static<typeof ProofEntry>;
+
+const ProofState = {
+	/** Every hand-over so far, the oldest first. */
+	proof: arr(ProofEntry),
+};
+/** What shows that a task was done right (see `ProofState`). */
+export const Proof = obj(ProofState);
+/** What shows that a task was done right (see `Proof`). */
+export type Proof = Static<typeof Proof>;
+
 /** One changed file of a pull request: its name and its diff as HTML for a shadow root (styles included, no script). */
 export const FileDiff = obj({ name: str(), html: str() });
 /** One changed file's drawn diff (see `FileDiff`). */
@@ -139,13 +192,18 @@ export type TaskChange = Static<typeof TaskChange>;
  * forward is the `done` and `review` tools, which the server checks).
  */
 export const TaskKind = rocketPlugin.thing("task", {
-	version: 6,
+	version: 7,
 	make: { atLeast: { people: editor, agents: admin } },
-	state: { ...TaskState, ...UsageState, ...AttentionState, ...ActivityState, ...ModeState },
+	state: { ...TaskState, ...UsageState, ...AttentionState, ...ActivityState, ...ModeState, ...ProofState },
 	input: TaskInput,
 	methods: {
 		/** The pull request's diff, a file at a time, drawn by Diffs (diffs.com) on the server; none before there is one. */
 		diff: method(obj({}), arr(FileDiff)),
+		/** A piece of a picture or recording of the task's proof, from `from` on, and the whole file's size. */
+		evidence: method(
+			obj({ id: str({ max: 36 }), from: int({ min: 0 }) }),
+			obj({ bytes: bytes({ max: PIECE_BYTES }), size: int() }),
+		),
 		/** Merges the pull request of a ready task. */
 		merge: method(obj({}), nul()),
 		/** Stops the task's sessions. Writing to its builder in the chat picks it up again. */
@@ -156,6 +214,8 @@ export const TaskKind = rocketPlugin.thing("task", {
 		attend: method(obj({ waiting: bool(), said: str() }), nul()),
 		/** Rocket's own writes. */
 		set: method(TaskChange, nul()),
+		/** Rocket's own write: one more hand-over, kept with the others. */
+		prove: method(ProofEntry, nul()),
 		/** Rocket's own read: the standing instructions of the task's project, "" for none. */
 		brief: method(obj({}), str()),
 		/** Adds one model response's tokens and cost. */
@@ -184,7 +244,9 @@ export const TaskKind = rocketPlugin.thing("task", {
 				"doing",
 				"quick",
 				"waitingAt",
+				"proof",
 				"diff",
+				"evidence",
 			],
 			atLeast: viewer,
 		},
@@ -193,7 +255,7 @@ export const TaskKind = rocketPlugin.thing("task", {
 			gives: ["read", "merge", "stop", "reply"],
 			atLeast: { people: editor, agents: admin },
 		},
-		ops: { label: messages.message("tickOps"), gives: ["set", "spend", "attend", "brief"], atLeast: admin },
+		ops: { label: messages.message("tickOps"), gives: ["set", "spend", "attend", "prove", "brief"], atLeast: admin },
 	},
 });
 
@@ -210,15 +272,23 @@ export type ToolAnswer = Static<typeof ToolAnswer>;
  * a session can only move its own task.
  */
 export const RocketRemote = rocketPlugin.remote("dispatch", {
-	version: 5,
+	version: 6,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
 	methods: {
-		/** The builder: the pull request is open and its checks are green. */
-		done: method(obj({ pr: str() }), ToolAnswer),
-		/** The reviewer: the verdict, and the findings when it fails. */
-		review: method(obj({ pass: bool(), findings: str() }), ToolAnswer),
+		/** The builder: the pull request is open and its checks are green; with what it checked itself, and what it did not. */
+		done: method(obj({ pr: str(), checked: arr(Checked), seen: Sent, untested: str() }), ToolAnswer),
+		/** The reviewer: the verdict on `commit`, what it checked to reach it, and the findings when it fails. */
+		review: method(
+			obj({ pass: bool(), commit: str(), checked: arr(Checked), seen: Sent, findings: str() }),
+			ToolAnswer,
+		),
+		/** Either: a piece of a picture or recording it will name when it hands over, in order, the last one marked. */
+		keep: method(
+			obj({ id: str({ max: 36 }), at: int({ min: 0 }), bytes: bytes({ max: PIECE_BYTES }), last: bool() }),
+			ToolAnswer,
+		),
 		/** Any session: one model response's tokens and cost, counted on the task the session works for (if any). */
 		spent: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }), doing: opt(str({ max: 300 })) }), nul()),
 		/** Any session: its turn ended, with these last words. A task still waiting on that session now waits for its person. */
