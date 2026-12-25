@@ -9,5 +9,8 @@ export const messages = rocketPlugin.messages({
 		tickRead: "Read",
 		tickEdit: "Merge and stop",
 		tickOps: "Rocket's own writes",
+		search: "Rocket: Search tasks and commands",
+		searchTerms: "Rocket palette, find task, jump to task",
+		newTask: "Rocket: New task",
 	},
 });

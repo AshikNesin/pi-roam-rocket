@@ -38,10 +38,11 @@ import {
 	type TaskId,
 	TaskKind,
 } from "../contract.ts";
+import { doingOf } from "../doing.ts";
 import { due } from "../factory.ts";
 import { checksOf, parsePr } from "../github.ts";
 import { rank } from "../rank.ts";
-import { inWords, nextRun } from "../schedule.ts";
+import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
 
 process.env.ROCKET_OFFLINE = "1";
@@ -590,4 +591,55 @@ it("ranks repositories by what is typed", () => {
 	assert.deepEqual(order("ACME/D"), ["acme/docs"]);
 	assert.deepEqual(order("zzz"), []);
 	assert.equal(order("").length, 4);
+});
+
+it("says what a session is doing from its model's last response", () => {
+	const call = (name: string, args: Record<string, unknown>) => ({ type: "toolCall", name, arguments: args });
+	assert.equal(doingOf([{ type: "text", text: "Let me look.\nMore." }]), "Let me look.");
+	assert.equal(
+		doingOf([{ type: "text", text: "I will run it" }, call("bash", { command: "npm test\necho" })]),
+		"Running npm test",
+	);
+	assert.equal(doingOf([call("read", { path: "src/a.ts" })]), "Reading src/a.ts");
+	assert.equal(doingOf([call("edit", { file_path: "src/a.ts" })]), "Editing src/a.ts");
+	assert.equal(doingOf([call("grep", { pattern: "charge" })]), "Searching charge");
+	assert.equal(doingOf([call("rocket__task__done", { pr: "x" })]), "Handing the pull request over for review");
+	assert.equal(doingOf([call("oddity", {})]), "Using oddity");
+	assert.equal(doingOf([{ type: "thinking" }]), "");
+	assert.equal(doingOf([call("bash", { command: "x".repeat(400) })]).length, "Running ".length + 120);
+});
+
+it("lists the next runs across the automations that are on", () => {
+	const hour = 3_600_000;
+	const base = { at: "09:00", zone: "UTC" } as const;
+	const runs = upcomingOf(
+		[
+			{ ...base, id: "a", every: "hours", hours: 6, enabled: true, nextAt: 10 * hour },
+			{ ...base, id: "b", every: "hours", hours: 4, enabled: true, nextAt: 11 * hour },
+			{ ...base, id: "off", every: "hours", hours: 1, enabled: false, nextAt: hour },
+		],
+		4,
+	);
+	assert.deepEqual(
+		runs.map((run) => [run.one.id, run.at / hour]),
+		[
+			["a", 10],
+			["b", 11],
+			["b", 15],
+			["a", 16],
+		],
+	);
+});
+
+it("keeps what a session is doing on its task, without counting it as spending", async () => {
+	const { task, state } = await start();
+	const tell = (given: { tokens: number; micros: number; doing?: string }) =>
+		as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).spent(given, ctx));
+	const seen = () => onTask("server", task, ({ read: now }) => [now.doing.value, now.tokens.value]);
+	await tell({ tokens: 100, micros: 5, doing: "Running npm test" });
+	assert.deepEqual(await seen(), ["Running npm test", 100]);
+	await tell({ tokens: 0, micros: 0, doing: "Editing src/a.ts" });
+	assert.deepEqual(await seen(), ["Editing src/a.ts", 100]);
+	await tell({ tokens: 10, micros: 0 });
+	assert.deepEqual(await seen(), ["Editing src/a.ts", 110]);
 });

@@ -67,3 +67,20 @@ export function inWords(when: When): string {
 	if (when.every === "hours") return when.hours === 1 ? "Every hour" : `Every ${when.hours} hours`;
 	return `${when.every === "day" ? "Every day" : "Weekdays"} at ${when.at}`;
 }
+
+/** The next `count` runs across the automations that are on, soonest first. */
+export function upcomingOf<A extends When & { readonly enabled: boolean; readonly nextAt: number }>(
+	automations: readonly A[],
+	count: number,
+): { readonly one: A; readonly at: number }[] {
+	const runs: { readonly one: A; readonly at: number }[] = [];
+	for (const one of automations) {
+		if (!one.enabled) continue;
+		let at = one.nextAt;
+		for (let more = 0; more < count; more++) {
+			runs.push({ one, at });
+			at = nextRun(one, at);
+		}
+	}
+	return runs.sort((a, b) => a.at - b.at).slice(0, count);
+}

@@ -7,10 +7,10 @@ import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
-import { ago, type Can, type Go, nameOf, Swatch, type Task, titleOf } from "./app.tsx";
+import { Avatar, ago, type Can, type Go, nameOf, Swatch, type Task, titleOf } from "./app.tsx";
 import { type Automation, type Every, type Failure, RocketAdmin, type Scope } from "./contract.ts";
 import { RepoPicker } from "./repo-picker.tsx";
-import { inWords } from "./schedule.ts";
+import { inWords, upcomingOf } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
 
 const NONE = {} as const;
@@ -77,6 +77,15 @@ function until(at: number): string {
 	return new Date(at).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+const dateText = (at: number) =>
+	new Date(at).toLocaleString(undefined, {
+		weekday: "short",
+		day: "numeric",
+		month: "short",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+
 export function Automations({
 	place,
 	projects,
@@ -100,6 +109,7 @@ export function Automations({
 	if (admin.data === undefined) return <Page lede={admin.wait ?? ""} title="Automations" />;
 	const own = admin.data.automations.filter((one) => one.workspace === place);
 	const failed = new Map(admin.data.failures.map((one) => [one.id, one]));
+	const upcoming = upcomingOf(own, 5);
 	const save = (input: object) => action.run((ctx) => admin.plain.saveAutomation(input, ctx));
 	const add = async () => {
 		const saved = await save({
@@ -132,72 +142,89 @@ export function Automations({
 		>
 			<div data-rocket-automations={own.length}>
 				{own.length === 0 ? <p className={styles.none}>No automations yet.</p> : null}
-				{own.map((one) => (
-					<article className={styles.feedCard} data-rocket-automation={one.enabled ? "on" : "off"} key={one.id}>
-						<div className={styles.row}>
-							<div className={styles.rowMain}>
-								<span
-									className={`${styles.dot} ${failed.has(one.id) ? styles.stopped : one.enabled ? styles.ready : ""}`}
-								/>
-								<span className={styles.rowTitle} title={one.goal}>
+				<div className={styles.routines}>
+					{own.map((one) => (
+						<article className={styles.routine} data-rocket-automation={one.enabled ? "on" : "off"} key={one.id}>
+							<header className={styles.routineHead}>
+								<Avatar repository={one.repository} />
+								<h3 className={styles.routineTitle} title={one.goal}>
 									{titleOf(one.goal)}
-								</span>
-								<span className={styles.rowMeta}>
-									<Swatch repository={one.repository} />
-									{nameOf(one.repository)}
-								</span>
-								<span className={styles.rowMeta}>{inWords(one)}</span>
-								<span className={styles.rowMeta}>{one.enabled ? `next ${until(one.nextAt)}` : "paused"}</span>
-							</div>
-							<button
-								className={styles.quiet}
-								disabled={action.pending}
-								onClick={async () => {
-									const ran = await action.run((ctx) => admin.plain.runAutomation({ id: one.id }, ctx));
-									if (ran.kind === "done") go({ view: "home", task: ran.value.task });
-								}}
-								type="button"
-							>
-								Run now
-							</button>
-							<button
-								className={styles.quiet}
-								disabled={action.pending}
-								onClick={() => void save({ ...inputOf(one), enabled: !one.enabled })}
-								type="button"
-							>
-								{one.enabled ? "Pause" : "Resume"}
-							</button>
-							<button
-								aria-label="Delete"
-								className={styles.quiet}
-								disabled={action.pending}
-								onClick={() => void action.run((ctx) => admin.plain.removeAutomation({ id: one.id }, ctx))}
-								type="button"
-							>
-								Delete
-							</button>
-						</div>
-						{failed.has(one.id) ? (
-							<p className={styles.feedNote} data-rocket-automation-failed="">
-								Its last run could not start ({ago(failed.get(one.id)!.at)} ago): {failed.get(one.id)!.error}
-							</p>
-						) : null}
-						{one.runs > 0 ? (
-							<p className={styles.feedNote}>
-								Ran {one.runs} {one.runs === 1 ? "time" : "times"}, last {ago(one.lastAt)} ago.{" "}
+								</h3>
 								<button
-									className={styles.link}
-									onClick={() => go({ view: "home", task: one.lastTask })}
+									aria-checked={one.enabled}
+									aria-label={one.enabled ? "Pause" : "Resume"}
+									className={styles.switch}
+									data-rocket-automation-switch=""
+									disabled={action.pending}
+									onClick={() => void save({ ...inputOf(one), enabled: !one.enabled })}
+									role="switch"
+									type="button"
+								/>
+							</header>
+							<p className={styles.routineMeta}>
+								{nameOf(one.repository)} · {inWords(one)}
+							</p>
+							<p className={styles.routineNext}>
+								{one.enabled ? `Next run ${dateText(one.nextAt)} (${until(one.nextAt)})` : "Paused"}
+							</p>
+							{failed.has(one.id) ? (
+								<p className={styles.routineFailed} data-rocket-automation-failed="">
+									Its last run could not start ({ago(failed.get(one.id)!.at)} ago): {failed.get(one.id)!.error}
+								</p>
+							) : one.runs > 0 ? (
+								<p className={styles.routineMeta}>
+									Ran {one.runs} {one.runs === 1 ? "time" : "times"}, last {ago(one.lastAt)} ago.{" "}
+									<button
+										className={styles.link}
+										onClick={() => go({ view: "home", task: one.lastTask })}
+										type="button"
+									>
+										Open its last task
+									</button>
+								</p>
+							) : null}
+							<footer className={styles.routineActions}>
+								<button
+									className={styles.quiet}
+									disabled={action.pending}
+									onClick={async () => {
+										const ran = await action.run((ctx) => admin.plain.runAutomation({ id: one.id }, ctx));
+										if (ran.kind === "done") go({ view: "home", task: ran.value.task });
+									}}
 									type="button"
 								>
-									Open its last task
+									Run now
 								</button>
-							</p>
-						) : null}
-					</article>
-				))}
+								<button
+									className={`${styles.quiet} ${styles.danger}`}
+									disabled={action.pending}
+									onClick={() => void action.run((ctx) => admin.plain.removeAutomation({ id: one.id }, ctx))}
+									type="button"
+								>
+									Delete
+								</button>
+							</footer>
+						</article>
+					))}
+				</div>
 			</div>
+			{upcoming.length > 0 ? (
+				<>
+					<h2 className={styles.heading}>Upcoming</h2>
+					<div data-rocket-upcoming={upcoming.length}>
+						{upcoming.map((run) => (
+							<div className={styles.row} key={`${run.one.id}:${run.at}`}>
+								<div className={styles.rowMain}>
+									<Avatar repository={run.one.repository} />
+									<span className={styles.rowTitle}>{titleOf(run.one.goal)}</span>
+									<span className={styles.rowMeta}>{inWords(run.one)}</span>
+									<span className={styles.age}>{dateText(run.at)}</span>
+								</div>
+							</div>
+						))}
+					</div>
+				</>
+			) : null}
 			<h2 className={styles.heading}>New automation</h2>
 			<div className={styles.composer}>
 				<div className={styles.box}>
