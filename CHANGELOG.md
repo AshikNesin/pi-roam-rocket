@@ -1,3 +1,21 @@
+## [2.20.0]
+
+- Rocket raises real Pi Roam requests (`rocket.merge`, `rocket.question`, `rocket.stopped`) whenever a task needs a
+  person: ready to merge, paused with a question or failed turn, or stopped. They appear in Pi Roam's own Inbox (with
+  its badge) without Rocket open, and can be merged, sent back with requested changes, replied to, closed or stopped
+  right where they are shown.
+- Rocket's **Inbox** page and its count (sidebar badge, status line, browser tab title) read those same Pi Roam
+  requests directly with **Waiting for you** and **Closed** tabs, filtering out superseded Rocket requests while keeping
+  requests from Pi Roam or other plugins. Rocket draws its own detail header (status, repository, pull request) instead
+  of Pi Roam's `RequestSheet` chrome, falling back to `RequestSheet` for other plugins' requests.
+- Changing what is asked (a new question, a different reviewed commit, or an updated note) raises a fresh request, and
+  if applying an answer (`merge`, `changes`, `reply`, `done`, or `stop`) fails, Rocket raises a new request with the
+  error and preserves the person's text so nothing is lost.
+- Rocket's own buttons (Merge, Done, Reply, Stop) answer the open request when one exists. Requests dealt with from
+  elsewhere (HTTP API, MCP, a merge on GitHub, or task removal) are detected live and shown as already dealt with.
+- Startup reconciliation raises requests for tasks already waiting when upgrading, without duplicating open requests
+  across restarts. Permissions stay unchanged: only `editor` and above are asked or may answer.
+
 ## [2.19.0]
 
 - Rocket has its own logo, in the sidebar and in Pi Roam's app switcher. The bolt now only means a quick task.

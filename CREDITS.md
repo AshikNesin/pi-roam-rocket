@@ -1,5 +1,13 @@
 # Credits
 
+## Pi Roam requests and Inbox
+
+Using Pi Roam's own requests and Inbox as the single place for everything waiting on a person — with Rocket's Inbox
+listing **Waiting for you** and **Closed** beside the request's form — comes from
+[Armin Ronacher](https://github.com/mitsuhiko)'s Kanbanestrator plugin for Pi Roam, shown in
+[this thread](https://x.com/mitsuhiko/status/2136407642918797384) and
+[this post](https://x.com/mitsuhiko/status/2136408457326596357).
+
 ## Pull request status
 
 The pull request status on a task's thread and in the sidebar comes from

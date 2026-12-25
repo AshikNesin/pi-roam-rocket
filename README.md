@@ -78,7 +78,8 @@ in the project gets them. The agent still reads the repository's own `AGENTS.md`
 ## When a task needs you
 
 A task needs you when it is ready to merge, when it stopped, or when its agent asked something. Answer on the task or
-in the **Inbox**, and it carries on.
+in the **Inbox**, and it carries on. Rocket raises a Pi Roam request for each, so it shows in
+**Pi Roam's own Inbox** too, even with Rocket closed. Only people who may act on the task (`editor` or above) are asked.
 
 ![Waiting on you](docs/screenshots/waiting.webp)
 
@@ -92,7 +93,7 @@ You find out from:
 
 | | |
 | --- | --- |
-| **Inbox** | What waits for you, with Merge or a reply box on each card. |
+| **Inbox** | What waits for you, and what is closed. The same requests as Pi Roam's own Inbox. |
 | **Board** | Every task in a column by state. |
 | **Search** | `/` filters the sidebar. ⌘P or Ctrl+P jumps to any task, page or project. `N` starts a new task. |
 | **Automations** | Tasks that start on a schedule. |

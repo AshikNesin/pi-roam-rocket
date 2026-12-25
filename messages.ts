@@ -29,5 +29,8 @@ export const messages = rocketPlugin.messages({
 		pullChecksFailing: (count: number) => `${count} failing`,
 		pullChecksRunning: (count: number) => `${count} running`,
 		pullChecksPassed: (count: number) => `${count} passed`,
+		requestMergeTitle: "Ready to merge",
+		requestQuestionTitle: "Waiting on you",
+		requestStoppedTitle: "Stopped",
 	},
 });

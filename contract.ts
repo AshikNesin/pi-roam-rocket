@@ -10,6 +10,7 @@ import {
 	editor,
 	type IdOf,
 	int,
+	invalid,
 	lit,
 	method,
 	nul,
@@ -303,7 +304,7 @@ const TaskKindV7 = rocketPlugin.thing("task", {
  * Version 8: `pull` reads the task's own pull request with the Pi's `gh`. Same readers as the rest of Read, and only
  * that pull request: a caller never names another.
  */
-export const TaskKind = TaskKindV7.evolve((e) =>
+const TaskKindV8 = TaskKindV7.evolve((e) =>
 	e.addMethod("pull", obj({}), PullRead).changeTick("read", {
 		gives: [
 			"goal",
@@ -333,8 +334,134 @@ export const TaskKind = TaskKindV7.evolve((e) =>
 	}),
 );
 
+/**
+ * Version 9: `request` holds the open Pi Roam request id for the task ("" when none is open), so Rocket's own buttons
+ * answer it directly and request forms can tell when a request has already been dealt with elsewhere.
+ */
+export const TaskKind = TaskKindV8.evolve((e) =>
+	e.addState("request", str()).changeTick("read", {
+		gives: [
+			"goal",
+			"repository",
+			"model",
+			"owner",
+			"session",
+			"reviewer",
+			"status",
+			"round",
+			"pr",
+			"note",
+			"startedAt",
+			"tokens",
+			"micros",
+			"endedAt",
+			"waiting",
+			"said",
+			"doing",
+			"quick",
+			"waitingAt",
+			"proof",
+			"diff",
+			"evidence",
+			"pull",
+			"request",
+		],
+	}),
+);
+
 /** A task's id. */
 export type TaskId = IdOf<typeof TaskKind>;
+
+/**
+ * A reviewed task is ready for a person: merge its pull request, or ask the builder for changes.
+ * Only people with `editor` at the task's workspace (the same rung as TaskKind's `edit` tick) are asked or may answer.
+ */
+export const MergeRequest = rocketPlugin.request("merge", {
+	version: 1,
+	input: obj({
+		task: str({ min: 1, max: 128 }),
+		title: str({ min: 1, max: 200 }),
+		repository: str({ max: 300 }),
+		pr: str({ max: 1000 }),
+		prNumber: int({ min: 0 }),
+		passed: bool(),
+		round: int({ min: 0 }),
+		note: str({ max: 20_000 }),
+		checked: arr(Checked, { max: 20 }),
+		untested: str({ max: 4000 }),
+		checksPassed: int({ min: 0 }),
+		checksFailing: int({ min: 0 }),
+	}),
+	answer: union([obj({ action: lit("merge") }), obj({ action: lit("changes"), text: str({ min: 1, max: 20_000 }) })]),
+	answeredBy: { atLeast: editor },
+	title: messages.message("requestMergeTitle"),
+	describe: ({ title }) => title,
+	waiting: "Waiting for a person to merge or ask for changes",
+	validateAnswer: (_input, answer) => {
+		if (answer.action === "changes" && answer.text.trim() === "")
+			throw invalid("args", "rocket: say what should change");
+	},
+});
+
+/**
+ * A task's builder or reviewer ended its turn without handing over (a question, a quick task coming back, or it gave up).
+ */
+export const QuestionRequest = rocketPlugin.request("question", {
+	version: 1,
+	input: obj({
+		task: str({ min: 1, max: 128 }),
+		title: str({ min: 1, max: 200 }),
+		repository: str({ max: 300 }),
+		quick: bool(),
+		reviewer: bool(),
+		said: str({ max: 20_000 }),
+	}),
+	answer: union([
+		obj({ action: lit("reply"), text: str({ min: 1, max: 20_000 }) }),
+		obj({ action: lit("done") }),
+		obj({ action: lit("stop") }),
+	]),
+	answeredBy: { atLeast: editor },
+	title: messages.message("requestQuestionTitle"),
+	describe: ({ title }) => title,
+	waiting: "Waiting for your reply",
+	validateAnswer: (input, answer) => {
+		if (answer.action === "reply" && answer.text.trim() === "") throw invalid("args", "rocket: write a reply");
+		if (answer.action === "done" && !input.quick)
+			throw invalid("args", "rocket: only quick tasks can be closed as done");
+	},
+});
+
+/**
+ * A task stopped (either a person stopped it, or its builder could not start).
+ */
+export const StoppedRequest = rocketPlugin.request("stopped", {
+	version: 1,
+	input: obj({
+		task: str({ min: 1, max: 128 }),
+		title: str({ min: 1, max: 200 }),
+		repository: str({ max: 300 }),
+		quick: bool(),
+		hasSession: bool(),
+		note: str({ max: 20_000 }),
+	}),
+	answer: union([obj({ action: lit("reply"), text: str({ min: 1, max: 20_000 }) }), obj({ action: lit("done") })]),
+	answeredBy: { atLeast: editor },
+	title: messages.message("requestStoppedTitle"),
+	describe: ({ title }) => title,
+	waiting: "Stopped — reply to pick it up again",
+	validateAnswer: (input, answer) => {
+		if (answer.action === "reply") {
+			if (!input.hasSession) throw invalid("args", "rocket: this task has no session to reply to");
+			if (answer.text.trim() === "") throw invalid("args", "rocket: write a reply");
+		}
+		if (answer.action === "done" && !input.quick)
+			throw invalid("args", "rocket: only quick tasks can be closed as done");
+	},
+});
+
+/** Every Pi Roam request type Rocket raises. */
+export const ROCKET_REQUEST_TYPES = [MergeRequest, QuestionRequest, StoppedRequest] as const;
 
 /** What a tool call answers: whether it was taken, and what to do next. */
 export const ToolAnswer = obj({ ok: bool(), message: str() });
