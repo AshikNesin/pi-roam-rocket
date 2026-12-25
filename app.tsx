@@ -9,11 +9,14 @@ import {
 	type AppProps,
 	ArrowUpwardIcon,
 	BoltIcon,
+	CalendarMonthIcon,
 	ChevronRightIcon,
 	ErrorLine,
 	ExpandMoreIcon,
 	HomeIcon,
 	InboxIcon,
+	KeyIcon,
+	MonitoringIcon,
 	type RouteShape,
 	SearchIcon,
 	useAction,
@@ -26,20 +29,26 @@ import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
-import { type FileDiff, type Status, type TaskFields, TaskKind } from "./contract.ts";
+import { type FileDiff, type Status, type TaskFields, TaskKind, type Usage } from "./contract.ts";
+import { costText, tokensText } from "./stats.ts";
+import { ApiView, Automations, StatsView } from "./views.tsx";
 
-/** The app's piece of the address: nothing (Home), `feed`, or `t/<task>`. */
-export type Screen = { readonly view: "home" | "feed"; readonly task: string | null };
+const VIEWS = ["home", "feed", "automations", "stats", "api"] as const;
+type View = (typeof VIEWS)[number];
+
+/** The app's piece of the address: nothing (Home), a view's name, or `t/<task>`. */
+export type Screen = { readonly view: View; readonly task: string | null };
 
 export const rocketRoute: RouteShape<Screen> = {
 	parse: (segments) => {
 		if (segments.length === 0) return { value: { view: "home", task: null }, inner: [] };
-		if (segments[0] === "feed" && segments.length === 1) return { value: { view: "feed", task: null }, inner: [] };
+		const view = VIEWS.find((one) => one !== "home" && one === segments[0]);
+		if (view !== undefined && segments.length === 1) return { value: { view, task: null }, inner: [] };
 		if (segments[0] === "t" && segments[1] !== undefined && segments.length === 2)
 			return { value: { view: "home", task: segments[1] }, inner: [] };
 		return undefined;
 	},
-	format: (value) => (value.task !== null ? ["t", value.task] : value.view === "feed" ? ["feed"] : []),
+	format: (value) => (value.task !== null ? ["t", value.task] : value.view === "home" ? [] : [value.view]),
 };
 
 const READ = [
@@ -53,12 +62,15 @@ const READ = [
 	"pr",
 	"note",
 	"startedAt",
-] as const satisfies readonly (keyof TaskFields)[];
+	"tokens",
+	"micros",
+	"endedAt",
+] as const satisfies readonly (keyof (TaskFields & Usage))[];
 
 // biome-ignore lint/suspicious/noExplicitAny: a held thing's ticks are read loosely on the page
-type Can = any;
-type Task = Pick<TaskFields, (typeof READ)[number]> & { readonly id: string; readonly can: Can };
-type Go = (screen: Screen) => void;
+export type Can = any;
+export type Task = Pick<TaskFields & Usage, (typeof READ)[number]> & { readonly id: string; readonly can: Can };
+export type Go = (screen: Screen) => void;
 
 const LABEL: Record<Status, string> = {
 	working: "Building",
@@ -102,11 +114,11 @@ function placeOf(root: WorkspaceId | null, path: AppProps<Screen>["path"]): Work
 	return PI_WORKSPACE;
 }
 
-const titleOf = (goal: string) => goal.split("\n")[0]!.slice(0, 80);
-const nameOf = (repository: string) => repository.split("/")[1] ?? repository;
+export const titleOf = (goal: string) => goal.split("\n")[0]!.slice(0, 80);
+export const nameOf = (repository: string) => repository.split("/")[1] ?? repository;
 
 /** How long ago, in a sidebar's width: "now", "5m", "3h", "2d". */
-function ago(at: number): string {
+export function ago(at: number): string {
 	const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000));
 	if (minutes < 1) return "now";
 	if (minutes < 60) return `${minutes}m`;
@@ -115,7 +127,7 @@ function ago(at: number): string {
 }
 
 /** A project's colour, the same wherever its name shows: told apart at a glance. */
-function Swatch({ repository }: { readonly repository: string }) {
+export function Swatch({ repository }: { readonly repository: string }) {
 	let hash = 0;
 	for (const letter of repository) hash = (hash * 31 + letter.charCodeAt(0)) % 360;
 	return <span className={styles.swatch} style={{ background: `hsl(${hash} 62% 52%)` }} />;
@@ -158,6 +170,12 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						<TaskView key={open.id} task={open} />
 					) : screen.view === "feed" ? (
 						<Feed go={go} tasks={tasks} />
+					) : screen.view === "automations" ? (
+						<Automations go={go} place={place} projects={projects} />
+					) : screen.view === "stats" ? (
+						<StatsView tasks={tasks} />
+					) : screen.view === "api" ? (
+						<ApiView place={place} />
 					) : (
 						<Home compose={compose} go={go} picked={picked} place={place} projects={projects} tasks={tasks} />
 					)}
@@ -204,7 +222,7 @@ function Sidebar({
 			(words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words)),
 	);
 	const waiting = tasks.filter((task) => task.status === "ready" || task.status === "stopped").length;
-	const nav = (view: Screen["view"], label: string, icon: ReactNode, badge = 0) => (
+	const nav = (view: View, label: string, icon: ReactNode, badge = 0) => (
 		<button
 			className={screen.task === null && screen.view === view ? `${styles.nav} ${styles.navOpen}` : styles.nav}
 			data-rocket-nav={view}
@@ -234,6 +252,9 @@ function Sidebar({
 			</div>
 			{nav("home", "Home", <HomeIcon />)}
 			{nav("feed", "Feed", <InboxIcon />, waiting)}
+			{nav("automations", "Automations", <CalendarMonthIcon />)}
+			{nav("stats", "Stats", <MonitoringIcon />)}
+			{nav("api", "API", <KeyIcon />)}
 			<div className={styles.find}>
 				<label className={styles.search}>
 					<SearchIcon />
@@ -600,6 +621,11 @@ function TaskView({ task }: { readonly task: Task }) {
 						<a href={task.pr} rel="noreferrer" target="_blank">
 							Pull request ↗
 						</a>
+					) : null}
+					{task.tokens > 0 ? (
+						<span data-rocket-spent={task.tokens} title="Tokens and cost of this task's sessions">
+							{tokensText(task.tokens)} tokens{task.micros > 0 ? ` · ${costText(task.micros)}` : ""}
+						</span>
 					) : null}
 				</div>
 				<div className={styles.tabs}>

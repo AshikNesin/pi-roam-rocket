@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type SessionId,
 	uuidv7,
@@ -27,8 +28,19 @@ import {
 	testModelProvider,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
-import { REVIEW_ROUNDS, RocketRemote, type TaskFields, type TaskId, TaskKind } from "../contract.ts";
+import {
+	type Automation,
+	REVIEW_ROUNDS,
+	RocketAdmin,
+	RocketRemote,
+	type TaskFields,
+	type TaskId,
+	TaskKind,
+} from "../contract.ts";
+import { due } from "../factory.ts";
 import { checksOf, parsePr } from "../github.ts";
+import { inWords, nextRun } from "../schedule.ts";
+import { statsOf } from "../stats.ts";
 
 process.env.ROCKET_OFFLINE = "1";
 
@@ -250,4 +262,188 @@ it("refuses a repository that is no owner/name, and stops a task at a person's w
 	const { task } = await start();
 	await onTask(owner, task, ({ edit }, ctx) => edit.stop({}, ctx));
 	assert.equal((await read(task)).status, "stopped");
+});
+
+it("finds an automation's next run in its own time zone, and the ones that are due", () => {
+	const utc = (text: string) => Date.parse(text);
+	const daily = { every: "day", hours: 1, at: "09:00", zone: "America/New_York" } as const;
+	// Nine in New York is 14:00 UTC in winter and 13:00 in summer.
+	assert.equal(nextRun(daily, utc("2026-01-15T12:00:00Z")), utc("2026-01-15T14:00:00Z"));
+	assert.equal(nextRun(daily, utc("2026-01-15T14:00:00Z")), utc("2026-01-16T14:00:00Z"));
+	assert.equal(nextRun(daily, utc("2026-07-15T12:00:00Z")), utc("2026-07-15T13:00:00Z"));
+	// The night the clocks go forward (8 March 2026), nine is still nine.
+	assert.equal(nextRun(daily, utc("2026-03-07T15:00:00Z")), utc("2026-03-08T13:00:00Z"));
+	// Friday after nine: a weekday automation waits for Monday.
+	const weekdays = { ...daily, every: "weekday", zone: "UTC" } as const;
+	assert.equal(nextRun(weekdays, utc("2026-01-16T10:00:00Z")), utc("2026-01-19T09:00:00Z"));
+	assert.equal(nextRun({ ...daily, every: "hours", hours: 6 }, 1000), 1000 + 6 * 3_600_000);
+	assert.equal(inWords(weekdays), "Weekdays at 09:00");
+	assert.equal(inWords({ ...daily, every: "hours", hours: 1 }), "Every hour");
+
+	const one = { enabled: true, nextAt: 500 } as Automation;
+	assert.deepEqual(due([one, { ...one, enabled: false }, { ...one, nextAt: 0 }, { ...one, nextAt: 900 }], 600), [one]);
+});
+
+it("counts what the factory did", () => {
+	const hour = 3_600_000;
+	const now = Date.parse("2026-06-10T12:00:00");
+	const task = (status: TaskFields["status"], round: number, took: number, repository = "acme/shop") => ({
+		status,
+		repository,
+		round,
+		startedAt: now - took,
+		endedAt: status === "merged" ? now : 0,
+		tokens: 1000,
+		micros: 250_000,
+	});
+	const stats = statsOf(
+		[
+			task("merged", 1, hour),
+			task("merged", 3, 3 * hour),
+			task("merged", 1, 2 * hour),
+			task("working", 0, hour, "acme/docs"),
+		],
+		now,
+	);
+	assert.equal(stats.tasks, 4);
+	assert.equal(stats.merged, 3);
+	assert.equal(stats.working, 1);
+	assert.equal(stats.firstPass, 2 / 3);
+	assert.equal(stats.medianMs, 2 * hour);
+	assert.equal(stats.tokens, 4000);
+	assert.equal(stats.micros, 1_000_000);
+	assert.deepEqual(stats.projects[0], { repository: "acme/shop", tasks: 3, merged: 3, tokens: 3000, micros: 750_000 });
+	assert.equal(stats.days.length, 14);
+	assert.deepEqual(stats.days.at(-1), { day: "2026-06-10", started: 4, merged: 3 });
+	assert.equal(statsOf([], now).firstPass, null);
+});
+
+const admin = <T>(
+	who: PiRoamPrincipal,
+	// biome-ignore lint/suspicious/noExplicitAny: the test calls the owner's remote loosely
+	fn: (remote: any, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
+) => as(who, async (ctx) => fn(await ctx.get(RocketAdmin, {}), ctx));
+
+it("counts a session's spending on its task, and keeps the owner's side from agents", async () => {
+	const { task, state } = await start();
+	const spend = (session: string, tokens: number, micros: number) =>
+		as(agent(session), async (ctx) => (await ctx.get(RocketRemote, {})).spent({ tokens, micros }, ctx));
+	await spend(state.session, 1200, 30_000);
+	await done(state.session);
+	const reviewer = (await read(task)).reviewer;
+	await spend(reviewer, 800, 20_000);
+	await review(reviewer, true);
+	// A reviewer that reported still counts on its task; a session of no task counts nowhere.
+	await spend(reviewer, 100, 1000);
+	await spend(uuidv7(), 999_999, 999_999);
+	const used = () =>
+		onTask("server", task, ({ read: now }) => [now.tokens.value, now.micros.value, now.endedAt.value]);
+	assert.deepEqual(await used(), [2100, 51_000, 0]);
+	await merge(task);
+	assert.ok((await used())[2] > 0);
+
+	await assert.rejects(
+		admin(agent(state.session), (remote, ctx) => remote.createKey({ name: "x", scope: "write", workspace: pi }, ctx)),
+	);
+});
+
+it("runs an automation's task, and serves the loop over HTTP to a key", async () => {
+	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: ["Ok."] }, context);
+	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	const input = {
+		workspace: pi,
+		goal: "Update the dependencies.",
+		repository: "acme/shop",
+		model,
+		every: "weekday",
+		hours: 1,
+		at: "09:00",
+		zone: "UTC",
+		enabled: true,
+	};
+	await assert.rejects(
+		admin(owner, (remote, ctx) => remote.saveAutomation({ ...input, at: "9am" }, ctx)),
+		/HH:MM/,
+	);
+	const saved: Automation = await admin(owner, (remote, ctx) => remote.saveAutomation(input, ctx));
+	assert.ok(saved.nextAt > Date.now());
+	assert.equal(saved.owner, owner.person);
+	const paused: Automation = await admin(owner, (remote, ctx) =>
+		remote.saveAutomation({ ...input, id: saved.id, enabled: false }, ctx),
+	);
+	assert.deepEqual([paused.id, paused.nextAt], [saved.id, 0]);
+
+	const ran: { task: string } = await admin(owner, (remote, ctx) => remote.runAutomation({ id: saved.id }, ctx));
+	const made = await until(ran.task, (state) => state.session !== "" || state.status === "stopped");
+	assert.equal(made.goal, "Update the dependencies.");
+	assert.equal(made.owner, owner.person);
+
+	const keyOf = (scope: string) =>
+		admin(owner, (remote, ctx) => remote.createKey({ name: scope, scope, workspace: pi }, ctx)) as Promise<{
+			key: { id: string; hint: string };
+			token: string;
+		}>;
+	// A page names the Pi's own place by its alias: an automation and a key made there work the same.
+	const aliased: Automation = await admin(owner, (remote, ctx) =>
+		remote.saveAutomation({ ...input, workspace: PI_WORKSPACE, goal: "Tidy the changelog." }, ctx),
+	);
+	const viaAlias: { task: string } = await admin(owner, (remote, ctx) =>
+		remote.runAutomation({ id: aliased.id }, ctx),
+	);
+	assert.equal((await read(viaAlias.task)).goal, "Tidy the changelog.");
+	await onTask(owner, viaAlias.task, ({ edit }, ctx) => edit.stop({}, ctx));
+	await admin(owner, (remote, ctx) => remote.removeAutomation({ id: aliased.id }, ctx));
+	const reader = await keyOf("read");
+	const writer = await keyOf("write");
+	assert.ok(!reader.key.hint.includes(reader.token.slice(-20)));
+	const call = async (path: string, token?: string, body?: unknown, headers: Record<string, string> = {}) => {
+		const answered = await fetch(`http://127.0.0.1:${t.port}/x/rocket/v1${path}`, {
+			method: body === undefined ? "GET" : "POST",
+			headers: {
+				...(token !== undefined ? { authorization: `Bearer ${token}` } : {}),
+				"content-type": "application/json",
+				...headers,
+			},
+			...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+		});
+		// biome-ignore lint/suspicious/noExplicitAny: the API's JSON, read loosely
+		return { status: answered.status, json: (await answered.json()) as any };
+	};
+
+	// No key, a wrong key, a Pi sign-in or another site's page: nothing.
+	assert.equal((await call("/tasks")).status, 401);
+	assert.equal((await call("/tasks", `${reader.token}x`)).status, 401);
+	assert.equal((await call("/tasks", t.token(owner))).status, 401);
+	assert.equal((await call("/tasks", reader.token, undefined, { "sec-fetch-site": "cross-site" })).status, 403);
+
+	const listed = await call("/tasks", reader.token);
+	assert.equal(listed.status, 200);
+	assert.deepEqual(
+		listed.json.data.map((task: { id: string }) => task.id),
+		[viaAlias.task, ran.task],
+	);
+	assert.equal(listed.json.data[0].owner, undefined);
+	assert.equal((await call(`/tasks/${ran.task}`, reader.token)).json.data.goal, "Update the dependencies.");
+	assert.equal((await call("/stats", reader.token)).json.data.tasks, 2);
+	assert.equal((await call("/automations", reader.token)).json.data[0].runs, 1);
+	assert.equal((await call("/nope", reader.token)).status, 404);
+
+	// A key that reads changes nothing; one that writes starts, stops and runs.
+	const start = { goal: "Add a health check.", repository: "acme/shop" };
+	assert.equal((await call("/tasks", reader.token, start)).status, 403);
+	assert.equal((await call("/tasks", writer.token, { goal: "" })).status, 400);
+	const started = await call("/tasks", writer.token, start);
+	assert.equal(started.status, 201);
+	assert.equal(started.json.data.goal, "Add a health check.");
+	assert.equal((await call(`/tasks/${started.json.data.id}/merge`, writer.token, {})).status, 400);
+	const stopped = await call(`/tasks/${started.json.data.id}/stop`, writer.token, {});
+	assert.equal(stopped.json.data.status, "stopped");
+	assert.equal((await call(`/automations/${saved.id}/run`, writer.token, {})).status, 201);
+	assert.equal((await call("/tasks", reader.token)).json.data.length, 4);
+
+	// A removed key stops working at once.
+	await admin(owner, (remote, ctx) => remote.removeKey({ id: writer.key.id }, ctx));
+	assert.equal((await call("/tasks", writer.token)).status, 401);
+	await admin(owner, (remote, ctx) => remote.removeAutomation({ id: saved.id }, ctx));
+	assert.deepEqual((await call("/automations", reader.token)).json.data, []);
 });

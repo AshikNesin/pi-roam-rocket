@@ -18,6 +18,38 @@ That is the whole loop. Around it:
 - **Feed** lists the tasks that wait for a decision, with Merge on the card, then the ones still moving, with Stop.
 - **The sidebar** sorts every task by where it stands: Needs you, Working, and Merged (folded). Search it, or narrow it
   to one project. `N` starts a task and `/` searches from anywhere.
+- **Automations** start a task by themselves: every day or every weekday at a time (in your time zone), or every few
+  hours. Each run is an ordinary task, reviewed and yours to merge. Run now, pause or delete one from its row.
+- **Stats** counts what the factory did: tasks, merges, how often the first review passed, the median time from start
+  to merge, and the tokens and cost of the tasks' sessions, in all and by project. A task's own page shows what it
+  spent.
+- **API** makes keys for scripts and other tools.
+
+## The HTTP API
+
+At `/x/rocket/v1` on your Pi. Make a key under **API** (the Pi's owner only); it is shown once and stored as a hash.
+A key reaches the tasks of the place it was made in. A `read` key changes nothing; a `write` key also starts, merges,
+stops and runs.
+
+```bash
+curl https://your-pi.example/x/rocket/v1/tasks \
+  -H "Authorization: Bearer $ROCKET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"goal": "Add a health check endpoint.", "repository": "acme/shop"}'
+```
+
+| Endpoint | Key | What it does |
+| --- | --- | --- |
+| `GET /tasks` | read | The tasks, newest first |
+| `POST /tasks` | write | Starts a task: `{ goal, repository }` |
+| `GET /tasks/:id` | read | One task |
+| `POST /tasks/:id/merge` | write | Merges a ready task's pull request |
+| `POST /tasks/:id/stop` | write | Stops a task's sessions |
+| `GET /stats` | read | What the factory did and spent |
+| `GET /automations` | read | The automations |
+| `POST /automations/:id/run` | write | Runs an automation now |
+
+Answers are JSON: `{ "data": … }`, or `{ "error": { "code", "message" } }` with a 4xx status.
 
 ## What happens in between
 

@@ -104,6 +104,11 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.screenshot(join(SHOTS, "rocket-2-working.png"));
 
 		const builder = (await sessionOf("session")).result.value;
+		// What the builder's model spent shows on the task.
+		await (await remote(builder))(async (ctx) =>
+			(await ctx.get(RocketRemote, {})).spent({ tokens: 48_200, micros: 310_000 }, ctx),
+		);
+		await shows(`[data-rocket-spent="48200"]`);
 		const answer = await (await remote(builder))(async (ctx) =>
 			(await ctx.get(RocketRemote, {})).done({ pr: PR }, ctx),
 		);
@@ -168,6 +173,37 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click(`[data-rocket-card="ready"] button:last-of-type`);
 		await browser.wait(`document.querySelector('[data-rocket-card="ready"]') === null`);
 		await shows(`[data-rocket-need="0"]`);
+
+		// Stats counts the tasks; Automations adds a schedule and runs it; API makes a key that works.
+		await browser.click(`[data-rocket-nav="stats"]`);
+		await shows(`[data-rocket-stats="3"]`);
+		await browser.screenshot(join(SHOTS, "rocket-7-stats.png"));
+
+		await browser.click(`[data-rocket-nav="automations"]`);
+		await browser.settled("[data-rocket-automation-goal]");
+		await browser.type("[data-rocket-automation-goal]", "Update the dependencies and fix what breaks.");
+		await browser.click("[data-rocket-automation-add]");
+		await shows(`[data-rocket-automation="on"]`);
+		await browser.screenshot(join(SHOTS, "rocket-8-automations.png"));
+		await browser.click(`[data-rocket-automation="on"] button`);
+		await shows(`[data-rocket-open]`);
+		await browser.wait(
+			`document.querySelector("[data-rocket-open] h1").textContent.includes("Update the dependencies")`,
+		);
+
+		await browser.click(`[data-rocket-nav="api"]`);
+		await browser.settled("[data-rocket-key-name]");
+		await browser.type("[data-rocket-key-name]", "CI");
+		await browser.click("[data-rocket-key-add]");
+		await shows(`[data-rocket-token] code`);
+		await shows(`[data-rocket-key="read"]`);
+		await browser.screenshot(join(SHOTS, "rocket-9-api.png"));
+		const read = (await browser.call("Runtime.evaluate", {
+			expression: `fetch(document.querySelector("[data-rocket-api-url]").textContent.match(/https?:\\S+/)[0], { headers: { authorization: "Bearer " + document.querySelector("[data-rocket-token] code").textContent } }).then((answer) => answer.json()).then((json) => json.data.length)`,
+			awaitPromise: true,
+			returnByValue: true,
+		})) as { result: { value: number } };
+		assert.equal(read.result.value, 4);
 
 		const errors = browser.errors.filter((line) => !line.includes("reads "));
 		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);

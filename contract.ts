@@ -1,5 +1,6 @@
-// Rocket's contract: one kind, the task. A task is a goal for one GitHub repository, carried by one builder session
-// to a reviewed pull request that a person merges.
+// Rocket's contract. One kind, the task: a goal for one GitHub repository, carried by one builder session to a reviewed
+// pull request that a person merges. Around it, for the Pi's owner: automations (tasks made on a schedule) and the keys
+// of the HTTP API.
 
 import {
 	admin,
@@ -13,6 +14,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	PersonId,
 	Server,
 	SessionId,
 	type Static,
@@ -55,6 +57,20 @@ export const TaskFields = obj(TaskState);
 /** A task's stored fields (see `TaskFields`). */
 export type TaskFields = Static<typeof TaskFields>;
 
+/** What a task has spent and when it ended: counted from its sessions' model responses. */
+const UsageState = {
+	/** Tokens of every response of the task's sessions, input and cached input included. */
+	tokens: int(),
+	/** What those cost, in millionths of a dollar, as the model's provider prices them. */
+	micros: int(),
+	/** When it merged (ms since the epoch); 0 until then. */
+	endedAt: int(),
+};
+/** A task's usage (see `UsageState`). */
+export const Usage = obj(UsageState);
+/** A task's usage (see `Usage`). */
+export type Usage = Static<typeof Usage>;
+
 /** One changed file of a pull request: its name and its diff as HTML for a shadow root (styles included, no script). */
 export const FileDiff = obj({ name: str(), html: str() });
 /** One changed file's drawn diff (see `FileDiff`). */
@@ -86,9 +102,9 @@ export type TaskChange = Static<typeof TaskChange>;
  * forward is the `done` and `review` tools, which the server checks).
  */
 export const TaskKind = rocketPlugin.thing("task", {
-	version: 2,
+	version: 3,
 	make: { atLeast: { people: editor, agents: admin } },
-	state: TaskState,
+	state: { ...TaskState, ...UsageState },
 	input: TaskInput,
 	methods: {
 		/** The pull request's diff, a file at a time, drawn by Diffs (diffs.com) on the server; none before there is one. */
@@ -99,6 +115,8 @@ export const TaskKind = rocketPlugin.thing("task", {
 		stop: method(obj({}), nul()),
 		/** Rocket's own writes. */
 		set: method(TaskChange, nul()),
+		/** Adds one model response's tokens and cost. */
+		spend: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }) }), nul()),
 	},
 	ticks: {
 		read: {
@@ -115,6 +133,9 @@ export const TaskKind = rocketPlugin.thing("task", {
 				"pr",
 				"note",
 				"startedAt",
+				"tokens",
+				"micros",
+				"endedAt",
 				"diff",
 			],
 			atLeast: viewer,
@@ -124,7 +145,7 @@ export const TaskKind = rocketPlugin.thing("task", {
 			gives: ["read", "merge", "stop"],
 			atLeast: { people: editor, agents: admin },
 		},
-		ops: { label: messages.message("tickOps"), gives: ["set"], atLeast: admin },
+		ops: { label: messages.message("tickOps"), gives: ["set", "spend"], atLeast: admin },
 	},
 });
 
@@ -141,7 +162,7 @@ export type ToolAnswer = Static<typeof ToolAnswer>;
  * a session can only move its own task.
  */
 export const RocketRemote = rocketPlugin.remote("dispatch", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -150,5 +171,105 @@ export const RocketRemote = rocketPlugin.remote("dispatch", {
 		done: method(obj({ pr: str() }), ToolAnswer),
 		/** The reviewer: the verdict, and the findings when it fails. */
 		review: method(obj({ pass: bool(), findings: str() }), ToolAnswer),
+		/** Any session: one model response's tokens and cost, counted on the task the session works for (if any). */
+		spent: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }) }), nul()),
+	},
+});
+
+/**
+ * When an automation runs: every `hours` hours, or at `at` (HH:MM, in `zone`) every day or every weekday.
+ */
+export const Every = oneOf("hours", "day", "weekday");
+/** When an automation runs (see `Every`). */
+export type Every = Static<typeof Every>;
+
+const When = {
+	every: Every,
+	hours: int({ min: 1, max: 720 }),
+	at: str({ max: 5 }),
+	zone: str({ max: 64 }),
+};
+
+/** An automation: a task made again and again, in `workspace`, for `owner`. */
+export const Automation = obj({
+	id: str(),
+	workspace: str(),
+	goal: str(),
+	repository: str(),
+	model: ModelChoiceOrNull,
+	owner: str(),
+	...When,
+	enabled: bool(),
+	/** When it runs next (ms since the epoch); 0 while off. */
+	nextAt: int(),
+	lastAt: int(),
+	/** The task its last run made. */
+	lastTask: str(),
+	runs: int(),
+});
+/** An automation (see `Automation`). */
+export type Automation = Static<typeof Automation>;
+
+/** What the owner gives for an automation; with `id`, the one to change. */
+export const AutomationInput = obj({
+	id: opt(str()),
+	workspace: str(),
+	goal: str({ min: 1, max: 20000 }),
+	repository: str({ min: 3, max: 300 }),
+	model: opt(ModelChoiceOrNull),
+	...When,
+	enabled: bool(),
+});
+/** An automation's input (see `AutomationInput`). */
+export type AutomationInput = Static<typeof AutomationInput>;
+
+/** What an API key may do: `read` (tasks, stats, automations) or `write` (also start, merge, stop and run). */
+export const Scope = oneOf("read", "write");
+/** What an API key may do (see `Scope`). */
+export type Scope = Static<typeof Scope>;
+
+/** An API key as the owner sees it: never the key itself, which is shown once when made. */
+export const ApiKey = obj({
+	id: str(),
+	name: str(),
+	/** Its start and last four letters. */
+	hint: str(),
+	scope: Scope,
+	/** The place whose tasks it reaches. */
+	workspace: str(),
+	owner: str(),
+	createdAt: int(),
+	lastUsedAt: int(),
+	uses: int(),
+});
+/** An API key (see `ApiKey`). */
+export type ApiKey = Static<typeof ApiKey>;
+
+/**
+ * The owner's side of Rocket: automations and API keys. Only a signed-in owner of the Pi is let in; agents and API
+ * keys never are.
+ */
+export const RocketAdmin = rocketPlugin.remote("admin", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({ person: PersonId }),
+	state: {
+		automations: arr(Automation),
+		keys: arr(ApiKey),
+		/** The HTTP API's path on this Pi. */
+		base: str(),
+	},
+	methods: {
+		saveAutomation: method(AutomationInput, Automation),
+		removeAutomation: method(obj({ id: str() }), nul()),
+		/** Runs it now, whatever its schedule; answers the task made. */
+		runAutomation: method(obj({ id: str() }), obj({ task: str() })),
+		/** Makes a key; `token` is the key itself, shown this once. */
+		createKey: method(
+			obj({ name: str({ min: 1, max: 80 }), scope: Scope, workspace: str() }),
+			obj({ key: ApiKey, token: str() }),
+		),
+		removeKey: method(obj({ id: str() }), nul()),
 	},
 });
