@@ -107,50 +107,62 @@
 	say(14, 17.7, "You read the diff");
 	go(15, [1330, 420], 0.9);
 	look(14.9, [760, 270, 1.42], 1.1);
-	look(17.4, HEADER, 0.9);
-	go(17.5, at("d-diff", "merge"), 0.9);
-	say(18, 21.4, "And merge");
-	press(19);
-	cut(19.05, "d-merged", 0.15);
-	go(19.5, null, 0.6);
-	look(20, [576, 324, 1.32], 0.9);
+	look(17.2, HEADER, 0.8);
+	go(17.3, at("d-diff", "proof"), 0.8);
+	press(18.2);
+	cut(18.25, "p-proof", 0.15);
+	say(18, 23.7, "And see it working");
+	look(18.6, [892, 380, 1.3], 0.9);
+	run(19.3, 20, named("p-scroll"));
+	go(19.4, at(named("p-scroll").at(-1), "play"), 0.8);
+	press(20.4);
+	run(20.45, 24, named("p-play"));
+	look(20.6, [892, 520, 1.42], 0.9);
+	go(20.9, [1290, 760], 0.8);
+	look(23.4, HEADER, 0.9);
+	go(23.5, at("d-diff", "merge"), 0.9);
+	say(24, 27.4, "And merge");
+	press(25);
+	cut(25.05, "d-merged", 0.15);
+	go(25.5, null, 0.6);
+	look(26, [576, 324, 1.32], 0.9);
 
 	// 5. Quick.
-	cut(22, "e-home", 0.3);
-	look(21.6, COMPOSER, 0.9);
-	say(22, 25.9, "Just a question? Skip the review");
-	go(21.7, [1180, 520], 0.01);
-	go(21.9, at("e-home", "quick"), 0.8);
-	press(23);
-	cut(23.05, "e-quick", 0.12);
-	go(23.4, null, 0.5);
-	run(23.6, 25.5, named("e-type"));
-	live(26, 27.4, named("e-live"));
-	look(26, [980, 440, 1.3], 1.0);
-	cut(27.5, "e-answer", 0.2);
-	say(26.2, 29.7, "Just the answer");
-	look(27.7, [900, 560, 1.55], 0.9);
+	cut(28, "e-home", 0.3);
+	look(27.6, COMPOSER, 0.9);
+	say(28, 31.9, "Just a question? Skip the review");
+	go(27.7, [1180, 520], 0.01);
+	go(27.9, at("e-home", "quick"), 0.8);
+	press(29);
+	cut(29.05, "e-quick", 0.12);
+	go(29.4, null, 0.5);
+	run(29.6, 31.5, named("e-type"));
+	live(32, 33.4, named("e-live"));
+	look(32, [980, 440, 1.3], 1.0);
+	cut(33.5, "e-answer", 0.2);
+	say(32.2, 35.7, "Just the answer");
+	look(33.7, [900, 560, 1.55], 0.9);
 
 	// 6. It asks.
-	cut(30, "f-ask", 0.3);
-	look(29.7, [892, 235, 1.75], 0.8);
-	say(30, 35.7, "It asks when it's stuck");
-	run(32.2, 34, named("f-type"));
+	cut(36, "f-ask", 0.3);
+	look(35.7, [892, 235, 1.75], 0.8);
+	say(36, 41.7, "It asks when it's stuck");
+	run(38.2, 40, named("f-type"));
 
 	// 7. Projects.
-	cut(36, "g-project", 0.3);
-	look(35.8, WIDE, 0.8);
-	say(36, 40.7, "Every project, one place");
-	look(38, [1230, 260, 1.55], 1.2);
+	cut(42, "g-project", 0.3);
+	look(41.8, WIDE, 0.8);
+	say(42, 46.7, "Every project, one place");
+	look(44, [1230, 260, 1.55], 1.2);
 
 	// 8. The board, light then dark.
-	cut(41, "h-board", 0.3);
-	look(40.7, [892, 330, 1.22], 0.9);
-	say(41, 46.7, "The whole factory, live");
-	look(43.4, WIDE, 1.6);
-	const DARK = [44, 45];
-	const END = 47.5;
-	window.LENGTH = 53;
+	cut(47, "h-board", 0.3);
+	look(46.7, [892, 330, 1.22], 0.9);
+	say(47, 52.7, "The whole factory, live");
+	look(49.4, WIDE, 1.6);
+	const DARK = [50, 51];
+	const END = 53.5;
+	window.LENGTH = 59;
 
 	const ease = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 	const out = (x) => 1 - (1 - x) ** 4;
