@@ -505,6 +505,31 @@
 	padding-inline-start: 1rem;
 	border-inline-start: 1px solid var(--line);
 }
+.updateWords {
+	overflow: hidden;
+	max-inline-size: 24rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The command that updates Rocket, whole: it is there to be copied. */
+.updateHow {
+	margin-block-start: 0.75rem;
+}
+.updateHow pre {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/* In a narrow window the keys give way first, so what is out always shows. */
+@media (max-width: 64rem) {
+	.keys {
+		display: none;
+	}
+	.update {
+		margin-inline-start: auto;
+	}
+}
 
 /* Home */
 
