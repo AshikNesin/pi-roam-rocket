@@ -7,12 +7,17 @@
 import { execFile } from "node:child_process";
 import { pluginFile } from "@earendil-works/chord/plugins";
 import {
+	type Admission,
+	type Admit,
 	allow,
+	type Context,
 	type Ctx,
 	constant,
+	contribute,
 	defineFacet,
 	deny,
 	invalid,
+	type PersonId,
 	type PiRoamPrincipal,
 	type SessionId,
 	sessionOf,
@@ -23,20 +28,37 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { makeWorkspace, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	callerKey,
+	Http,
+	type HttpRequest,
+	type HttpResponse,
+	makeThing,
+	makeWorkspace,
+	OwnerAccess,
+	ServerRuntime,
+	Things,
+	thingServer,
+} from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	type Automation,
 	type FileDiff,
 	REVIEW_ROUNDS,
+	RocketAdmin,
 	RocketRemote,
 	type TaskChange,
 	TaskFields,
 	type TaskId,
 	TaskKind,
 	type ToolAnswer,
+	Usage,
 } from "./contract.ts";
+import { newId, placeOf, RocketStore, serveStore } from "./factory.ts";
 import { mergePr, parsePr, prChecks, prDiff } from "./github.ts";
 import { rocketPlugin } from "./plugin.ts";
+import { knownZone, nextRun, parseTime } from "./schedule.ts";
+import { statsOf } from "./stats.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
 
@@ -68,6 +90,17 @@ const EMPTY: TaskFields = {
 	startedAt: 0,
 };
 const FIELDS = Object.keys(EMPTY) as (keyof TaskFields)[];
+const UNSPENT: Usage = { tokens: 0, micros: 0, endedAt: 0 };
+const SPENT = Object.keys(UNSPENT) as (keyof Usage)[];
+
+/** A repository as owner/name, from that or its GitHub address; undefined when it is neither. */
+function repositoryOf(given: string): string | undefined {
+	const repository = given
+		.trim()
+		.replace(/^https?:\/\/github\.com\//, "")
+		.replace(/(\.git|\/)$/, "");
+	return /^[\w.-]+\/[\w.-]+$/.test(repository) ? repository : undefined;
+}
 
 /** A task's first line, as its sessions are named. */
 function titleOf(goal: string): string {
@@ -147,6 +180,7 @@ async function startSession(root: Root, workspace: WorkspaceId, task: TaskFields
 		root,
 	);
 	const session = sessionOf(made.workspace);
+	works.delete(session);
 	await tell(root, session, prompt);
 	return session;
 }
@@ -202,15 +236,96 @@ async function taskOf(
 	return undefined;
 }
 
+/** A task as the HTTP API gives it. */
+type Snapshot = Omit<TaskFields, "owner" | "model"> & Usage & { readonly id: string };
+
+/** Reads a task whole, as the server. */
+async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Promise<Snapshot> {
+	const ref = await root.get(TaskKind.contract, { workspace, thing: thing as TaskId });
+	try {
+		const read = withTicks(ref, "read");
+		if (read === undefined) throw invalid("args", "rocket: the task can't be opened");
+		const {
+			owner: _owner,
+			model: _model,
+			...task
+		} = Object.fromEntries([...FIELDS, ...SPENT].map((key) => [key, read[key].value])) as TaskFields & Usage;
+		return { id: thing, ...task };
+	} finally {
+		ref.release();
+	}
+}
+
+/** The tasks of `workspace`, newest first. */
+async function snapshots(root: Root, workspace: WorkspaceId): Promise<Snapshot[]> {
+	const list = await root.get(ThingsList, { workspace, kind: TaskKind.name, from: "" });
+	try {
+		const listed = await list.list.watch(root);
+		try {
+			const tasks = await Promise.all(listed.value.rows.map((row) => snapshot(root, workspace, row.thing)));
+			return tasks.sort((a, b) => b.startedAt - a.startedAt);
+		} finally {
+			await listed.stop();
+		}
+	} finally {
+		list.release();
+	}
+}
+
+/** Calls a person's method of a task (`merge`, `stop`) as the server. */
+async function act(root: Root, workspace: WorkspaceId, thing: string, what: "merge" | "stop"): Promise<void> {
+	const ref = await root.get(TaskKind.contract, { workspace, thing: thing as TaskId });
+	try {
+		const edit = withTicks(ref, "edit");
+		if (edit === undefined) throw invalid("args", "rocket: the task can't be changed");
+		await edit[what]({}, root);
+	} finally {
+		ref.release();
+	}
+}
+
+/** An answer of the HTTP API: never cached, the data or the error under one key. */
+function answer(status: number, value: unknown): HttpResponse {
+	return {
+		kind: "json",
+		status,
+		headers: { "cache-control": "no-store" },
+		value: value as never,
+	};
+}
+const refuse = (status: number, code: string, message: string) => answer(status, { error: { code, message } });
+
+/** What the HTTP API answers to, and which keys may call each. */
+const ENDPOINTS = [
+	["GET", "/tasks", "read"],
+	["POST", "/tasks", "write"],
+	["GET", "/tasks/:id", "read"],
+	["POST", "/tasks/:id/merge", "write"],
+	["POST", "/tasks/:id/stop", "write"],
+	["GET", "/stats", "read"],
+	["GET", "/automations", "read"],
+	["POST", "/automations/:id/run", "write"],
+] as const;
+
 const no = (message: string): ToolAnswer => ({ ok: false, message });
 
+/** The task each session works for; null for a session that works for none. */
+const works = new Map<SessionId, { workspace: WorkspaceId; thing: string } | null>();
+
 export default defineFacet((host) => {
+	serveStore(host);
 	const Info = rocketPlugin.thingValue(TaskKind, "state", { version: 1, schema: TaskFields, empty: EMPTY });
 
+	const Spent = rocketPlugin.thingValue(TaskKind, "usage", { version: 1, schema: Usage, empty: UNSPENT });
+
 	thingServer(host, TaskKind, {
-		values: [Info],
+		values: [Info, Spent],
 		implement: ({ thing, self }) => {
 			const info = Info.at(self, thing);
+			const spent = Spent.at(self, thing);
+			const usage = Object.fromEntries(
+				SPENT.map((key) => [key, () => self.derive([spent.value], ([now]) => now[key])]),
+			) as { [K in keyof Usage]: () => Watchable<number> };
 			const runtime = self.registry(ServerRuntime);
 			const field = <K extends keyof TaskFields>(key: K) => [key, () => self.derive([info.value], ([s]) => s[key])];
 			const state = Object.fromEntries(FIELDS.map(field)) as {
@@ -218,6 +333,11 @@ export default defineFacet((host) => {
 			};
 			return {
 				...state,
+				...usage,
+				spend: async ({ tokens, micros }, ctx) => {
+					await spent.update((now) => ({ ...now, tokens: now.tokens + tokens, micros: now.micros + micros }), ctx);
+					return null;
+				},
 				diff: async () => {
 					const pr = parsePr(info.value.value.pr);
 					if (pr === undefined) return [];
@@ -233,6 +353,7 @@ export default defineFacet((host) => {
 						throw invalid("args", `rocket: GitHub refused the merge: ${String((error as Error).message)}`);
 					}
 					await info.update((now) => ({ ...now, status: "merged" as const, note: "" }), ctx);
+					await spent.update((now) => ({ ...now, endedAt: Date.now() }), ctx);
 					return null;
 				},
 				stop: async (_args, ctx) => {
@@ -254,11 +375,8 @@ export default defineFacet((host) => {
 			};
 		},
 		making: async ({ thing, input, by }, ctx) => {
-			const repository = input.repository
-				.trim()
-				.replace(/^https?:\/\/github\.com\//, "")
-				.replace(/(\.git|\/)$/, "");
-			if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw invalid("args", "rocket: name the repository as owner/name");
+			const repository = repositoryOf(input.repository);
+			if (repository === undefined) throw invalid("args", "rocket: name the repository as owner/name");
 			if (by.kind !== "person") throw invalid("args", "rocket: a person starts a task");
 			await Info.start(
 				thing,
@@ -272,6 +390,7 @@ export default defineFacet((host) => {
 				},
 				ctx,
 			);
+			await Spent.start(thing, UNSPENT, ctx);
 		},
 		// Starting the builder is all a new task waits for. A start that fails stops the task and says why.
 		made: async ({ thing, workspace }, ctx) => {
@@ -297,6 +416,28 @@ export default defineFacet((host) => {
 			const runtime = self.registry(ServerRuntime);
 			const asServer = <T>(ctx: Root, fn: (root: Root) => Promise<T>) => runtime.value.host.root(fn, ctx);
 			return {
+				spent: ({ tokens, micros }, ctx) =>
+					asServer(ctx, async (root) => {
+						// A reviewer's task forgets it once it reports, and most sessions work for no task: remembered.
+						let found = works.get(session);
+						if (found === undefined) {
+							found =
+								(await taskOf(root, session, "session")) ?? (await taskOf(root, session, "reviewer")) ?? null;
+							if (works.size > 5000) works.clear();
+							works.set(session, found);
+						}
+						if (found === null) return null;
+						const ref = await root.get(TaskKind.contract, {
+							workspace: found.workspace,
+							thing: found.thing as TaskId,
+						});
+						try {
+							await withTicks(ref, "ops")?.spend({ tokens, micros }, root);
+						} finally {
+							ref.release();
+						}
+						return null;
+					}),
 				done: ({ pr: url }, ctx) =>
 					asServer(ctx, async (root): Promise<ToolAnswer> => {
 						const found = await taskOf(root, session, "session");
@@ -374,4 +515,143 @@ export default defineFacet((host) => {
 				),
 		},
 	);
+
+	// The owner's side: automations and API keys. A person who owns this Pi, signed in; never an agent or an API key.
+	const ownersOnly: Admit<typeof RocketAdmin, PiRoamPrincipal> = (_params, principal, self) => {
+		if (principal.kind !== "person") return constant(deny("rocket: the Pi's owner only"));
+		const access = self.get(OwnerAccess, { callerKey: callerKey(principal) });
+		return self.derive(
+			[access.owner],
+			([owner]): Admission<{ person: PersonId }> =>
+				owner === true ? allow({ person: principal.person }) : deny("rocket: the Pi's owner only"),
+		);
+	};
+	const base = rocketPlugin.route("v1");
+
+	host.serve(
+		RocketAdmin,
+		(_params, _principal, { person }, self) => {
+			const store = self.get(RocketStore, {});
+			return {
+				automations: store.automations,
+				keys: store.keys,
+				base: constant(base),
+				saveAutomation: async (input, ctx) => {
+					const repository = repositoryOf(input.repository);
+					if (repository === undefined) throw invalid("args", "rocket: name the repository as owner/name");
+					if (input.every !== "hours" && parseTime(input.at) === undefined)
+						throw invalid("args", "rocket: give the time as HH:MM");
+					if (!knownZone(input.zone)) throw invalid("args", "rocket: unknown time zone");
+					const before = store.automations.value.find((one) => one.id === input.id);
+					const when = { every: input.every, hours: input.hours, at: input.at, zone: input.zone };
+					const moved =
+						before === undefined ||
+						!before.enabled ||
+						before.every !== when.every ||
+						before.hours !== when.hours ||
+						before.at !== when.at ||
+						before.zone !== when.zone;
+					const one: Automation = {
+						id: before?.id ?? newId(),
+						workspace: input.workspace,
+						goal: input.goal.trim(),
+						repository,
+						model: input.model ?? before?.model ?? null,
+						owner: before?.owner ?? person,
+						...when,
+						enabled: input.enabled,
+						nextAt: !input.enabled ? 0 : moved ? nextRun(when, Date.now()) : before.nextAt,
+						lastAt: before?.lastAt ?? 0,
+						lastTask: before?.lastTask ?? "",
+						runs: before?.runs ?? 0,
+					};
+					await store.putAutomation(one, ctx);
+					return one;
+				},
+				removeAutomation: ({ id }, ctx) => store.dropAutomation({ id }, ctx),
+				runAutomation: ({ id }, ctx) => store.run({ id }, ctx),
+				createKey: ({ name, scope, workspace }, ctx) =>
+					store.createKey({ name, scope, workspace, owner: person }, ctx),
+				removeKey: ({ id }, ctx) => store.dropKey({ id }, ctx),
+			};
+		},
+		{ admit: ownersOnly },
+	);
+
+	// The HTTP API: the same loop for scripts and other tools. A key in `Authorization: Bearer` is the only way in; a
+	// key reaches the tasks of the place it was made for, and a `read` key changes nothing.
+	contribute(host, rocketPlugin.id("http-v1"), (self) => {
+		const runtime = self.registry(ServerRuntime);
+		const store = self.get(RocketStore, {});
+		const handler = async (request: HttpRequest, ctx: Context): Promise<HttpResponse> => {
+			const site = request.headers.get("sec-fetch-site");
+			if (site !== null && site !== "same-origin" && site !== "none")
+				return refuse(403, "cross_site", "Rocket's API is not for other sites' pages.");
+			const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+			if (token === undefined) return refuse(401, "no_key", "Send an API key as Authorization: Bearer <key>.");
+			const key = await store.verify({ token }, ctx);
+			if (!key.ok) return refuse(401, "bad_key", "That API key is unknown or was removed.");
+			const path = (request.params["*"] ?? "").split("/").filter((part) => part !== "");
+			const route = `${request.method.toUpperCase()} /${path.map((part, at) => (at === 1 ? ":id" : part)).join("/")}`;
+			const known = ENDPOINTS.find(([method, pattern]) => `${method} ${pattern}` === route);
+			if (known === undefined)
+				return refuse(404, "not_found", `No such endpoint: ${request.method} /${path.join("/")}`);
+			if (known[2] === "write" && key.scope !== "write")
+				return refuse(403, "read_only", "This key only reads. Make one that can write.");
+			const id = path[1] ?? "";
+			try {
+				return await runtime.value.host.root(async (root): Promise<HttpResponse> => {
+					const workspace = await placeOf(root, key.workspace);
+					switch (route) {
+						case "GET /tasks":
+							return answer(200, { data: await snapshots(root, workspace) });
+						case "GET /stats":
+							return answer(200, { data: statsOf(await snapshots(root, workspace), Date.now()) });
+						case "GET /tasks/:id":
+							return answer(200, { data: await snapshot(root, workspace, id) });
+						case "POST /tasks": {
+							const body = (await request.json()) as { goal?: unknown; repository?: unknown };
+							if (
+								typeof body?.goal !== "string" ||
+								body.goal.trim() === "" ||
+								typeof body.repository !== "string"
+							)
+								return refuse(400, "bad_request", "Give { goal, repository } as JSON.");
+							const made = await makeThing(
+								await root.get(Things, {}),
+								TaskKind,
+								{
+									workspace,
+									name: titleOf(body.goal),
+									input: { goal: body.goal, repository: body.repository },
+									by: { kind: "person", person: key.owner as PersonId },
+								},
+								root,
+							);
+							return answer(201, { data: await snapshot(root, workspace, made.thing) });
+						}
+						case "POST /tasks/:id/merge":
+						case "POST /tasks/:id/stop":
+							await act(root, workspace, id, route.endsWith("merge") ? "merge" : "stop");
+							return answer(200, { data: await snapshot(root, workspace, id) });
+						case "GET /automations":
+							return answer(200, {
+								data: store.automations.value.filter((one) => one.workspace === key.workspace),
+							});
+						default: {
+							const one = store.automations.value.find((other) => other.id === id);
+							if (one === undefined || one.workspace !== key.workspace)
+								return refuse(404, "not_found", "No such automation.");
+							return answer(201, { data: await store.run({ id }, root) });
+						}
+					}
+				}, ctx);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : "The request failed.";
+				return refuse(/no such|not found|can't be opened/i.test(message) ? 404 : 400, "failed", message);
+			}
+		};
+		const route = { public: true as const, handler };
+		self.contribute(Http, { routes: { [`GET ${base}/*`]: route, [`POST ${base}/*`]: route } });
+	});
 });

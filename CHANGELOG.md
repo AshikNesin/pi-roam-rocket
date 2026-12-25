@@ -1,3 +1,18 @@
+## [2.2.0]
+
+- Automations: tasks Rocket starts on a schedule (every day or weekday at a time in your time zone, or every few
+  hours), with Run now, Pause and Delete. The Pi's owner sets them up.
+- Stats: tasks, merges, first-review pass rate, median time to merge, and the tokens and cost of each task's sessions,
+  in all and by project. A task's page shows what it spent.
+- An HTTP API at `/x/rocket/v1` with `read` and `write` keys, stored as hashes and shown once.
+
+## [2.1.0]
+
+- A shell around the loop: Home (the composer, what is ready and working, a card per project), Feed (the tasks that
+  wait for a decision, with Merge and Stop on the card) and a sidebar that sorts tasks by where they stand, with search
+  and a project filter. `N` starts a task and `/` searches.
+- A task's page shows its title.
+
 ## [2.0.0]
 
 Rebuilt from first principles: one screen, one kind, three checks.
