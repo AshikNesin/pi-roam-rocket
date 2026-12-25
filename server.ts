@@ -48,6 +48,9 @@ import {
 	type FileDiff,
 	type Mode,
 	Mode as ModeSchema,
+	PIECE_BYTES,
+	Proof,
+	type ProofEntry,
 	REVIEW_ROUNDS,
 	RocketAdmin,
 	RocketRemote,
@@ -58,8 +61,9 @@ import {
 	type ToolAnswer,
 	Usage,
 } from "./contract.ts";
+import { addPiece, described, drop, folderOf, prune, readPiece } from "./evidence.ts";
 import { newId, placeOf, RocketStore, serveStore } from "./factory.ts";
-import { mergePr, parsePr, prChecks, prDiff, repositories } from "./github.ts";
+import { mergePr, parsePr, prChecks, prDiff, repositories, sameCommit } from "./github.ts";
 import { answerMcp, type Operation } from "./mcp.ts";
 import manifest from "./plugin.json" with { type: "json" };
 import { rocketPlugin } from "./plugin.ts";
@@ -102,6 +106,9 @@ const MOVING: Attention = { waiting: false, said: "", waitingAt: 0 };
 const ATTENTION = Object.keys(MOVING) as (keyof Attention)[];
 const QUIET: Activity = { doing: "" };
 const BUILT: Mode = { quick: false };
+const UNPROVEN: Proof = { proof: [] };
+/** The most hand-overs a task keeps: the last ones. */
+const PROOFS = 20;
 
 /** A repository as owner/name, from that or its GitHub address; undefined when it is neither. */
 function repositoryOf(given: string): string | undefined {
@@ -126,10 +133,10 @@ ${task.goal}
 How to work:
 1. Get the code: \`gh repo clone ${task.repository} repo\`, work inside it on a new branch. Read the repository's own instructions (AGENTS.md, CLAUDE.md, CONTRIBUTING, README) and follow them.
 2. Make the smallest change that fully does the task. Add or update tests that fail without it.
-3. Prove it. Run the repository's tests, linters and build, then run the real thing and exercise what you changed. Fix what fails. Never weaken, skip or delete a check to get green.
+3. Prove it. Run the repository's tests, linters and build, then run the real thing and exercise what you changed. Where the result can be seen, capture it: screenshots (before and after, when that tells more), or a short recording (MP4 or WebM, under a minute) of a flow or of motion, with what the machine or the repository has, such as Playwright. Keep these files out of the commit. Fix what fails. Never weaken, skip or delete a check to get green.
 4. Commit, push, and open a pull request with \`gh pr create\`. Its description says what changed and how you verified it.
 5. Wait for its checks with \`gh pr checks --watch\` and fix what fails.
-6. Call rocket__task__done with the pull request's URL. It is refused while checks are failing or running. A reviewer with fresh eyes then reads the pull request; findings come back to you as a message: fix them, push, and call rocket__task__done again.
+6. Call rocket__task__done with the pull request's URL, what you checked (each with the command or steps, and what came out), the pictures and recordings of it, and what you did not check. Your person reads that before merging: report only what you ran and saw. It is refused while checks are failing or running. A reviewer with fresh eyes then reads the pull request; findings come back to you as a message: fix them, push, and call rocket__task__done again.
 
 Where the task leaves a choice open, take the most reasonable reading and say so in the pull request. Do not merge. Stop only when truly blocked, and then say exactly what you need.`;
 }
@@ -158,7 +165,9 @@ Read it with \`gh pr diff ${pr}\`; check it out (\`gh repo clone ${task.reposito
 
 Fail it only for things that must change before a merge: it does not do the task, a bug or regression, a check weakened or skipped to get green, missing tests for new behaviour, a security problem, or changes the task did not ask for. Style and taste are not findings.
 
-Report with rocket__task__review: \`pass: true\` and empty findings, or \`pass: false\` and the findings, each with its file and line and what must change. Then end your turn.`;
+Run what you can rather than trust the builder's word: its tests, and the change itself. Where the result can be seen, look at it and capture your own screenshots or a short recording.
+
+Report with rocket__task__review: the commit you read (\`git rev-parse HEAD\`), what you checked and what you saw, your pictures and recordings, and \`pass: true\` with empty findings, or \`pass: false\` and the findings, each with its file and line and what must change. Then end your turn.`;
 }
 
 /** Sends `text` into `session` as Rocket; queued behind a running turn. */
@@ -229,6 +238,7 @@ async function withTask<T>(
 		task: TaskFields & Mode,
 		set: (change: TaskChange) => Promise<null>,
 		brief: () => Promise<string>,
+		prove: (entry: Omit<ProofEntry, "at">) => Promise<null>,
 	) => Promise<T>,
 ): Promise<T> {
 	const ref = await root.get(TaskKind.contract, { workspace, thing: thing as TaskId });
@@ -241,6 +251,7 @@ async function withTask<T>(
 			{ ...task, quick: read.quick.value },
 			(change) => ops.set(change, root),
 			() => ops.brief({}, root),
+			(entry) => ops.prove({ ...entry, at: Date.now() }, root),
 		);
 	} finally {
 		ref.release();
@@ -280,7 +291,7 @@ async function taskOf(
 }
 
 /** A task as the HTTP API gives it. */
-type Snapshot = Omit<TaskFields, "owner" | "model"> & Usage & Attention & Mode & { readonly id: string };
+type Snapshot = Omit<TaskFields, "owner" | "model"> & Usage & Attention & Mode & Proof & { readonly id: string };
 
 /** Reads a task whole, as the server. */
 async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Promise<Snapshot> {
@@ -295,7 +306,7 @@ async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Prom
 		} = Object.fromEntries(
 			[...FIELDS, ...SPENT, ...ATTENTION, "doing" as const].map((key) => [key, read[key].value]),
 		) as TaskFields & Usage & Attention & Activity;
-		return { id: thing, ...task, quick: read.quick.value };
+		return { id: thing, ...task, quick: read.quick.value, proof: read.proof.value };
 	} finally {
 		ref.release();
 	}
@@ -383,14 +394,17 @@ export default defineFacet((host) => {
 
 	const How = rocketPlugin.thingValue(TaskKind, "mode", { version: 1, schema: ModeSchema, empty: BUILT });
 
+	const Shown = rocketPlugin.thingValue(TaskKind, "proof", { version: 1, schema: Proof, empty: UNPROVEN });
+
 	thingServer(host, TaskKind, {
-		values: [Info, Spent, Call, Now, How],
+		values: [Info, Spent, Call, Now, How, Shown],
 		implement: ({ thing, self }) => {
 			const info = Info.at(self, thing);
 			const spent = Spent.at(self, thing);
 			const attention = Call.at(self, thing);
 			const activity = Now.at(self, thing);
 			const mode = How.at(self, thing);
+			const shown = Shown.at(self, thing);
 			const store = self.get(RocketStore, {});
 			/** Tells the person's phone, if Pushover is set up; never holds the task up. */
 			const phone = (what: string, words: string, ctx: Root) =>
@@ -418,6 +432,13 @@ export default defineFacet((host) => {
 				...calls,
 				doing: () => self.derive([activity.value], ([now]) => now.doing),
 				quick: () => self.derive([mode.value], ([now]) => now.quick),
+				proof: () => self.derive([shown.value], ([now]) => now.proof),
+				prove: async (entry, ctx) => {
+					await shown.update((now) => ({ proof: [...now.proof, entry].slice(-PROOFS) }), ctx);
+					const named = new Set(shown.value.value.proof.flatMap((one) => one.seen.map(({ id }) => id)));
+					await prune(folderOf(runtime.value.dataDir, thing), named);
+					return null;
+				},
 				spend: async ({ tokens, micros, doing }, ctx) => {
 					if (tokens > 0 || micros > 0)
 						await spent.update(
@@ -451,6 +472,14 @@ export default defineFacet((host) => {
 					if (pr === undefined) return [];
 					return drawDiff(await prDiff(pr.repository, pr.number));
 				},
+				evidence: async ({ id, from }) => {
+					const named = shown.value.value.proof.some((one) => one.seen.some((file) => file.id === id));
+					const piece = named
+						? await readPiece(folderOf(runtime.value.dataDir, thing), id, from, PIECE_BYTES)
+						: undefined;
+					if (piece === undefined) throw invalid("args", "rocket: that file is not kept");
+					return piece;
+				},
 				merge: async (_args, ctx) => {
 					const task = info.value.value;
 					const pr = parsePr(task.pr);
@@ -464,10 +493,18 @@ export default defineFacet((host) => {
 						return null;
 					}
 					if (task.status !== "ready" || pr === undefined) throw invalid("args", "rocket: nothing to merge yet");
+					// What merges is what was reviewed: GitHub refuses it when something was pushed since.
+					const reviewed = shown.value.value.proof.findLast((one) => one.by === "reviewer")?.commit ?? "";
 					try {
-						await mergePr(pr.repository, pr.number);
+						await mergePr(pr.repository, pr.number, reviewed);
 					} catch (error) {
-						throw invalid("args", `rocket: GitHub refused the merge: ${String((error as Error).message)}`);
+						const why = String((error as Error).message);
+						throw invalid(
+							"args",
+							/head (branch|commit|sha)[^\n]*(modified|match|expected)/i.test(why)
+								? "rocket: the pull request changed after its review. Ask the builder to hand it over again."
+								: `rocket: GitHub refused the merge: ${why}`,
+						);
 					}
 					await info.update((now) => ({ ...now, status: "merged" as const, note: "" }), ctx);
 					await spent.update((now) => ({ ...now, endedAt: Date.now() }), ctx);
@@ -540,6 +577,10 @@ export default defineFacet((host) => {
 				}
 			});
 		},
+		/** Its pictures and recordings go with it. */
+		deleted: async (thing, ctx) => {
+			await (await ctx.get(RocketStore, {})).forget({ task: thing }, ctx);
+		},
 	});
 
 	host.serve(
@@ -611,71 +652,143 @@ export default defineFacet((host) => {
 						}
 						return null;
 					}),
-				done: ({ pr: url }, ctx) =>
+				keep: (piece, ctx) =>
+					asServer(ctx, async (root): Promise<ToolAnswer> => {
+						const found = await working(root);
+						if (found === null) return no("This session works for no Rocket task.");
+						const why = await addPiece(folderOf(runtime.value.dataDir, found.thing), piece);
+						return why === undefined ? { ok: true, message: "" } : no(why);
+					}),
+				done: ({ pr: url, checked, seen: files, untested }, ctx) =>
 					asServer(ctx, async (root): Promise<ToolAnswer> => {
 						const found = await taskOf(root, session, "session");
 						if (found === undefined) return no("This session builds no Rocket task.");
-						return withTask(root, found.workspace, found.thing, async (task, set) => {
-							if (task.status === "merged") return no("This task is merged already.");
-							const pr = parsePr(url);
-							if (pr === undefined)
-								return no("Give the pull request's URL (https://github.com/owner/name/pull/1).");
-							if (pr.repository.toLowerCase() !== task.repository.toLowerCase())
-								return no(`The pull request must be in ${task.repository}.`);
-							let seen: Awaited<ReturnType<typeof prChecks>>;
-							try {
-								seen = await prChecks(pr.repository, pr.number);
-							} catch (error) {
-								return no(`Rocket could not read the pull request: ${String((error as Error).message)}`);
-							}
-							if (!seen.open) return no("That pull request is not open.");
-							if (seen.checks === "failed")
-								return no("Its checks are failing. Read them with `gh pr checks`, fix, push, then call again.");
-							if (seen.checks === "pending")
-								return no(
-									`Its checks are still running. Wait with \`gh pr checks ${url} --watch\`, then call again.`,
+						const answer = await withTask(
+							root,
+							found.workspace,
+							found.thing,
+							async (task, set, _brief, prove) => {
+								if (task.status === "merged") return no("This task is merged already.");
+								const pr = parsePr(url);
+								if (pr === undefined)
+									return no("Give the pull request's URL (https://github.com/owner/name/pull/1).");
+								if (pr.repository.toLowerCase() !== task.repository.toLowerCase())
+									return no(`The pull request must be in ${task.repository}.`);
+								let seen: Awaited<ReturnType<typeof prChecks>>;
+								try {
+									seen = await prChecks(pr.repository, pr.number);
+								} catch (error) {
+									return no(`Rocket could not read the pull request: ${String((error as Error).message)}`);
+								}
+								if (!seen.open) return no("That pull request is not open.");
+								if (seen.checks === "failed")
+									return no(
+										"Its checks are failing. Read them with `gh pr checks`, fix, push, then call again.",
+									);
+								if (seen.checks === "pending")
+									return no(
+										`Its checks are still running. Wait with \`gh pr checks ${url} --watch\`, then call again.`,
+									);
+								if (checked.length === 0)
+									return no(
+										"Say what you checked: for each thing, the command or steps and what came out. Your person reads it before merging.",
+									);
+								await halt(root, task.reviewer);
+								// A round counts the reviewer sending it back; a person stepping in starts the count again.
+								const round =
+									task.status === "working" ? task.round + 1 : task.status === "reviewing" ? task.round : 1;
+								await prove({
+									by: "builder",
+									round,
+									pass: true,
+									commit: seen.commit,
+									checked,
+									seen: await described(folderOf(runtime.value.dataDir, found.thing), files),
+									untested: untested.trim(),
+									findings: "",
+									github: [...seen.github],
+								});
+								await startSession(
+									root,
+									found.workspace,
+									task,
+									`Review: ${titleOf(task.goal)}`,
+									reviewerPrompt(task, url),
+									(reviewer) => set({ pr: url, reviewer, status: "reviewing", round, note: "" }),
 								);
-							await halt(root, task.reviewer);
-							// A round counts the reviewer sending it back; a person stepping in starts the count again.
-							const round =
-								task.status === "working" ? task.round + 1 : task.status === "reviewing" ? task.round : 1;
-							await startSession(
-								root,
-								found.workspace,
-								task,
-								`Review: ${titleOf(task.goal)}`,
-								reviewerPrompt(task, url),
-								(reviewer) => set({ pr: url, reviewer, status: "reviewing", round, note: "" }),
-							);
-							return {
-								ok: true,
-								message: "A reviewer is reading it. End your turn; findings arrive as a message.",
-							};
-						});
+								return {
+									ok: true,
+									message: "A reviewer is reading it. End your turn; findings arrive as a message.",
+								};
+							},
+						);
+						if (!answer.ok) await drop(folderOf(runtime.value.dataDir, found.thing), files);
+						return answer;
 					}),
-				review: ({ pass, findings }, ctx) =>
+				review: ({ pass, commit, checked, seen: files, findings }, ctx) =>
 					asServer(ctx, async (root): Promise<ToolAnswer> => {
 						const found = await taskOf(root, session, "reviewer");
 						if (found === undefined) return no("This session reviews no Rocket task.");
-						return withTask(root, found.workspace, found.thing, async (task, set) => {
-							if (pass) {
-								await set({ status: "ready", reviewer: "", note: "" });
-								return { ok: true, message: "Recorded: passed." };
-							}
-							if (findings.trim() === "") return no("Say what must change, or pass it.");
-							if (task.round >= REVIEW_ROUNDS) {
-								const note = `The reviewer still objects after ${REVIEW_ROUNDS} rounds:\n${findings.trim()}`;
-								await set({ status: "ready", reviewer: "", note });
-							} else {
-								await set({ status: "working", reviewer: "", note: findings.trim() });
-								await tell(
-									root,
-									task.session,
-									`The reviewer found things that must change before this can merge:\n\n${findings.trim()}\n\nFix each one (or say in the pull request why it is wrong), push, wait for the checks, and call rocket__task__done again.`,
-								);
-							}
-							return { ok: true, message: "Recorded: sent back." };
-						});
+						const answer = await withTask(
+							root,
+							found.workspace,
+							found.thing,
+							async (task, set, _brief, prove) => {
+								if (!pass && findings.trim() === "") return no("Say what must change, or pass it.");
+								if (pass && checked.length === 0)
+									return no(
+										"Say what you checked, how, and what you saw: your person reads it before merging.",
+									);
+								const pr = parsePr(task.pr);
+								if (pr === undefined) return no("The task has no pull request.");
+								let seen: Awaited<ReturnType<typeof prChecks>>;
+								try {
+									seen = await prChecks(pr.repository, pr.number);
+								} catch (error) {
+									return no(`Rocket could not read the pull request: ${String((error as Error).message)}`);
+								}
+								// The verdict is on the commit that would merge, not one from before a later push.
+								if (seen.commit !== "" && !sameCommit(commit, seen.commit))
+									return no(
+										`The pull request is at ${seen.commit} now, not ${commit}. Check that commit out, read what changed, then report on it.`,
+									);
+								if (pass && seen.checks !== "passed")
+									return no(
+										seen.checks === "failed"
+											? "Its checks are failing on GitHub: that is a finding, not a pass."
+											: `Its checks are still running. Wait with \`gh pr checks ${task.pr} --watch\`, then report again.`,
+									);
+								await prove({
+									by: "reviewer",
+									round: task.round,
+									pass,
+									commit: seen.commit,
+									checked,
+									seen: await described(folderOf(runtime.value.dataDir, found.thing), files),
+									untested: "",
+									findings: pass ? "" : findings.trim(),
+									github: [...seen.github],
+								});
+								if (pass) {
+									await set({ status: "ready", reviewer: "", note: "" });
+									return { ok: true, message: "Recorded: passed." };
+								}
+								if (task.round >= REVIEW_ROUNDS) {
+									const note = `The reviewer still objects after ${REVIEW_ROUNDS} rounds:\n${findings.trim()}`;
+									await set({ status: "ready", reviewer: "", note });
+								} else {
+									await set({ status: "working", reviewer: "", note: findings.trim() });
+									await tell(
+										root,
+										task.session,
+										`The reviewer found things that must change before this can merge:\n\n${findings.trim()}\n\nFix each one (or say in the pull request why it is wrong), push, wait for the checks, and call rocket__task__done again.`,
+									);
+								}
+								return { ok: true, message: "Recorded: sent back." };
+							},
+						);
+						if (!answer.ok) await drop(folderOf(runtime.value.dataDir, found.thing), files);
+						return answer;
 					}),
 			};
 		},
@@ -700,6 +813,10 @@ export default defineFacet((host) => {
 		);
 	};
 	const base = rocketPlugin.route("v1");
+	// A proof's pictures and recordings show from blobs the page made of bytes it read from the task.
+	contribute(host, rocketPlugin.id("proof-media"), (self) =>
+		self.contribute(Http, { csp: { "img-src": ["blob:"], "media-src": ["blob:"] } }),
+	);
 
 	host.serve(
 		RocketAdmin,
@@ -803,7 +920,10 @@ export default defineFacet((host) => {
 						case "tasks.list": {
 							const all = await snapshots(root, workspace);
 							const only = typeof args.repository === "string" ? args.repository.toLowerCase() : null;
-							return only === null ? all : all.filter((one) => one.repository.toLowerCase() === only);
+							// A task's proof is long: it comes with the task read on its own.
+							return all
+								.filter((one) => only === null || one.repository.toLowerCase() === only)
+								.map(({ proof: _proof, ...one }) => one);
 						}
 						case "stats":
 							return statsOf(await snapshots(root, workspace), Date.now());

@@ -2,6 +2,7 @@
 // store on the server, so there is one clock however many pages are open.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { rm } from "node:fs/promises";
 import {
 	arr,
 	BACKGROUND_CONTEXT,
@@ -25,6 +26,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { ApiKey, Automation, Failure, Project, Scope, TaskKind } from "./contract.ts";
+import { folderOf } from "./evidence.ts";
 import { rocketPlugin } from "./plugin.ts";
 import { nextRun } from "./schedule.ts";
 
@@ -68,7 +70,7 @@ const Sent = obj({ ok: bool(), message: str() });
 const Verified = obj({ ok: bool(), id: str(), scope: Scope, workspace: str(), owner: str() });
 
 export const RocketStore = rocketPlugin.local("store", {
-	version: 4,
+	version: 5,
 	params: {},
 	members: {
 		automations: arr(Automation),
@@ -91,6 +93,8 @@ export const RocketStore = rocketPlugin.local("store", {
 		pushover: bool(),
 		setPushover: method(Pushover, nul()),
 		removePushover: method(obj({}), nul()),
+		/** Removes the pictures and recordings kept for a task that is gone. */
+		forget: method(obj({ task: str() }), nul()),
 		/** Sends a Pushover notification, if Pushover is set up; never throws. */
 		push: method(obj({ title: str(), message: str() }), Sent),
 	},
@@ -315,6 +319,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			removePushover: async (_args, ctx) => {
 				await self.tx((tx) => tx.delete(settingsTable, { id: "pushover" }), ctx);
 				pushover.set(null);
+				return null;
+			},
+			forget: async ({ task }) => {
+				await rm(folderOf(runtime.value.dataDir, task), { recursive: true, force: true });
 				return null;
 			},
 			push: ({ title, message }) => push(title, message),

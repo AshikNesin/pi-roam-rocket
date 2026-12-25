@@ -58,6 +58,43 @@ const bash = (command: string) => callAnswer("bash", { command });
 /** A tool that Pi Roam offers through its scripts, as a model calls it. */
 const script = (tool: string, args: object) =>
 	callAnswer("codemode", { code: `return await tools.${tool}(${JSON.stringify(args)});` });
+/** The pull requests' last commit, as the stand-in for gh gives it, and what the agents say they checked. */
+const HEAD = "9f2c41d07be1a4c2d8e35f60718293a4b5c6d7e8";
+const evidence = (name: string) => join(import.meta.dirname, "evidence", name);
+const BUILT = {
+	files: [
+		{ path: evidence("before.png"), caption: "Before: the same event, sent again, charges twice." },
+		{ path: evidence("after.png"), caption: "After: it is recognised and charges nothing." },
+		{ path: evidence("retry.webm"), caption: "Sending the event again three times." },
+	],
+	checked: [
+		{
+			what: "The same event delivered twice charges once.",
+			how: "npm test",
+			saw: "Tests  48 passed (48)",
+		},
+		{
+			what: "The new test fails without the change.",
+			how: "git stash -- src && npm test -- charge",
+			saw: "expected 4200, received 8400",
+		},
+	],
+	untested: "A webhook from the live payment provider. The tests use the ledger in memory.",
+};
+const PASS = {
+	files: [],
+	pass: true,
+	commit: HEAD,
+	checked: [
+		{ what: "The tests pass on a fresh checkout.", how: "npm test", saw: "Tests  48 passed (48)" },
+		{
+			what: "A repeated event returns before the ledger is touched.",
+			how: "Read src/webhooks/charge.ts:4-10",
+			saw: "",
+		},
+	],
+	findings: "",
+};
 /** The other tasks on the board, each held where it should be seen. */
 const OTHERS = [
 	{ goal: "Search feels instant on the phone.", repository: "acme/shop-mobile", pr: 12, builds: false, passes: false },
@@ -70,13 +107,13 @@ const SCRIPTS: readonly (readonly [readonly string[], readonly string[]])[] = [
 	...OTHERS.flatMap(({ goal, repository, pr, builds, passes }) => [
 		[
 			["You are reviewing", goal],
-			[...(passes ? [] : [bash(held)]), script("rocket__task__review", { pass: true, findings: "" }), "Approved."],
+			[...(passes ? [] : [bash(held)]), script("rocket__task__review", PASS), "Approved."],
 		] as const,
 		[
 			[goal],
 			[
 				...(builds ? [] : [bash(held)]),
-				script("rocket__task__done", { pr: `https://github.com/${repository}/pull/${pr}` }),
+				script("rocket__task__done", { pr: `https://github.com/${repository}/pull/${pr}`, ...BUILT }),
 				"Up for review.",
 			],
 		] as const,
@@ -86,7 +123,7 @@ const SCRIPTS: readonly (readonly [readonly string[], readonly string[]])[] = [
 		[
 			bash(`gh pr diff ${PR}`),
 			bash("npm test"),
-			script("rocket__task__review", { pass: true, findings: "" }),
+			script("rocket__task__review", PASS),
 			"Approved. A repeated event returns before the ledger is touched, and the new test fails without the change.",
 		],
 	],
@@ -117,7 +154,7 @@ const SCRIPTS: readonly (readonly [readonly string[], readonly string[]])[] = [
 			callAnswer("write", { path: "repo/test/charge.test.ts", content: TEST }),
 			bash("cd repo && npm test"),
 			bash("cd repo && git add -A && git commit -qm 'Charge once per webhook event' && gh pr create --fill"),
-			script("rocket__task__done", { pr: PR }),
+			script("rocket__task__done", { pr: PR, ...BUILT }),
 			"The webhook now charges once per event. All 48 tests pass, and pull request #7 is up for review.",
 		],
 	],
@@ -161,7 +198,7 @@ await executable(
 	`case "$1 $2" in
 "repo clone") sleep 0.5; rm -rf "$4"; cp -r "${scratch}/origin" "$4" && cd "$4" && git init -q && git config user.name film && git config user.email film@example.com && git add -A && git commit -qm start && echo "Cloning into '$4'..." ;;
 "pr create") git diff HEAD~1 > "${scratch}/patch"; echo "${PR}" ;;
-"pr view") echo '{"state":"OPEN","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
+"pr view") echo '{"state":"OPEN","headRefOid":"${HEAD}","statusCheckRollup":[{"name":"test","conclusion":"SUCCESS"},{"name":"lint","conclusion":"SUCCESS"},{"name":"build","conclusion":"SUCCESS"}]}' ;;
 "pr diff") cat "${scratch}/patch" ;;
 "pr merge") echo merged ;;
 api*) cat "${scratch}/repos.json" ;;
@@ -305,6 +342,19 @@ try {
 		`document.querySelector("[data-rocket-diff] > div")?.shadowRoot?.textContent.includes("idempotencyKey")`,
 	);
 	await shoot("d-diff", { merge: "[data-rocket-merge]" }, 600);
+	await browser.click("[data-rocket-proof-tab]");
+	await shows(`[data-rocket-review="pass"]`);
+	await browser.wait(
+		`[...document.querySelectorAll("[data-rocket-shown] img")].filter((one) => one.naturalWidth > 0).length === 2`,
+	);
+	await browser.click("[data-rocket-play]");
+	await browser.wait(`(document.querySelector("[data-rocket-shown] video")?.currentTime ?? 0) > 2`);
+	await away();
+	await shoot("r-proof", {}, 600);
+	await browser.click("[data-rocket-diff-tab]");
+	await browser.wait(
+		`document.querySelector("[data-rocket-diff] > div")?.shadowRoot?.textContent.includes("idempotencyKey")`,
+	);
 	await browser.click("[data-rocket-merge]");
 	await shows(`[data-rocket-open="merged"]`);
 	await shoot("d-merged", { status: "[data-rocket-status]" }, 600);

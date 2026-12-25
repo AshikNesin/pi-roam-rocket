@@ -1,3 +1,12 @@
+## [2.15.0]
+
+- Each task has a **Proof** page, with its own address: what was asked, screenshots and recordings of it working, what
+  the builder ran and saw, what it did not test, GitHub's checks by name, and every review round with its findings.
+- Agents must say what they checked to hand work over, and attach pictures (PNG, JPEG, WebP, GIF) and recordings (MP4,
+  WebM), up to 12 files of 50 MB each. Rocket keeps its own copies until the task is removed.
+- A review counts only for the pull request's latest commit, and Merge merges only the commit that was reviewed.
+- `GET /tasks/:id` and the MCP tool `get_task` include the proof.
+
 ## [2.14.1]
 
 - The composer's model selector lists the Pi's models again on Home and in the automation form. It asked about a place

@@ -2,6 +2,7 @@
 // builder, `done` starts a fresh reviewer, findings go back to the builder, a pass makes it ready, a person merges.
 
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -31,6 +32,8 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import {
 	type Automation,
+	PIECE_BYTES,
+	type Proof,
 	REVIEW_ROUNDS,
 	RocketAdmin,
 	RocketRemote,
@@ -40,7 +43,7 @@ import {
 } from "../contract.ts";
 import { doingOf } from "../doing.ts";
 import { due } from "../factory.ts";
-import { checksOf, parsePr } from "../github.ts";
+import { checksOf, parsePr, sameCommit } from "../github.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
@@ -52,6 +55,9 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PR = "https://github.com/acme/shop/pull/7";
 
 it("reads a pull request's URL and its checks", () => {
+	assert.equal(sameCommit("9f2c41d", "9f2c41d07be1"), true);
+	assert.equal(sameCommit("9f2c41e", "9f2c41d07be1"), false);
+	assert.equal(sameCommit("9f", "9f2c41d07be1"), false);
 	assert.deepEqual(parsePr(PR), { repository: "acme/shop", number: 7 });
 	assert.equal(parsePr("https://github.com/acme/shop/issues/7"), undefined);
 	assert.equal(checksOf([]), "passed");
@@ -95,10 +101,27 @@ async function as<T>(who: PiRoamPrincipal, fn: (ctx: Ctx<PiRoamPrincipal>) => Pr
 	return (await t.client(who, context)).root(fn, context);
 }
 const agent = (session: string) => ({ kind: "worker", session: session as SessionId }) as const;
-const done = (session: string, pr = PR) =>
-	as(agent(session), async (ctx) => (await ctx.get(RocketRemote, {})).done({ pr }, ctx));
-const review = (session: string, pass: boolean, findings = "") =>
-	as(agent(session), async (ctx) => (await ctx.get(RocketRemote, {})).review({ pass, findings }, ctx));
+const RAN = [{ what: "The tests pass.", how: "npm test", saw: "48 passed" }];
+/** A picture's first bytes, and more than one piece of them. */
+const PICTURE = new Uint8Array(PIECE_BYTES + 10).fill(7);
+PICTURE.set([0x89, 0x50, 0x4e, 0x47]);
+const keep = (session: string, id: string, bytes = PICTURE) =>
+	as(agent(session), async (ctx) => {
+		const remote = await ctx.get(RocketRemote, {});
+		for (let at = 0; ; at += PIECE_BYTES) {
+			const last = at + PIECE_BYTES >= bytes.length;
+			const answer = await remote.keep({ id, at, bytes: bytes.slice(at, at + PIECE_BYTES), last }, ctx);
+			if (last || !answer.ok) return answer;
+		}
+	});
+const done = (session: string, pr = PR, checked = RAN, seen: { id: string; caption: string }[] = []) =>
+	as(agent(session), async (ctx) =>
+		(await ctx.get(RocketRemote, {})).done({ pr, checked, seen, untested: "Real webhooks." }, ctx),
+	);
+const review = (session: string, pass: boolean, findings = "", checked = RAN) =>
+	as(agent(session), async (ctx) =>
+		(await ctx.get(RocketRemote, {})).review({ pass, findings, checked, seen: [], commit: "0123456789" }, ctx),
+	);
 
 /** Runs `fn` on the task as `who` sees it. */
 async function onTask<T>(
@@ -187,6 +210,11 @@ it("carries a task from its goal through review rounds to a person's merge", asy
 	assert.match((await done(started.session, "https://github.com/acme/other/pull/1")).message, /acme\/shop/);
 	assert.equal((await read(task)).status, "working");
 
+	// Nor without saying what it checked: that is what the person reads before merging.
+	assert.match((await done(started.session, PR, [])).message, /what you checked/);
+	const proof = () => onTask("server", task, ({ read: now }) => now.proof.value as Proof["proof"]);
+	assert.deepEqual(await proof(), []);
+
 	// Done: a fresh reviewer session starts.
 	assert.equal((await done(started.session)).ok, true);
 	let state = await read(task);
@@ -212,10 +240,26 @@ it("carries a task from its goal through review rounds to a person's merge", asy
 	await done(state.session);
 	state = await read(task);
 	assert.equal(state.round, 2);
+	assert.match((await review(state.reviewer, true, "", [])).message, /what you checked/);
 	await review(state.reviewer, true);
 	state = await read(task);
 	assert.equal(state.status, "ready");
 	assert.equal(state.note, "");
+
+	// Every hand-over is kept, the findings of an earlier round too.
+	const kept = await proof();
+	assert.deepEqual(
+		kept.map((one) => [one.by, one.round, one.pass]),
+		[
+			["builder", 1, true],
+			["reviewer", 1, false],
+			["builder", 2, true],
+			["reviewer", 2, true],
+		],
+	);
+	assert.match(kept[1]!.findings, /idempotency/);
+	assert.deepEqual(kept[2]!.checked, RAN);
+	assert.equal(kept[2]!.untested, "Real webhooks.");
 	await merge(task);
 	assert.equal((await read(task)).status, "merged");
 	assert.equal((await done(state.session)).ok, false);
@@ -327,6 +371,36 @@ const admin = <T>(
 	// biome-ignore lint/suspicious/noExplicitAny: the test calls the owner's remote loosely
 	fn: (remote: any, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
 ) => as(who, async (ctx) => fn(await ctx.get(RocketAdmin, {}), ctx));
+
+it("keeps the pictures a hand-over brings, and nothing else", async () => {
+	const { task, state } = await start();
+	const id = randomUUID();
+	assert.match((await keep(state.session, randomUUID(), new Uint8Array([60, 104, 116]))).message, /Only pictures/);
+	assert.match((await keep(state.session, "../../escape")).message, /no file's id/);
+	const evidence = (file: string, from: number) =>
+		onTask(owner, task, ({ read: now }, ctx) =>
+			(now.evidence as (args: object, ctx: unknown) => Promise<{ bytes: Uint8Array; size: number }>)(
+				{ id: file, from },
+				ctx,
+			),
+		);
+
+	// A refused hand-over keeps nothing; a taken one keeps what it names, for the page to read back whole.
+	assert.equal((await keep(state.session, id)).ok, true);
+	await done(state.session, PR, [], [{ id, caption: "" }]);
+	await assert.rejects(evidence(id, 0), /not kept/);
+	assert.equal((await keep(state.session, id)).ok, true);
+	const stray = randomUUID();
+	await keep(state.session, stray);
+	assert.equal((await done(state.session, PR, RAN, [{ id, caption: "After" }])).ok, true);
+	const first = await evidence(id, 0);
+	const rest = await evidence(id, first.bytes.length);
+	assert.equal(first.size, PICTURE.length);
+	assert.deepEqual(Buffer.concat([first.bytes, rest.bytes]), Buffer.from(PICTURE));
+	await assert.rejects(evidence(stray, 0), /not kept/);
+	const [entry] = await onTask("server", task, ({ read: now }) => now.proof.value as Proof["proof"]);
+	assert.deepEqual(entry!.seen, [{ id, caption: "After", type: "image/png", size: PICTURE.length }]);
+});
 
 it("hears from a real session's model step what it used", async () => {
 	const { task } = await start();

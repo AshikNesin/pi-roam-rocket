@@ -3,6 +3,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { GitHubCheck } from "./contract.ts";
 
 const exec = promisify(execFile);
 
@@ -36,22 +37,57 @@ export function checksOf(states: readonly string[]): "passed" | "failed" | "pend
 	return "pending";
 }
 
-/** Whether the pull request is open, and what its checks say. Throws gh's own words when it can't be read. */
-export async function prChecks(
-	repository: string,
-	number: number,
-): Promise<{ open: boolean; checks: "passed" | "failed" | "pending" }> {
-	if (offline()) return { open: true, checks: "passed" };
-	const out = await gh(["pr", "view", String(number), "--repo", repository, "--json", "state,statusCheckRollup"]);
+/** A pull request as it is now. */
+export type PullRequest = {
+	readonly open: boolean;
+	readonly checks: "passed" | "failed" | "pending";
+	/** Its last commit; "" when GitHub is left alone. */
+	readonly commit: string;
+	readonly github: readonly GitHubCheck[];
+};
+
+/** Whether the pull request is open, its last commit, and what its checks say. Throws gh's own words when it can't be read. */
+export async function prChecks(repository: string, number: number): Promise<PullRequest> {
+	if (offline()) return { open: true, checks: "passed", commit: "", github: [] };
+	const out = await gh([
+		"pr",
+		"view",
+		String(number),
+		"--repo",
+		repository,
+		"--json",
+		"state,headRefOid,statusCheckRollup",
+	]);
 	const data = JSON.parse(out) as {
 		state?: string;
-		statusCheckRollup?: { conclusion?: string; status?: string; state?: string }[];
+		headRefOid?: string;
+		statusCheckRollup?: {
+			name?: string;
+			context?: string;
+			conclusion?: string;
+			status?: string;
+			state?: string;
+			detailsUrl?: string;
+			targetUrl?: string;
+		}[];
 	};
-	const rows = data.statusCheckRollup ?? [];
+	const github = (data.statusCheckRollup ?? []).map((row) => ({
+		name: String(row.name || row.context || "check"),
+		state: String(row.conclusion || row.state || row.status || ""),
+		url: String(row.detailsUrl || row.targetUrl || ""),
+	}));
 	return {
 		open: data.state === "OPEN",
-		checks: checksOf(rows.map((row) => String(row.conclusion || row.state || row.status || ""))),
+		checks: checksOf(github.map((row) => row.state)),
+		commit: data.headRefOid ?? "",
+		github,
 	};
+}
+
+/** Whether `given` (a commit's id, or its first seven letters or more) names `commit`. */
+export function sameCommit(given: string, commit: string): boolean {
+	const short = given.trim().toLowerCase();
+	return short.length >= 7 && commit.toLowerCase().startsWith(short);
 }
 
 /** The pull request's diff as a patch. */
@@ -60,10 +96,19 @@ export async function prDiff(repository: string, number: number): Promise<string
 	return gh(["pr", "diff", String(number), "--repo", repository]);
 }
 
-/** Squash-merges the pull request and deletes its branch. */
-export async function mergePr(repository: string, number: number): Promise<void> {
+/** Squash-merges the pull request and deletes its branch; refused by GitHub when `commit` ("" for any) is no longer its last. */
+export async function mergePr(repository: string, number: number, commit: string): Promise<void> {
 	if (offline()) return;
-	await gh(["pr", "merge", String(number), "--repo", repository, "--squash", "--delete-branch"]);
+	await gh([
+		"pr",
+		"merge",
+		String(number),
+		"--repo",
+		repository,
+		"--squash",
+		"--delete-branch",
+		...(commit !== "" ? ["--match-head-commit", commit] : []),
+	]);
 }
 
 /** A repository the Pi's GitHub sign-in can reach. */

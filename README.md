@@ -43,12 +43,26 @@ goal ──▶ Building ──done──▶ In review ──pass──▶ Ready 
 - **Building.** A Pi Roam session clones the repository, makes the change with tests, runs the repository's checks,
   opens a pull request and waits for its CI.
 - **Done.** The builder says it is done by calling a tool. The server then asks GitHub for the pull request's checks
-  and refuses while they are failing or still running.
+  and refuses while they are failing or still running. It also refuses until the builder lists what it checked.
 - **In review.** A new session, which has not seen the builder's conversation, reads the pull request against the goal.
-  Its findings go back to the builder. After 3 rounds the task comes to you with the open findings shown.
-- **Merge.** Only a person can merge. An agent cannot, and a builder cannot review its own work.
+  It must review the latest commit. Its findings go back to the builder. After 3 rounds the task comes to you with the open findings shown.
+- **Merge.** Only a person can merge. An agent cannot, and a builder cannot review its own work. If someone pushed after
+  the review, GitHub refuses the merge.
 
 ![A task's diff with Merge](docs/screenshots/diff.webp)
+
+### Proof
+
+Each task has a Proof page with its own address. It shows:
+
+- Screenshots and recordings the agents took of the change working.
+- What the builder ran, what came out, and what it did not test.
+- GitHub's checks by name, or that the repository has none.
+- Every review round: the verdict, what the reviewer checked, and its findings.
+
+What the agents checked is their own report. The checks come from GitHub.
+
+![A task's Proof page](docs/screenshots/proof.webp)
 
 ## Quick tasks
 
@@ -155,7 +169,7 @@ curl https://your-pi.example/x/rocket/v1/tasks \
 | --- | --- | --- |
 | `GET /tasks` | read | Lists tasks, newest first. `?repository=owner/name` limits it to one project. |
 | `POST /tasks` | write | Starts a task: `{ goal, repository }`. With `quick: true` the repository is optional. |
-| `GET /tasks/:id` | read | Reads one task. |
+| `GET /tasks/:id` | read | Reads one task, with its proof. |
 | `POST /tasks/:id/reply` | write | Sends `{ text }` to the task's agent. |
 | `POST /tasks/:id/merge` | write | Merges a ready task's pull request. Closes a quick task. |
 | `POST /tasks/:id/stop` | write | Stops a task's sessions. |
@@ -224,9 +238,10 @@ Options for the browser test:
 | `mcp.ts` | The MCP tools and JSON-RPC answers. |
 | `factory.ts` | Stored data: automations, API keys, project instructions, Pushover. |
 | `worker.ts` | The two tools the agents call. |
+| `evidence.ts` | The screenshots and recordings kept for each task. |
 | `github.ts` | Every call to `gh`. |
 | `draw-diff.mjs` | Draws a pull request's diff with [Diffs](https://diffs.com) (`@pierre/diffs`). |
-| `app.tsx`, `views.tsx`, `palette.tsx`, `repo-picker.tsx` | The app's pages. |
+| `app.tsx`, `views.tsx`, `proof.tsx`, `palette.tsx`, `repo-picker.tsx` | The app's pages. |
 | `app.module.css` | Its styles. |
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md).
