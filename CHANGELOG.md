@@ -1,3 +1,11 @@
+## [2.3.0]
+
+- A task whose builder or reviewer ends its turn without handing over now shows as **Waiting on you**, with the turn's
+  last words and a reply box on its Feed card and its page.
+- What needs you is counted in the tab's title; browser notifications are opt-in from the status line.
+- An automation whose run could not start is noted on its row and in the Feed.
+- Board: every task in the column of where it stands.
+
 ## [2.2.0]
 
 - Automations: tasks Rocket starts on a schedule (every day or weekday at a time in your time zone, or every few

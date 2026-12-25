@@ -24,6 +24,7 @@ import {
 	useHeldEach,
 	useThings,
 	useWorkspace,
+	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
@@ -33,7 +34,7 @@ import { type Attention, type FileDiff, type Status, type TaskFields, TaskKind, 
 import { costText, tokensText } from "./stats.ts";
 import { ApiView, Automations, type Failed, StatsView, useFailures } from "./views.tsx";
 
-const VIEWS = ["home", "feed", "automations", "stats", "api"] as const;
+const VIEWS = ["home", "feed", "board", "automations", "stats", "api"] as const;
 type View = (typeof VIEWS)[number];
 
 /** The app's piece of the address: nothing (Home), a view's name, or `t/<task>`. */
@@ -226,6 +227,8 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						<TaskView key={open.id} task={open} />
 					) : screen.view === "feed" ? (
 						<Feed failures={failures} go={go} tasks={tasks} />
+					) : screen.view === "board" ? (
+						<Board go={go} tasks={tasks} />
 					) : screen.view === "automations" ? (
 						<Automations go={go} place={place} projects={projects} />
 					) : screen.view === "stats" ? (
@@ -319,6 +322,7 @@ function Sidebar({
 			</div>
 			{nav("home", "Home", <HomeIcon />)}
 			{nav("feed", "Feed", <InboxIcon />, waiting)}
+			{nav("board", "Board", <ViewAgendaIcon />)}
 			{nav("automations", "Automations", <CalendarMonthIcon />)}
 			{nav("stats", "Stats", <MonitoringIcon />)}
 			{nav("api", "API", <KeyIcon />)}
@@ -590,6 +594,83 @@ function Feed({
 			<ErrorLine text={action.error} />
 			{moving.length > 0 ? <h2 className={styles.heading}>Working</h2> : null}
 			{moving.map(card)}
+		</div>
+	);
+}
+
+/** The board's columns, in the order a task crosses them. */
+const COLUMNS: readonly { readonly key: string; readonly title: string; readonly has: readonly Stand[] }[] = [
+	{ key: "waiting", title: "Waiting on you", has: ["waiting", "stopped"] },
+	{ key: "working", title: "Building", has: ["working"] },
+	{ key: "reviewing", title: "In review", has: ["reviewing"] },
+	{ key: "ready", title: "Ready to merge", has: ["ready"] },
+	{ key: "merged", title: "Merged", has: ["merged"] },
+];
+
+/**
+ * Every task by where it stands, a column a stage. Tasks cross the board by themselves (the loop moves them, not a
+ * drag); the one move that is a person's, Merge, is on the card.
+ */
+function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go }) {
+	const action = useAction();
+	return (
+		<div className={styles.boardPage}>
+			<ErrorLine text={action.error} />
+			<div className={styles.board} data-rocket-board="">
+				{COLUMNS.map((column) => {
+					const own = tasks.filter((task) => column.has.includes(standOf(task)));
+					return (
+						<section className={styles.column} data-rocket-column={column.key} key={column.key}>
+							<h2 className={styles.columnHead}>
+								<span className={`${styles.dot} ${styles[column.has[0]!]}`} />
+								{column.title}
+								<span className={styles.badge}>{own.length}</span>
+							</h2>
+							{own.map((task) => {
+								const words = (standOf(task) === "waiting" ? task.said : task.note).trim();
+								return (
+									<article className={styles.ticket} data-rocket-ticket={standOf(task)} key={task.id}>
+										<button
+											className={styles.ticketMain}
+											onClick={() => go({ view: "home", task: task.id })}
+											type="button"
+										>
+											<span className={styles.ticketTitle}>{titleOf(task.goal)}</span>
+											{words !== "" ? <span className={styles.ticketWords}>{words}</span> : null}
+											<span className={styles.itemMeta}>
+												<Swatch repository={task.repository} />
+												{nameOf(task.repository)}
+												{standOf(task) === "stopped" ? " · Stopped" : ""}
+												{task.round > 1 ? ` · round ${task.round}` : ""}
+												{task.tokens > 0 ? ` · ${tokensText(task.tokens)}` : ""}
+												<span className={styles.ticketAge}>{ago(task.startedAt)}</span>
+											</span>
+										</button>
+										{standOf(task) === "ready" && task.can.edit !== undefined ? (
+											<div className={styles.ticketActions}>
+												{task.pr !== "" ? (
+													<a href={task.pr} rel="noreferrer" target="_blank">
+														Pull request ↗
+													</a>
+												) : null}
+												<button
+													className={styles.primary}
+													disabled={action.pending}
+													onClick={() => void action.run((ctx) => task.can.edit.merge({}, ctx))}
+													type="button"
+												>
+													Merge
+												</button>
+											</div>
+										) : null}
+									</article>
+								);
+							})}
+							{own.length === 0 ? <p className={styles.columnNone}>Nothing here</p> : null}
+						</section>
+					);
+				})}
+			</div>
 		</div>
 	);
 }

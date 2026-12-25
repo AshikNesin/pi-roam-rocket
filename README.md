@@ -15,7 +15,10 @@ That is the whole loop. Around it:
 
 - **Home** has the composer, what is ready for you, what is working, and a card per project (a repository). A card
   starts the next task in that project, so it needs only its goal.
-- **Feed** lists the tasks that wait for a decision, with Merge on the card, then the ones still moving, with Stop.
+- **Feed** lists the tasks that wait for you, with the decision on the card: Merge for a ready one, and for one whose
+  builder stopped to ask something, its question and a box to answer in. Then the ones still moving, with Stop.
+- **Board** shows every task in the column of where it stands: Waiting on you, Building, In review, Ready to merge,
+  Merged. Tasks cross it by themselves; Merge is on the card.
 - **The sidebar** sorts every task by where it stands: Needs you, Working, and Merged (folded). Search it, or narrow it
   to one project. `N` starts a task and `/` searches from anywhere.
 - **Automations** start a task by themselves: every day or every weekday at a time (in your time zone), or every few
@@ -24,6 +27,16 @@ That is the whole loop. Around it:
   to merge, and the tokens and cost of the tasks' sessions, in all and by project. A task's own page shows what it
   spent.
 - **API** makes keys for scripts and other tools.
+
+## When a task needs you
+
+A task needs you when it is ready to merge, when it stopped, or when its builder (or reviewer) ended its turn without
+handing over: it asked a question, gave up, or its turn failed. Rocket notices the turn ending and shows the task as
+**Waiting on you** with the turn's last words. Answer on the Feed card or the task's page and it carries on.
+
+What needs you is counted in the Feed's badge, the status line and the browser tab's title. **Notify me** in the
+status line turns on browser notifications for when Rocket is not in front of you. An automation whose run could not
+start shows on its row and in the Feed.
 
 ## The HTTP API
 

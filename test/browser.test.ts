@@ -178,6 +178,13 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.wait(`document.title.startsWith("(2) ")`);
 		await browser.screenshot(join(SHOTS, "rocket-6a-waiting-task.png"));
 
+		// Board: every task in the column of where it stands.
+		await browser.click(`[data-rocket-nav="board"]`);
+		await shows(`[data-rocket-column="waiting"] [data-rocket-ticket="waiting"]`);
+		await shows(`[data-rocket-column="ready"] [data-rocket-ticket="ready"]`);
+		await shows(`[data-rocket-column="merged"] [data-rocket-ticket="merged"]`);
+		await browser.screenshot(join(SHOTS, "rocket-6b-board.png"));
+
 		// Feed: what waits for a decision, with the decision on the card; a question is answered right there.
 		await browser.click(`[data-rocket-nav="feed"]`);
 		await shows(`[data-rocket-feed] [data-rocket-card="ready"]`);
