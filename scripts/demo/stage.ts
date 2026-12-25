@@ -372,6 +372,56 @@ try {
 	await browser.colorScheme("dark");
 	await board();
 	await shoot("h-board-dark", {}, 600);
+
+	// The README's other pictures: a busy Home, a task's question, the pages under Settings, the palette.
+	await browser.colorScheme("light");
+	await browser.click(`[role="tab"]:first-child`);
+	await browser.click(`[data-rocket-nav="home"]`);
+	await shows("[data-rocket-composer]");
+	await away();
+	await shoot("r-home", {}, 600);
+	await browser.evaluate(
+		`[...document.querySelectorAll("[data-rocket-task]")].find((one) => one.innerText.includes(${JSON.stringify(DOCS)}.slice(0, 20))).click()`,
+	);
+	await browser.wait(`document.querySelector("[data-rocket-waiting]")?.textContent.includes("Which one")`);
+	await away();
+	await shoot("r-waiting", {}, 900);
+	const settings = async (page: string) => {
+		await browser.click(`[data-rocket-nav="settings"]`);
+		await browser.click(`[data-rocket-nav="${page}"]`);
+	};
+	await settings("automations");
+	await browser.settled("[data-rocket-automation-goal]");
+	await browser.type("[data-rocket-automation-goal]", "Update the dependencies and fix what breaks.");
+	await browser.click("[data-rocket-automation-add]");
+	await shows(`[data-rocket-automation="on"]`);
+	await away();
+	await shoot("r-automations", {}, 600);
+	await settings("stats");
+	await shows("[data-rocket-stats]");
+	await away();
+	await shoot("r-stats", {}, 600);
+	await settings("projects");
+	await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
+	await browser.type(
+		`[data-rocket-instructions="acme/shop"] textarea`,
+		"Run npm test before a pull request. Never touch the migrations folder.",
+	);
+	await browser.click(`[data-rocket-instructions="acme/shop"] [data-rocket-instructions-save]`);
+	await away();
+	await shoot("r-instructions", {}, 600);
+	await browser.click(`[data-rocket-nav="home"]`);
+	await shows("[data-rocket-composer]");
+	for (const type of ["keyDown", "keyUp"])
+		await browser.call("Input.dispatchKeyEvent", {
+			type,
+			key: "p",
+			code: "KeyP",
+			windowsVirtualKeyCode: 80,
+			modifiers: 2,
+		});
+	await shows("[data-rocket-palette]");
+	await shoot("r-palette", {}, 600);
 } catch (error) {
 	console.error(String(error));
 	await browser.screenshot(join(OUT, "stopped.png"));
