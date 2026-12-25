@@ -2,6 +2,7 @@
 // (keys for scripts). Automations and API are the owner's.
 
 import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
@@ -12,9 +13,57 @@ import { type Automation, type Every, type Failure, RocketAdmin, type Scope } fr
 import { RepoPicker } from "./repo-picker.tsx";
 import { inWords, upcomingOf } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
+import { newerOf, type Source } from "./update.ts";
 
 const NONE = {} as const;
 const ADMIN = ["automations", "failures", "keys", "base", "pushover"] as const;
+
+const SOURCES = ["sources"] as const;
+
+/**
+ * A newer Rocket, said quietly at the page's foot with the press that installs it: Pi Roam's own update of the plugin's
+ * source, then this page loaded again to run it. For the owner only (plugins are theirs); nothing for anyone else, or
+ * while Rocket is the newest its source's last check found.
+ */
+export function UpdateNotice() {
+	const action = useAction();
+	const hold = useHeld(ControlPlugins, NONE, SOURCES);
+	const [stood, setStood] = useState<string | null>(null);
+	if (hold.kind !== "ready") return null;
+	// A followed list comes as its rows; read either shape, so a change of Pi Roam's never stops the page for a notice.
+	const held = hold.held.data.sources as unknown as
+		| readonly Source[]
+		| { readonly rows?: readonly Source[] }
+		| undefined;
+	const newer = newerOf(
+		Array.isArray(held) ? held : ((held as { rows?: readonly Source[] } | undefined)?.rows ?? []),
+		"rocket",
+	);
+	if (newer === undefined && stood === null) return null;
+	const plain = hold.held.plain as Can;
+	const update = async () => {
+		if (newer === undefined) return;
+		setStood(null);
+		const done = await action.run((ctx) => plain.update({ source: newer.source }, ctx));
+		if (done.kind !== "done") return;
+		const outcome = (done.value as { sources?: { outcome: { kind: string; why?: string } }[] }).sources?.[0]?.outcome;
+		if (outcome?.kind === "updated" || outcome?.kind === "installed") window.location.reload();
+		else setStood(outcome?.why ?? "The update didn't go through.");
+	};
+	const busy = action.pending || newer?.working === true;
+	return (
+		<span className={styles.update} data-rocket-update="">
+			{action.error ??
+				stood ??
+				(busy ? "Updating Rocket…" : `Update available${newer?.version ? ` · ${newer.version}` : ""}`)}
+			{newer !== undefined && !busy ? (
+				<button className={styles.link} data-rocket-update-now="" onClick={() => void update()} type="button">
+					{action.error !== undefined || stood !== null ? "Try again" : "Update"}
+				</button>
+			) : null}
+		</span>
+	);
+}
 
 /** The owner's remote, or the line to show in its place. */
 function useAdmin(): {

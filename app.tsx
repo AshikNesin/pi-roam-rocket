@@ -45,7 +45,7 @@ import {
 import { Palette } from "./palette.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { costText, tokensText } from "./stats.ts";
-import { ApiView, Automations, type Failed, SettingsView, StatsView, useFailures } from "./views.tsx";
+import { ApiView, Automations, type Failed, SettingsView, StatsView, UpdateNotice, useFailures } from "./views.tsx";
 
 const VIEWS = ["home", "feed", "board", "automations", "stats", "api", "settings"] as const;
 type View = (typeof VIEWS)[number];
@@ -363,6 +363,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						</button>
 						<kbd>N</kbd> new task <kbd>/</kbd> search
 					</span>
+					<UpdateNotice />
 				</footer>
 			</div>
 		</div>

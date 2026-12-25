@@ -497,6 +497,15 @@
 	font-size: 0.6875rem;
 }
 
+/* A newer Rocket: at the status line's end, in its own quiet words. */
+.update {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding-inline-start: 1rem;
+	border-inline-start: 1px solid var(--line);
+}
+
 /* Home */
 
 .home,

@@ -44,6 +44,7 @@ import { checksOf, parsePr } from "../github.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
+import { newerOf } from "../update.ts";
 
 process.env.ROCKET_OFFLINE = "1";
 
@@ -642,4 +643,27 @@ it("keeps what a session is doing on its task, without counting it as spending",
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 100]);
 	await tell({ tokens: 10, micros: 0 });
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 110]);
+});
+
+it("finds a newer Rocket among the plugin sources", () => {
+	const ready = { kind: "ready" };
+	const git = (commit: string) => ({ kind: "git", url: "u", ref: { kind: "branch", name: "main" }, commit });
+	const row = (plugins: string[], result: { kind: string; to?: unknown } | null) => ({
+		source: `key-${plugins[0]}`,
+		plugins,
+		state: ready,
+		update: result === null ? null : { result },
+	});
+	assert.equal(newerOf([row(["rocket"], { kind: "current" })], "rocket"), undefined);
+	assert.equal(newerOf([row(["rocket"], null)], "rocket"), undefined);
+	assert.equal(newerOf([row(["other"], { kind: "available", to: git("abcdef0123") })], "rocket"), undefined);
+	assert.deepEqual(newerOf([row(["rocket"], { kind: "available", to: git("abcdef0123") })], "rocket"), {
+		source: "key-rocket",
+		version: "abcdef0",
+		working: false,
+	});
+	const tagged = { kind: "git", url: "u", ref: { kind: "tag", name: "v3.0.0" }, commit: "abcdef0123" };
+	assert.equal(newerOf([row(["rocket"], { kind: "available", to: tagged })], "rocket")?.version, "v3.0.0");
+	const npm = { kind: "npm", name: "rocket", version: "3.1.0" };
+	assert.equal(newerOf([row(["rocket"], { kind: "available", to: npm })], "rocket")?.version, "3.1.0");
 });

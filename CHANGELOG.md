@@ -1,3 +1,8 @@
+## [2.9.0]
+
+- A newer Rocket is said at the end of the status line, for the owner, with Update: Pi Roam updates the plugin's source
+  and the page loads again to run it.
+
 ## [2.8.8]
 
 - The composer's row under its box holds the project at the start and the model at the end.
