@@ -18,7 +18,7 @@ type Command = {
 
 const PAGES = [
 	["home", "Home"],
-	["feed", "Feed"],
+	["feed", "Inbox"],
 	["board", "Board"],
 	["automations", "Automations"],
 	["stats", "Stats"],

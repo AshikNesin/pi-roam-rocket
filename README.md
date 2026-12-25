@@ -28,7 +28,8 @@ That is the whole loop. Around it:
   then what is working, with merged work folded at its foot. A row is two lines: the task and its age, then how it
   stands, its project's badge and its pull request. Under the pointer the age gives way to the one thing to do: Merge
   a ready task, Stop a moving one. The **Projects** tab holds the same tasks by repository: each project's line counts what needs you and
-  what is working, the ones that need you first, with a + for a new task there. Search and New are at the top; the pages are the icons at its foot.
+  what is working, the ones that need you first, with a + for a new task there. Search and New are at the top, with **Inbox** (the Feed: everything
+  that waits for you, counted) and **Board** under them; the other pages are the icons at its foot.
 - **Automations** start a task by themselves: every day or every weekday at a time (in your time zone), or every few
   hours. Each run is an ordinary task, reviewed and yours to merge.. Each is a card with a switch to pause it; the next runs
   across all of them are listed under Upcoming.
