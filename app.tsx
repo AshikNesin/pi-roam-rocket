@@ -45,6 +45,7 @@ import {
 	TaskKind,
 	type Usage,
 } from "./contract.ts";
+import { GrowingTextarea } from "./growing-textarea.tsx";
 import { Palette } from "./palette.tsx";
 import { ProofPage } from "./proof.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
@@ -1062,7 +1063,7 @@ function Reply({ task }: { readonly task: Task }) {
 	};
 	return (
 		<div className={styles.reply}>
-			<textarea
+			<GrowingTextarea
 				aria-label="Your answer"
 				data-rocket-reply=""
 				onChange={(event) => setText(event.currentTarget.value)}
@@ -1137,8 +1138,9 @@ function Composer({
 	const why = offered.kind === "unavailable" ? offered.why : offered.kind === "failed" ? offered.error : noModel;
 	const where = useMemo(() => ({ workspace: place }), [place]);
 
-	// The goal is the message's words. Files and mentions can only go into a session, so a message holding any is also
-	// handed to the builder's session once the server made it: the builder reads it there, with the files, as it starts.
+	// The goal is the message's words. Files and mentions live in the composer's draft, so every send is handed over to
+	// the builder's session once the server made it: the page uploads the held files there and sends the message again,
+	// with its files and mentions, for the builder to read beside the prompt.
 	const send: ComposerProps["send"] = async (parts, _how, context, handOver) => {
 		const goal = parts
 			.map((part) => (typeof part === "string" ? part : `@${part.label}`))
@@ -1150,7 +1152,7 @@ function Composer({
 		const made = await make.makeThing({ kind: TaskKind.name, name: titleOf(goal), input }, context);
 		const task = (made as { thing: string }).thing;
 		onStarted(task);
-		if (handOver === undefined || parts.every((part) => typeof part === "string")) return;
+		if (handOver === undefined) return;
 		const session = await sessionOfTask(task);
 		if (session !== "") handOver(session as SessionId);
 	};
