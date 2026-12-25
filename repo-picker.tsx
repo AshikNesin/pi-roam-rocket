@@ -23,6 +23,7 @@ export function RepoPicker({
 	className,
 	name,
 	placeholder = "Pick a repository",
+	onPick,
 }: {
 	readonly value: string;
 	readonly onChange: (repository: string) => void;
@@ -35,6 +36,8 @@ export function RepoPicker({
 	readonly name: string;
 	/** What the empty field says. */
 	readonly placeholder?: string;
+	/** A repository taken from the list (not merely typed). */
+	readonly onPick?: (repository: string) => void;
 }) {
 	const hold = useHeld(RocketAdmin, NONE, NOTHING);
 	const plain = hold.kind === "ready" ? (hold.held.plain as Can) : undefined;
@@ -82,6 +85,7 @@ export function RepoPicker({
 
 	const pick = (repository: string) => {
 		onChange(repository);
+		onPick?.(repository);
 		setOpen(false);
 		setTyped(null);
 	};

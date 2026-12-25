@@ -575,8 +575,11 @@ function Instructions({
 	repository,
 	saved,
 	save,
+	bare = false,
 }: {
 	readonly repository: string;
+	/** Without the project's name over it: its own page says it. */
+	readonly bare?: boolean;
 	readonly saved: string;
 	readonly save: (instructions: string) => Promise<boolean>;
 }) {
@@ -585,11 +588,13 @@ function Instructions({
 	const changed = text.trim() !== saved.trim();
 	return (
 		<section className={styles.project} data-rocket-instructions={repository}>
-			<h2 className={styles.projectName}>
-				<Avatar repository={repository} />
-				{repository === "" ? "Scratch" : repository}
-				{repository === "" ? <small>quick tasks with no repository</small> : null}
-			</h2>
+			{bare ? null : (
+				<h2 className={styles.projectName}>
+					<Avatar repository={repository} />
+					{repository === "" ? "Scratch" : repository}
+					{repository === "" ? <small>quick tasks with no repository</small> : null}
+				</h2>
+			)}
 			<textarea
 				aria-label={`Instructions for ${repository === "" ? "Scratch" : repository}`}
 				className={styles.field}
@@ -655,6 +660,29 @@ export function ProjectsView({ projects }: { readonly projects: readonly string[
 			))}
 			<ErrorLine text={action.error} />
 		</Page>
+	);
+}
+
+/** A project's standing instructions on its own page; nothing for anyone but the owner, whose they are. */
+export function ProjectInstructions({ repository }: { readonly repository: string }) {
+	const admin = useAdmin();
+	const action = useAction();
+	if (admin.data === undefined) return admin.wait ? <p className={styles.none}>{admin.wait}</p> : null;
+	const saved =
+		admin.data.projects.find((one) => one.repository.toLowerCase() === repository.toLowerCase())?.instructions ?? "";
+	return (
+		<>
+			<Instructions
+				bare
+				key={saved}
+				repository={repository}
+				save={async (instructions) =>
+					(await action.run((ctx) => admin.plain.saveProject({ repository, instructions }, ctx))).kind === "done"
+				}
+				saved={saved}
+			/>
+			<ErrorLine text={action.error} />
+		</>
 	);
 }
 

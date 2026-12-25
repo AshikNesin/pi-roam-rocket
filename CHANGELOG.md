@@ -1,3 +1,9 @@
+## [2.13.0]
+
+- Each project has its own page: its composer or the open thread's chat in the middle, and at the side its repository
+  (linked to GitHub), its threads and its instructions. A project's name in the sidebar or its card on Home opens it,
+  and "Add a project" under the Projects tab opens any repository's page.
+
 ## [2.12.0]
 
 - Projects have standing instructions: written once under Settings, Projects, and given to every task in that

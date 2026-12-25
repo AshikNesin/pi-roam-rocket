@@ -216,6 +216,19 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-tree="acme/shop"] [data-rocket-task]`);
 		await shows(`[data-rocket-tree="acme/docs"] [data-rocket-task="working"]`);
 		await browser.screenshot(join(SHOTS, "rocket-4a-projects-tab.png"));
+		// A project's own page: its composer, its threads at the side, a thread's chat beside them, its instructions.
+		await browser.click(`[data-rocket-open-project="acme/shop"]`);
+		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
+		await shows(`[data-rocket-project-page="acme/shop"] aside [data-rocket-task]`);
+		await browser.screenshot(join(SHOTS, "rocket-4b-project.png"));
+		await browser.click(`[data-rocket-project-page="acme/shop"] aside [data-rocket-task]`);
+		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-open]`);
+		await browser.wait(`location.pathname.includes("/p/acme/shop/t/")`);
+		await browser.screenshot(join(SHOTS, "rocket-4c-project-thread.png"));
+		await browser.click(`[data-rocket-project-tab="about"]`);
+		await shows(`[data-rocket-project-page="acme/shop"] aside [data-rocket-instructions="acme/shop"] textarea`);
+		await browser.click(`[data-rocket-project-new]`);
+		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
 		await browser.click(`[role="tab"]:first-child`);
 		await shows(`[data-rocket-section="ready"] [data-rocket-quick="merge"]`);
 		await browser.click(`[data-rocket-nav="home"]`);
