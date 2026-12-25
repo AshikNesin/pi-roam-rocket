@@ -2099,6 +2099,7 @@
 	border-radius: 8px;
 	background: var(--fg);
 	color: var(--bg);
+	font-size: 1.125rem;
 }
 
 .navIcon {

@@ -36,4 +36,5 @@ sets it.
 | `update.ts`, `update-notice.tsx` | Whether a newer Rocket is out, and how this Pi gets it. |
 | `draw-diff.mjs` | Draws a diff with [Diffs](https://diffs.com) (`@pierre/diffs`). |
 | `app.tsx`, `views.tsx`, `proof.tsx`, `project-threads.tsx`, `palette.tsx` | The app's pages. |
+| `logo.tsx` | Rocket's mark; `docs/logo` has it as files. |
 | `app.module.css` | Its styles. |
