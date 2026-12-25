@@ -1,3 +1,8 @@
+## [2.8.4]
+
+- More room: a task's header keeps clear of the account menu, the reply box sits inside its banner, and the sidebar's
+  blocks are spaced apart.
+
 ## [2.8.3]
 
 - Home joins Inbox and Board at the top of the sidebar. Automations, Stats and API are tabs under Settings.
