@@ -1,3 +1,12 @@
+## [2.8.3]
+
+- Home joins Inbox and Board at the top of the sidebar. Automations, Stats and API are tabs under Settings.
+- Settings is the gear at the sidebar's foot.
+- Pi Roam's bar above Rocket is gone on desktop: Rocket draws to the top of the window, and only the account menu
+  stays, in the corner.
+- Dark mode follows Pi Roam's own Theme setting, not only the device: a Pi Roam switched to dark on a light device
+  (or the reverse) drew Rocket in the wrong scheme.
+
 ## [2.8.2]
 
 - Inbox (the Feed) and Board are at the top of the sidebar, by name.
