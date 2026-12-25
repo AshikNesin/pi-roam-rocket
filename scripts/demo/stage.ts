@@ -341,20 +341,41 @@ try {
 	await browser.wait(
 		`document.querySelector("[data-rocket-diff] > div")?.shadowRoot?.textContent.includes("idempotencyKey")`,
 	);
-	await shoot("d-diff", { merge: "[data-rocket-merge]" }, 600);
+	await shoot("d-diff", { merge: "[data-rocket-merge]", proof: "[data-rocket-proof-tab]" }, 600);
 	await browser.click("[data-rocket-proof-tab]");
 	await shows(`[data-rocket-review="pass"]`);
 	await browser.wait(
 		`[...document.querySelectorAll("[data-rocket-shown] img")].filter((one) => one.naturalWidth > 0).length === 2`,
 	);
+	await shoot("p-proof", {}, 600);
+	const scrolled = (to: number) =>
+		browser.evaluate(`(() => {
+			let one = document.querySelector("[data-rocket-proof]");
+			while (one.scrollHeight <= one.clientHeight || getComputedStyle(one).overflowY === "visible") one = one.parentElement;
+			one.scrollTop = ${to};
+		})()`);
+	const SCROLLS = 14;
+	for (let n = 1; n <= SCROLLS; n++) {
+		await scrolled(205 * (1 - (1 - n / SCROLLS) ** 3));
+		await shoot(`p-scroll-${String(n).padStart(2, "0")}`, { play: "[data-rocket-play]" }, 40);
+	}
+	// The recording, stepped so its stills are evenly spaced.
 	await browser.click("[data-rocket-play]");
-	await browser.wait(`(document.querySelector("[data-rocket-shown] video")?.currentTime ?? 0) > 2`);
-	await away();
-	await shoot("r-proof", {}, 600);
-	await browser.click("[data-rocket-diff-tab]");
-	await browser.wait(
-		`document.querySelector("[data-rocket-diff] > div")?.shadowRoot?.textContent.includes("idempotencyKey")`,
+	await browser.wait(`(document.querySelector("[data-rocket-shown] video")?.currentTime ?? 0) > 0`);
+	await browser.evaluate(
+		`(() => { const one = document.querySelector("[data-rocket-shown] video"); one.pause(); one.controls = false; })()`,
 	);
+	const PLAYED = process.env.FAST === "1" ? 6 : 36;
+	for (let n = 0; n < PLAYED; n++) {
+		await browser.evaluate(
+			`document.querySelector("[data-rocket-shown] video").currentTime = ${0.9 + (3.5 * n) / PLAYED}`,
+		);
+		await browser.wait(`!document.querySelector("[data-rocket-shown] video").seeking`);
+		await shoot(`p-play-${String(n).padStart(2, "0")}`, {}, 60);
+	}
+	await scrolled(0);
+	await shoot("r-proof", {}, 300);
+	await scrolled(205);
 	await browser.click("[data-rocket-merge]");
 	await shows(`[data-rocket-open="merged"]`);
 	await shoot("d-merged", { status: "[data-rocket-status]" }, 600);
