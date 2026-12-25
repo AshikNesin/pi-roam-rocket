@@ -2,11 +2,10 @@
 // (keys for scripts). Automations and API are the owner's.
 
 import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf, useWorkspaceId } from "./app.tsx";
 import { type Automation, type Every, type Failure, type Project, RocketAdmin, type Scope } from "./contract.ts";
@@ -14,79 +13,10 @@ import { GrowingTextarea } from "./growing-textarea.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { inWords, upcomingOf } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
-import { checkDue, newerOf, type Source } from "./update.ts";
+import { VersionSetting } from "./update-notice.tsx";
 
 const NONE = {} as const;
 const ADMIN = ["automations", "failures", "keys", "base", "pushover", "projects"] as const;
-
-const SOURCES = ["sources", "updates"] as const;
-
-/**
- * A newer Rocket, said quietly at the page's foot with the press that installs it: Pi Roam's own update of the plugin's
- * source, then this page loaded again to run it. For the owner only (plugins are theirs); nothing for anyone else, or
- * while Rocket is the newest its source's last check found. Pi Roam looks once a day; an open Rocket asks it to look
- * again when that was a while ago: as it opens, as its person comes back to it, and while it stays open.
- */
-export function UpdateNotice() {
-	const action = useAction();
-	const hold = useHeld(ControlPlugins, NONE, SOURCES);
-	const [stood, setStood] = useState<string | null>(null);
-	const checking = useAction();
-	const look = useRef(() => {});
-	look.current = () => {
-		if (hold.kind !== "ready" || document.hidden || checking.pending) return;
-		if (!checkDue(hold.held.data.updates, Date.now())) return;
-		const can = hold.held.plain as Can;
-		// One that fails (no network) says nothing: the next look tries again.
-		void checking.run((ctx) => can.checkUpdates({}, ctx));
-	};
-	const ready = hold.kind === "ready";
-	useEffect(() => {
-		if (!ready) return;
-		const now = () => look.current();
-		now();
-		const timer = setInterval(now, 5 * 60_000);
-		document.addEventListener("visibilitychange", now);
-		return () => {
-			clearInterval(timer);
-			document.removeEventListener("visibilitychange", now);
-		};
-	}, [ready]);
-	if (hold.kind !== "ready") return null;
-	// A followed list comes as its rows; read either shape, so a change of Pi Roam's never stops the page for a notice.
-	const held = hold.held.data.sources as unknown as
-		| readonly Source[]
-		| { readonly rows?: readonly Source[] }
-		| undefined;
-	const newer = newerOf(
-		Array.isArray(held) ? held : ((held as { rows?: readonly Source[] } | undefined)?.rows ?? []),
-		"rocket",
-	);
-	if (newer === undefined && stood === null) return null;
-	const plain = hold.held.plain as Can;
-	const update = async () => {
-		if (newer === undefined) return;
-		setStood(null);
-		const done = await action.run((ctx) => plain.update({ source: newer.source }, ctx));
-		if (done.kind !== "done") return;
-		const outcome = (done.value as { sources?: { outcome: { kind: string; why?: string } }[] }).sources?.[0]?.outcome;
-		if (outcome?.kind === "updated" || outcome?.kind === "installed") window.location.reload();
-		else setStood(outcome?.why ?? "The update didn't go through.");
-	};
-	const busy = action.pending || newer?.working === true;
-	return (
-		<span className={styles.update} data-rocket-update="">
-			{action.error ??
-				stood ??
-				(busy ? "Updating Rocket…" : `Update available${newer?.version ? ` · ${newer.version}` : ""}`)}
-			{newer !== undefined && !busy ? (
-				<button className={styles.link} data-rocket-update-now="" onClick={() => void update()} type="button">
-					{action.error !== undefined || stood !== null ? "Try again" : "Update"}
-				</button>
-			) : null}
-		</span>
-	);
-}
 
 /** The owner's remote, or the line to show in its place. */
 function useAdmin(): {
@@ -750,6 +680,7 @@ export function SettingsView({
 			lede="How Rocket reaches you when a task needs you: it is ready to merge, it stopped, or its builder asked something."
 			title="Settings"
 		>
+			<VersionSetting />
 			<h2 className={styles.heading}>This browser</h2>
 			<div className={styles.fields}>
 				<span className={styles.grow}>

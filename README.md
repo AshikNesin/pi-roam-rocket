@@ -160,15 +160,12 @@ follows Pi Roam's Theme setting.
 ## Updates
 
 When a newer Rocket is out, the Pi's owner sees **Update available** at the right end of the status line. Pressing
-**Update** installs it and reloads the page. Rocket looks when you open it, when you come back to it, and every half
-hour while it is open. Turning off "Check automatically" on Pi Roam's Plugins page stops that.
+**Update** installs it and reloads the page. **Settings** shows the version you run, with **Check for updates**.
 
-To look and update from a terminal:
+A Rocket installed at a fixed version or from a folder can't be updated with a press; Settings shows the command.
 
-```sh
-pi-roam plugin check-updates
-pi-roam plugin update
-```
+Rocket looks when you open it and every ten minutes while it is open. Turning off "Check automatically" on Pi Roam's
+Plugins page stops that.
 
 ## HTTP API
 
@@ -260,6 +257,7 @@ Options for the browser test:
 | `status.ts` | A pull request's status from GitHub's answer, and when to ask again. |
 | `draw-diff.mjs` | Draws a pull request's diff with [Diffs](https://diffs.com) (`@pierre/diffs`). |
 | `app.tsx`, `views.tsx`, `proof.tsx`, `palette.tsx`, `repo-picker.tsx`, `pull.tsx` | The app's pages. |
+| `update.ts`, `update-notice.tsx` | Whether a newer Rocket is out, and how this Pi gets it. |
 | `said.tsx`, `words.ts` | What an agent wrote, as formatted text and as plain text. |
 | `app.module.css` | Its styles. |
 

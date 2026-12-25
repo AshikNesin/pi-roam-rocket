@@ -52,6 +52,7 @@ import { PullBadge, PullChip } from "./pull.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
+import { UpdateNotice } from "./update-notice.tsx";
 import {
 	ApiView,
 	Automations,
@@ -60,7 +61,6 @@ import {
 	ProjectsView,
 	SettingsView,
 	StatsView,
-	UpdateNotice,
 	useFailures,
 } from "./views.tsx";
 import { plain } from "./words.ts";
@@ -444,7 +444,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						</button>
 						<kbd>N</kbd> new task <kbd>/</kbd> search
 					</span>
-					<UpdateNotice />
+					<UpdateNotice settings={() => go({ view: "settings", task: null })} />
 				</footer>
 			</div>
 		</div>

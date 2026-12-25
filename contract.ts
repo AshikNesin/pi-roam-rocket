@@ -462,7 +462,7 @@ export type Repository = Static<typeof Repository>;
  * keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 5,
+	version: 6,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -495,6 +495,8 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		 * repository field completes from. The owner's only, since they include private ones.
 		 */
 		repositories: method(obj({ fresh: opt(bool()) }), arr(Repository)),
+		/** The version of Rocket that is out, read from its repository; none when that can't be reached. */
+		newest: method(obj({}), obj({ version: opt(str()) })),
 		/** Sends a notification now, and answers how Pushover took it. */
 		testPushover: method(obj({}), ToolAnswer),
 		saveAutomation: method(AutomationInput, Automation),

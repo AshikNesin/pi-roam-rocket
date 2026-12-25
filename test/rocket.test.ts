@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,7 +48,7 @@ import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
 import { countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../status.ts";
-import { CHECK_EVERY, checkDue, newerOf } from "../update.ts";
+import { isNewer, rocketIn, VERSION, versionIn, wayOf } from "../update.ts";
 import { plain } from "../words.ts";
 
 process.env.ROCKET_OFFLINE = "1";
@@ -857,36 +857,21 @@ it("keeps what a session is doing on its task, without counting it as spending",
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 110]);
 });
 
-it("asks for an update check when the last is old, unless checks are off or one runs", () => {
-	const now = 1_800_000_000_000;
-	const checks = { lastRunAt: now - CHECK_EVERY, automatic: true, running: false };
-	assert.equal(checkDue(checks, now), true);
-	assert.equal(checkDue({ ...checks, lastRunAt: now - CHECK_EVERY + 1 }, now), false);
-	assert.equal(checkDue({ ...checks, automatic: false }, now), false);
-	assert.equal(checkDue({ ...checks, running: true }, now), false);
-});
-
-it("finds a newer Rocket among the plugin sources", () => {
-	const ready = { kind: "ready" };
-	const git = (commit: string) => ({ kind: "git", url: "u", ref: { kind: "branch", name: "main" }, commit });
-	const row = (plugins: string[], result: { kind: string; to?: unknown } | null) => ({
-		source: `key-${plugins[0]}`,
-		plugins,
-		state: ready,
-		update: result === null ? null : { result },
-	});
-	assert.equal(newerOf([row(["rocket"], { kind: "current" })], "rocket"), undefined);
-	assert.equal(newerOf([row(["rocket"], null)], "rocket"), undefined);
-	assert.equal(newerOf([row(["other"], { kind: "available", to: git("abcdef0123") })], "rocket"), undefined);
-	assert.deepEqual(newerOf([row(["rocket"], { kind: "available", to: git("abcdef0123") })], "rocket"), {
-		source: "key-rocket",
-		version: "abcdef0",
-		working: false,
-	});
-	const tagged = { kind: "git", url: "u", ref: { kind: "tag", name: "v3.0.0" }, commit: "abcdef0123" };
-	assert.equal(newerOf([row(["rocket"], { kind: "available", to: tagged })], "rocket")?.version, "v3.0.0");
-	const npm = { kind: "npm", name: "rocket", version: "3.1.0" };
-	assert.equal(newerOf([row(["rocket"], { kind: "available", to: npm })], "rocket")?.version, "3.1.0");
+it("knows its version, whether another is newer, and how each install gets it", async () => {
+	const { version } = JSON.parse(await readFile(new URL("../plugin.json", import.meta.url), "utf8"));
+	assert.equal(VERSION, version);
+	assert.equal(versionIn('{"version":"2.16.0"}'), "2.16.0");
+	for (const odd of ['{"version":"<b>1"}', "{}", "null", "404: Not Found"]) assert.equal(versionIn(odd), undefined);
+	assert.equal(isNewer("2.16.0", "2.9.9"), true);
+	assert.equal(isNewer("3.0.0", "2.16.4"), true);
+	assert.equal(isNewer("2.16.0", "2.16.0"), false);
+	assert.equal(isNewer("2.15.9", "2.16.0"), false);
+	const row = { source: "key", label: "git:x@v1", plugins: ["rocket"], pinned: false, update: null };
+	assert.deepEqual(wayOf({ ...row, running: { kind: "git" } }), { kind: "press", source: "key" });
+	const pinned = wayOf({ ...row, pinned: true, running: { kind: "git" } });
+	assert.match(pinned.kind === "command" ? pinned.command : "", /plugin remove git:x@v1 && .*plugin install /);
+	assert.equal(wayOf({ ...row, running: { kind: "dir" } }).kind, "command");
+	assert.equal(wayOf(rocketIn([])).kind, "command");
 });
 
 it("does a quick task without a repository, a review or a merge: it comes back, and its person closes it", async () => {

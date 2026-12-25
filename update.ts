@@ -1,45 +1,68 @@
-// What a newer Rocket looks like in Pi Roam's list of plugin sources: found here, shown by the page's Update notice.
+// Which Rocket runs, which one is out, and how this Pi gets it: its own plugin source updates it, else a command does.
 
-/** What the notice reads of a plugin source (Pi Roam's `SourceRow`, the parts used). */
+/** The version that runs, as `plugin.json` has it (a test keeps the two the same). */
+export const VERSION = "2.17.0";
+
+/** Rocket's source, as `pi-roam plugin install` takes it. */
+export const HOME = "git:github.com/AshikNesin/pi-roam-rocket";
+
+/** Where the version that is out is read: main's `package.json`. */
+export const RELEASE = "https://raw.githubusercontent.com/AshikNesin/pi-roam-rocket/main/package.json";
+
+/** How long an open Rocket goes before it looks again. */
+export const LOOK_EVERY = 10 * 60_000;
+
+/** What is read of a plugin source (Pi Roam's `SourceRow`, the parts used). */
 export type Source = {
 	readonly source: string;
+	readonly label: string;
+	readonly pinned: boolean;
+	readonly running: { readonly kind: string } | null;
 	readonly plugins: readonly string[];
-	readonly state: { readonly kind: string };
-	readonly update: { readonly result: { readonly kind: string; readonly to?: unknown } } | null;
+	readonly update: {
+		readonly result: { readonly kind: string; readonly why?: string; readonly needs?: string };
+	} | null;
 };
 
-/** A newer version of a plugin: the source to update and the version's name, as short as it has one. */
-export type Newer = { readonly source: string; readonly version: string; readonly working: boolean };
+/** How this Pi gets a newer Rocket: `press`, through its source; else `command`, what to run on the Pi's machine. */
+export type Way =
+	| { readonly kind: "press"; readonly source: string }
+	| { readonly kind: "command"; readonly why: string; readonly command: string };
 
-/** How old Pi Roam's last update check may be before an open Rocket asks for another. Its own runs are a day apart. */
-export const CHECK_EVERY = 30 * 60_000;
-
-/** Whether to ask for an update check now: the last is old, none is running, and its owner has not turned them off. */
-export function checkDue(
-	checks: { readonly lastRunAt: number; readonly automatic: boolean; readonly running: boolean },
-	now: number,
-): boolean {
-	return checks.automatic && !checks.running && now - checks.lastRunAt >= CHECK_EVERY;
+/** The version written in a `package.json`; undefined when it has none of the shape 1.2.3. */
+export function versionIn(text: string): string | undefined {
+	try {
+		const { version } = JSON.parse(text) as { version?: unknown };
+		return typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) ? version : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
-/** The newer `plugin` its source's last check found, among `sources`; none while it runs the newest. */
-export function newerOf(sources: readonly Source[], plugin: string): Newer | undefined {
-	const source = sources.find((one) => one.plugins?.includes(plugin));
-	const result = source?.update?.result;
-	if (source === undefined || result?.kind !== "available") return undefined;
-	return { source: source.source, version: versionOf(result.to), working: source.state.kind === "working" };
+/** Whether version `one` comes after `other`. */
+export function isNewer(one: string, other: string): boolean {
+	const [a, b] = [one, other].map((version) => version.split(".").map(Number)) as [number[], number[]];
+	for (let at = 0; at < 3; at++) if (a[at] !== b[at]) return (a[at] ?? 0) > (b[at] ?? 0);
+	return false;
 }
 
-/** An artifact's version in a few characters: npm's version, git's tag, else its commit's start; "" for none. */
-function versionOf(to: unknown): string {
-	if (typeof to !== "object" || to === null) return "";
-	const artifact = to as {
-		readonly kind?: string;
-		readonly version?: string;
-		readonly commit?: string;
-		readonly ref?: { readonly kind?: string; readonly name?: string };
-	};
-	if (artifact.kind === "npm") return artifact.version ?? "";
-	if (artifact.ref?.kind === "tag") return artifact.ref.name ?? "";
-	return (artifact.commit ?? "").slice(0, 7);
+/** Rocket's own plugin source among `sources`. */
+export const rocketIn = (sources: readonly Source[]): Source | undefined =>
+	sources.find((one) => one.plugins?.includes("rocket"));
+
+/** How `source`, the one Rocket runs from, gets a newer one. Pi Roam updates no pinned source and no folder. */
+export function wayOf(source: Source | undefined): Way {
+	if (source === undefined || source.running?.kind === "dir")
+		return {
+			kind: "command",
+			why: "Rocket runs from a folder here. In that folder:",
+			command: "git pull && pi-roam apply",
+		};
+	if (source.pinned)
+		return {
+			kind: "command",
+			why: "Rocket is installed at a fixed version here. To follow new ones (your tasks stay):",
+			command: `pi-roam plugin remove ${source.label} && pi-roam plugin install ${HOME} --yes`,
+		};
+	return { kind: "press", source: source.source };
 }
