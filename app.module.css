@@ -89,6 +89,48 @@
 	fill: currentcolor;
 }
 
+/* A project's badge */
+
+.avatar {
+	position: relative;
+	display: grid;
+	flex: none;
+	place-items: center;
+	min-inline-size: 1.375rem;
+	block-size: 1.375rem;
+	padding-inline: 0.25rem;
+	border-radius: 5px;
+	background: oklch(65% 0.15 var(--hue, 0) / 22%);
+	color: light-dark(oklch(48% 0.15 var(--hue, 0)), oklch(78% 0.13 var(--hue, 0)));
+	font-size: 0.625rem;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	line-height: 1;
+}
+
+/* A mark with no project: it only keeps the rows aligned. */
+.avatar:empty {
+	background: none;
+}
+
+/* In a sidebar row the badge is the size of its line. */
+.about .avatar,
+.rowMeta .avatar,
+.itemMeta .avatar,
+.meta .avatar,
+.table .avatar {
+	min-inline-size: 1.125rem;
+	block-size: 1rem;
+	border-radius: 4px;
+	font-size: 0.5625rem;
+}
+
+.table .avatar {
+	display: inline-grid;
+	margin-inline-end: 0.375rem;
+	vertical-align: middle;
+}
+
 /* The sidebar */
 
 .side {
@@ -270,13 +312,6 @@
 	color: var(--muted);
 	font-size: 0.75rem;
 	font-variant-numeric: tabular-nums;
-}
-
-.swatch {
-	flex: none;
-	inline-size: 0.5rem;
-	block-size: 0.5rem;
-	border-radius: 50%;
 }
 
 .none {
@@ -623,13 +658,13 @@
 .card {
 	display: flex;
 	flex-direction: column;
-	gap: 0.15rem;
-	padding: 0.75rem 0.875rem 0;
-	overflow: hidden;
+	gap: 0.625rem;
+	padding: 0.75rem 0.875rem;
 	border: 1px solid var(--line);
 	border-radius: 11px;
 	background: var(--semantic-color-background-surface);
 	text-align: start;
+	transition: border-color 0.15s;
 }
 
 .cardName {
@@ -642,27 +677,6 @@
 .cardMeta {
 	color: var(--muted);
 	font-size: 0.75rem;
-}
-
-.meter {
-	inline-size: calc(100% + 1.75rem);
-	block-size: 3px;
-	margin: 0.75rem -0.875rem 0;
-	border: 0;
-	appearance: none;
-	background: var(--semantic-color-background-fill-secondary);
-}
-
-.meter::-webkit-progress-bar {
-	background: var(--semantic-color-background-fill-secondary);
-}
-
-.meter::-webkit-progress-value {
-	background: var(--semantic-color-text-positive, #16a34a);
-}
-
-.meter::-moz-progress-bar {
-	background: var(--semantic-color-text-positive, #16a34a);
 }
 
 /* Feed */
@@ -869,11 +883,6 @@
 	color: var(--muted);
 	font-size: 0.75rem;
 	font-weight: 500;
-}
-
-.table .swatch {
-	display: inline-block;
-	margin-inline-end: 0.25rem;
 }
 
 .code,
@@ -1085,46 +1094,6 @@
 	background: var(--hover);
 }
 
-/* A project's badge */
-
-.avatar {
-	position: relative;
-	display: grid;
-	flex: none;
-	place-items: center;
-	min-inline-size: 1.375rem;
-	block-size: 1.375rem;
-	padding-inline: 0.25rem;
-	border-radius: 5px;
-	background: oklch(65% 0.15 var(--hue, 0) / 22%);
-	color: light-dark(oklch(48% 0.15 var(--hue, 0)), oklch(78% 0.13 var(--hue, 0)));
-	font-size: 0.625rem;
-	font-weight: 600;
-	letter-spacing: 0.02em;
-	line-height: 1;
-}
-
-/* A mark with no project: it only keeps the rows aligned. */
-.avatar:empty {
-	background: none;
-}
-
-.avatar .dot {
-	position: absolute;
-	inset-block-end: -2px;
-	inset-inline-end: -2px;
-	margin: 0;
-	box-shadow: 0 0 0 2px var(--sidebar);
-}
-
-/* In a sidebar row the badge is the size of its line. */
-.about .avatar {
-	min-inline-size: 1.125rem;
-	block-size: 1rem;
-	border-radius: 4px;
-	font-size: 0.5625rem;
-}
-
 /* The sidebar as an inbox: search and New, two tabs, two-line rows, the pages as icons at its foot */
 
 .sideTop {
@@ -1290,6 +1259,142 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* A count that says a state: amber needs you, blue is at work. */
+
+.pill {
+	flex: none;
+	padding: 0 0.4rem;
+	border-radius: 999px;
+	font-size: 0.6875rem;
+	font-weight: 500;
+	line-height: 1.125rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.pill[data-tone="warning"] {
+	background: color-mix(in oklab, var(--warning) 15%, transparent);
+	color: var(--warning);
+}
+
+.pill[data-tone="info"] {
+	background: color-mix(in oklab, var(--info) 13%, transparent);
+	color: var(--info);
+}
+
+/* Home's project cards */
+
+.card:hover {
+	border-color: var(--input);
+}
+
+.cardTitle {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	line-height: 1.25;
+}
+
+.cardTitle small {
+	color: var(--faint);
+	font-size: 0.6875rem;
+	font-weight: 400;
+}
+
+.cardNew {
+	display: grid;
+	place-items: center;
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	border-radius: 6px;
+	color: var(--faint);
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+
+.card:hover .cardNew,
+.card:focus-visible .cardNew {
+	background: var(--hover);
+	color: var(--fg);
+	opacity: 1;
+}
+
+.cardStats {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem;
+	min-block-size: 1.125rem;
+}
+
+/* The Projects tab: a project's line, then its tasks hung under it on a hairline */
+
+.treeGroup {
+	margin-block-start: 0.375rem;
+}
+
+.treeHead {
+	display: flex;
+	align-items: center;
+	border-radius: 6px;
+}
+
+.treeHead:hover {
+	background: var(--hover);
+}
+
+.treeName {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 0.5rem;
+	min-inline-size: 0;
+	min-block-size: 2rem;
+	padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	text-align: start;
+}
+
+.treeName > span:nth-child(2) {
+	flex: 1;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.treeName svg {
+	color: var(--faint);
+}
+
+.treeNew {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	margin-inline-end: 0.25rem;
+	border-radius: 6px;
+	color: var(--faint);
+	opacity: 0;
+}
+
+.treeHead:hover .treeNew,
+.treeNew:focus-visible {
+	opacity: 1;
+}
+
+.treeNew:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.tree {
+	margin-inline-start: 1.1875rem;
+	padding-inline-start: 0.375rem;
+	border-inline-start: 1px solid var(--line);
+}
+
 /* The groups put away at the sidebar's foot have the larger header. */
 .groupEnd {
 	margin-block-start: auto;
@@ -1300,34 +1405,6 @@
 	color: var(--fg);
 	font-size: 0.9375rem;
 	font-weight: 600;
-}
-
-.treeHead {
-	display: flex;
-	align-items: center;
-	gap: 0.25rem;
-	margin-block-start: 0.375rem;
-}
-
-.treeHead .section {
-	flex: 1;
-	margin: 0;
-	color: var(--fg);
-	font-size: 0.8125rem;
-}
-
-.treeHead .section .avatar {
-	flex: none;
-}
-
-.treeHead .section .avatar + span {
-	flex: 1;
-}
-
-.treeHead .square {
-	inline-size: 1.5rem;
-	block-size: 1.5rem;
-	border-color: transparent;
 }
 
 .sideFoot {
@@ -1687,6 +1764,16 @@
 .empty {
 	margin: auto;
 	color: var(--muted);
+}
+
+/* A task's stand on its project's badge. */
+
+.avatar .dot {
+	position: absolute;
+	inset-block-end: -2px;
+	inset-inline-end: -2px;
+	margin: 0;
+	box-shadow: 0 0 0 2px var(--sidebar);
 }
 
 @media (max-width: 720px) {

@@ -1,3 +1,9 @@
+## [2.8.1]
+
+- Projects read better: in the sidebar's Projects tab a project's line counts what needs you and what is working, its
+  tasks hang under it without repeating its name, and the ones that need you come first. Home's project cards say the
+  same. The project's badge replaces the coloured dot everywhere.
+
 ## [2.8.0]
 
 - The sidebar is an inbox: Threads and Projects tabs, two-line rows with the project's badge and pull request, Merge
