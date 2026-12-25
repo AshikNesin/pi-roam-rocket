@@ -28,7 +28,7 @@ That is the whole loop. Around it:
   then what is working, with merged work folded at its foot. A row is two lines: the task and its age, then how it
   stands, its project's badge and its pull request. Under the pointer the age gives way to the one thing to do: Merge
   a ready task, Stop a moving one. The **Projects** tab holds the same tasks by repository: each project's line counts what needs you and
-  what is working, the ones that need you first, with a + for a new task there. Search and New are at the top, with **Home**, **Inbox** (the Feed:
+  what is working, the ones that need you first, with a + for a new task there. Rocket's name, New task (+) and Search are at the top, with **Home**, **Inbox** (the Feed:
   everything that waits for you, counted) and **Board** under them. Rocket draws to the top of the window: Pi Roam's own bar is gone on desktop, and only its account menu stays, in
   the corner. The gear at its foot opens **Settings**, which holds the rest as tabs:
   General, Automations, Stats and API.
