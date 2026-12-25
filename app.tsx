@@ -502,29 +502,34 @@ function Sidebar({
 		.sort((a, b) => Number(b.need > 0) - Number(a.need > 0) || Number(b.working > 0) - Number(a.working > 0));
 	return (
 		<nav className={styles.side}>
-			<div className={styles.sideTop}>
-				<label className={styles.search}>
-					<SearchIcon />
-					<input
-						aria-label="Search tasks"
-						onChange={(event) => setQuery(event.currentTarget.value)}
-						placeholder="Search"
-						ref={search}
-						type="search"
-						value={query}
-					/>
-				</label>
+			<div className={styles.brand}>
+				<span className={styles.mark}>
+					<BoltIcon />
+				</span>
+				<strong>Rocket</strong>
 				<button
-					className={styles.newTask}
+					aria-label="New task"
+					className={styles.navIcon}
 					data-rocket-new=""
 					onClick={() => compose(null)}
 					title="New task (N)"
 					type="button"
 				>
 					<AddIcon />
-					New
 				</button>
 			</div>
+			<label className={styles.search}>
+				<SearchIcon />
+				<input
+					aria-label="Search tasks"
+					onChange={(event) => setQuery(event.currentTarget.value)}
+					placeholder="Search"
+					ref={search}
+					type="search"
+					value={query}
+				/>
+				<kbd>/</kbd>
+			</label>
 			{/* The two places a person works from, by name; the other pages are the icons at the foot. */}
 			<div className={styles.sideNav}>
 				{[
@@ -619,9 +624,6 @@ function Sidebar({
 				</div>
 			)}
 			<div className={styles.sideFoot}>
-				<span className={styles.mark} title="Rocket">
-					<BoltIcon />
-				</span>
 				<button
 					aria-label="Settings"
 					className={

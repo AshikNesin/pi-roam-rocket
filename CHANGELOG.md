@@ -1,3 +1,8 @@
+## [2.8.5]
+
+- A new shell: the main area is a rounded panel floating on a canvas that glows in two corners, and the sidebar lies
+  on that canvas with Rocket's name and New task at its top, a Search row, and larger page rows.
+
 ## [2.8.4]
 
 - More room: a task's header keeps clear of the account menu, the reply box sits inside its banner, and the sidebar's
