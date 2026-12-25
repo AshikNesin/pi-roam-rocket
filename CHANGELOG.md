@@ -1,4 +1,4 @@
-## [2.18.0]
+## [2.19.0]
 
 - Rocket raises real Pi Roam requests (`rocket.merge`, `rocket.question`, `rocket.stopped`) whenever a task needs a
   person: ready to merge, paused with a question or failed turn, or stopped. They appear in Pi Roam's own Inbox (with
@@ -11,6 +11,22 @@
   elsewhere (HTTP API, MCP, a merge on GitHub, or task removal) are detected live and shown as already dealt with.
 - Startup reconciliation raises requests for tasks already waiting when upgrading, without duplicating open requests
   across restarts. Permissions stay unchanged: only `editor` and above are asked or may answer.
+
+## [2.18.1]
+
+- A new task's agent is told its goal once. Since 2.16.0 it was told twice, so it took an extra turn on every task and
+  could answer its own question. Attached files still reach it.
+- The README is shorter. The API and MCP are in `docs/api.md`, and how to develop Rocket is in `docs/develop.md`.
+
+## [2.18.0]
+
+- Settings has **Appearance**: System, Light or Dark. It is your own Theme in Pi Roam, so the two always agree.
+- A project's threads are grouped by state in sections that fold, and show their pull request and branch.
+
+## [2.17.1]
+
+- Coming back to the tab no longer starts another round of pull request reads beside the one under way, and a merged or
+  closed pull request is not read again.
 
 ## [2.17.0]
 

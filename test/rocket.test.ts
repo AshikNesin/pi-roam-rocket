@@ -56,7 +56,8 @@ import { checksOf, parsePr, sameCommit } from "../github.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
-import { countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../status.ts";
+import { askAgain, countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../status.ts";
+import { hasActiveSession, projectThreadGroups, type ThreadSummary, threadSubtitle } from "../threads.ts";
 import { isNewer, rocketIn, VERSION, versionIn, wayOf } from "../update.ts";
 import { plain } from "../words.ts";
 
@@ -866,6 +867,39 @@ it("keeps what a session is doing on its task, without counting it as spending",
 	assert.deepEqual(await seen(), ["Editing src/a.ts", 110]);
 });
 
+it("asks about a pull request in one line of waits, however often its page comes back, and not once it ended", async () => {
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+	let asked = 0;
+	const open = askAgain(
+		async () => {
+			asked += 1;
+			return 1000;
+		},
+		() => true,
+	);
+	for (let back = 1; back <= 5; back++) {
+		await new Promise((resolve) => setImmediate(resolve));
+		open.look();
+	}
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(asked, 6);
+	await new Promise((resolve) => setTimeout(resolve, 1300));
+	assert.equal(asked, 7);
+	open.stop();
+	let ended = 0;
+	const merged = askAgain(
+		async () => {
+			ended += 1;
+			return undefined;
+		},
+		() => true,
+	);
+	await settle();
+	merged.look();
+	await settle();
+	assert.equal(ended, 1);
+});
+
 it("knows its version, whether another is newer, and how each install gets it", async () => {
 	const { version } = JSON.parse(await readFile(new URL("../plugin.json", import.meta.url), "utf8"));
 	assert.equal(VERSION, version);
@@ -931,6 +965,76 @@ it("gives a project's standing instructions to its tasks, whatever the repositor
 	// Empty instructions take them away.
 	await admin(owner, (remote, ctx) => remote.saveProject({ repository: "acme/shop", instructions: "" }, ctx));
 	assert.equal(await brief(before.task), "");
+});
+
+it("groups a project's threads by status, derives concise subtitles, and detects active sessions", () => {
+	const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSummary & { readonly id: string } => ({
+		id,
+		status: "working",
+		waiting: false,
+		session: "sess-1",
+		reviewer: "",
+		doing: "",
+		note: "",
+		said: "",
+		round: 0,
+		quick: false,
+		proof: [],
+		...over,
+	});
+	const ready = thread("ready", {
+		status: "ready",
+		proof: [
+			{
+				by: "reviewer",
+				at: 1,
+				round: 1,
+				pass: true,
+				commit: "abc",
+				checked: [],
+				seen: [],
+				untested: "",
+				findings: "",
+				github: [{ name: "test", state: "SUCCESS", url: "" }],
+			},
+		],
+	});
+	const working = thread("working", { status: "working", doing: "Running npm test" });
+	const reviewing = thread("reviewing", { status: "reviewing", reviewer: "rev-1", round: 2 });
+	const waiting = thread("waiting", { status: "working", waiting: true, said: "**Which** provider?\nMore details." });
+	const stopped = thread("stopped", { status: "stopped", session: "", note: "Stopped by person." });
+	const merged = thread("merged", { status: "merged", doing: "Old activity", note: "Old note" });
+
+	const groups = projectThreadGroups([merged, stopped, waiting, reviewing, working, ready]);
+	assert.deepEqual(
+		groups.map((group) => [group.key, group.title, group.tasks.map((task) => task.id)]),
+		[
+			["ready", "Ready for review", ["ready"]],
+			["working", "Working", ["reviewing", "working"]],
+			["idle", "Idle", ["stopped", "waiting"]],
+			["resolved", "Resolved", ["merged"]],
+		],
+	);
+	// Empty groups are omitted.
+	assert.deepEqual(
+		projectThreadGroups([working]).map((group) => group.key),
+		["working"],
+	);
+
+	assert.deepEqual(threadSubtitle(ready), { text: "Checks green · review passed", live: false });
+	assert.deepEqual(threadSubtitle(working), { text: "Running npm test", live: true });
+	assert.deepEqual(threadSubtitle(reviewing), { text: "In review · round 2", live: false });
+	assert.deepEqual(threadSubtitle(waiting), { text: "Which provider?", live: false });
+	assert.deepEqual(threadSubtitle(stopped), { text: "Stopped by person.", live: false });
+	assert.equal(threadSubtitle(merged), null);
+
+	assert.equal(hasActiveSession(working), true);
+	assert.equal(hasActiveSession(reviewing), true);
+	assert.equal(hasActiveSession(waiting), true);
+	assert.equal(hasActiveSession(ready), false);
+	assert.equal(hasActiveSession(stopped), false);
+	assert.equal(hasActiveSession(merged), false);
+	assert.equal(hasActiveSession(thread("no-session", { status: "working", session: "" })), false);
 });
 
 it("reads a task's pull request for whoever may read the task, and a quick task keeps one its agent named", async () => {

@@ -132,6 +132,36 @@ export function pauseAfter(
 	return (running > 0 ? 20 : 60) * SECOND;
 }
 
+/**
+ * Asks now, then again after each pause `ask` answers, until it answers none. `look` asks at once in place of the wait
+ * under way (never beside it), and not after the last answer; while not `visible`, nothing is asked until a `look`.
+ */
+export function askAgain(
+	ask: () => Promise<number | undefined>,
+	visible: () => boolean,
+): { readonly look: () => void; readonly stop: () => void } {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let asking = false;
+	let over = false;
+	const look = async () => {
+		if (over || asking || !visible()) return;
+		clearTimeout(timer);
+		asking = true;
+		const pause = await ask();
+		asking = false;
+		if (pause === undefined) over = true;
+		if (!over) timer = setTimeout(() => void look(), pause);
+	};
+	void look();
+	return {
+		look: () => void look(),
+		stop: () => {
+			over = true;
+			clearTimeout(timer);
+		},
+	};
+}
+
 /** The last pull request GitHub told, kept when a later read fails so the page never shows a guessed status. */
 export function keptAfter<T>(
 	read: { readonly kind: string } | undefined,

@@ -165,6 +165,14 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
 		await browser.screenshot(join(SHOTS, "rocket-2-working.png"));
 
+		// The builder is told its goal once, in its prompt: on the page it stands there and in the two titles.
+		await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("How to work")`);
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		const told = await browser.evaluate<number>(
+			`document.querySelector("[data-rocket-open]").innerText.split("A retried webhook never charges twice.").length - 1`,
+		);
+		assert.equal(told, 3);
+
 		const builder = (await sessionOf("session")).result.value;
 		// What the builder's model spent shows on the task.
 		await (await remote(builder))(async (ctx) =>
@@ -277,11 +285,34 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-tree="acme/shop"] [data-rocket-task]`);
 		await shows(`[data-rocket-tree="acme/docs"] [data-rocket-task="working"]`);
 		await browser.screenshot(join(SHOTS, "rocket-4a-projects-tab.png"));
-		// A project's own page: its composer, its threads at the side, a thread's chat beside them, its instructions.
+		// A project's own page: its composer, its grouped threads at the side, a thread's chat beside them, its instructions.
 		await browser.click(`[data-rocket-open-project="acme/shop"]`);
 		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
-		await shows(`[data-rocket-project-page="acme/shop"] aside [data-rocket-task]`);
+		await shows(
+			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="ready"] [data-rocket-task="ready"]`,
+		);
+		await shows(
+			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="ready"] [data-rocket-thread-pr="7"]`,
+		);
+		await shows(
+			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-task="merged"]`,
+		);
+		await browser.wait(
+			`document.querySelector('[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-thread-pr]') === null`,
+		);
 		await browser.screenshot(join(SHOTS, "rocket-4b-project.png"));
+		// Collapsible status groups toggle cleanly.
+		await browser.click(`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-toggle="resolved"]`);
+		await shows(
+			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-toggle="resolved"][aria-expanded="false"]`,
+		);
+		await browser.wait(
+			`document.querySelector('[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-task]') === null`,
+		);
+		await browser.click(`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-toggle="resolved"]`);
+		await shows(
+			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-task="merged"]`,
+		);
 		await browser.click(`[data-rocket-project-page="acme/shop"] aside [data-rocket-task]`);
 		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-open]`);
 		await browser.wait(`location.pathname.includes("/p/acme/shop/t/")`);
@@ -294,6 +325,10 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		assert.equal(instructionsResize, "none");
 		await browser.click(`[data-rocket-project-new]`);
 		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
+		await browser.click(`[data-rocket-open-project="acme/docs"]`);
+		await shows(
+			`[data-rocket-project-page="acme/docs"] aside [data-rocket-thread-group="idle"] [data-rocket-session-badge]`,
+		);
 		await browser.click(`[role="tab"]:first-child`);
 		await shows(`[data-rocket-section="ready"] [data-rocket-quick="merge"]`);
 		await browser.click(`[data-rocket-nav="home"]`);
@@ -482,6 +517,23 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 
 		// Settings: Pushover is set up from two keys, tested at once, and the keys are not shown again.
 		await browser.click(`[data-rocket-nav="settings"]`);
+		await browser.settled("[data-rocket-pushover-user]");
+
+		// Light or dark: a press changes the page at once, and the choice is still there on a fresh load.
+		const looks = (theme: string) =>
+			browser.wait(
+				`document.documentElement.dataset.colorScheme === ${JSON.stringify(theme)} && document.querySelector('[data-rocket-theme="${theme}"]').getAttribute("aria-pressed") === "true"`,
+			);
+		await browser.click(`[data-rocket-theme="dark"]`);
+		await looks("dark");
+		await browser.screenshot(join(SHOTS, "rocket-10b-dark.png"));
+		await browser.call("Page.reload", {});
+		await browser.settled("[data-rocket-theme]");
+		await looks("dark");
+		await browser.click(`[data-rocket-theme="light"]`);
+		await looks("light");
+		await browser.click(`[data-rocket-theme="system"]`);
+		await browser.wait(`document.documentElement.dataset.colorScheme === undefined`);
 		await browser.settled("[data-rocket-pushover-user]");
 
 		// A newer Rocket: Check for updates finds it, Settings says how this Pi gets it, and the status line says it is

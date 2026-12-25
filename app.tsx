@@ -41,7 +41,6 @@ import {
 	type FileDiff,
 	type Mode,
 	type Proof,
-	type Status,
 	type TaskFields,
 	TaskKind,
 	type Usage,
@@ -49,11 +48,13 @@ import {
 import { GrowingTextarea } from "./growing-textarea.tsx";
 import { type RocketInboxData, RocketInboxPage, useRocketInbox } from "./inbox.tsx";
 import { Palette } from "./palette.tsx";
+import { ProjectThreads } from "./project-threads.tsx";
 import { ProofPage } from "./proof.tsx";
 import { PullBadge, PullChip } from "./pull.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
+import { type Stand, standOf } from "./threads.ts";
 import { UpdateNotice } from "./update-notice.tsx";
 import { ApiView, Automations, ProjectInstructions, ProjectsView, SettingsView, StatsView } from "./views.tsx";
 import { plain } from "./words.ts";
@@ -142,10 +143,6 @@ export type Task = Pick<
 };
 export type Go = (screen: Screen) => void;
 
-/** How a task stands for its person: its status, or `waiting` when it should be moving and its session stopped. */
-type Stand = Status | "waiting";
-const standOf = (task: Task): Stand =>
-	task.waiting && (task.status === "working" || task.status === "reviewing") ? "waiting" : task.status;
 /** Whether a task waits for its person: to merge, to answer, or to pick it up again. */
 const needs = (task: Task) => ["ready", "waiting", "stopped"].includes(standOf(task));
 const moves = (task: Task) => ["working", "reviewing"].includes(standOf(task));
@@ -436,7 +433,15 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						</div>
 					) : null}
 					{inProject !== null ? (
-						<ProjectPage screen={screen} go={go} open={open} place={place} project={inProject} tasks={tasks} />
+						<ProjectPage
+							go={go}
+							key={inProject}
+							open={open}
+							place={place}
+							project={inProject}
+							screen={screen}
+							tasks={tasks}
+						/>
 					) : open !== undefined ? (
 						<TaskView go={(tab) => go({ ...screen, tab })} key={open.id} tab={screen.tab} task={open} />
 					) : screen.view === "feed" ? (
@@ -1083,10 +1088,17 @@ function Composer({
 	const why = offered.kind === "unavailable" ? offered.why : offered.kind === "failed" ? offered.error : noModel;
 	const where = useMemo(() => ({ workspace: place }), [place]);
 
-	// The goal is the message's words. Every send is handed over to the builder's session once the server made it: the
-	// composer holds attached files in its draft and only the handover uploads them there, and in `parts` a held file is
-	// its plain name, indistinguishable from words, so a text-only guard would let attached files go unuploaded.
+	// The goal is the message's words, and the builder gets it in its prompt. A message holding files or mentions is also
+	// handed over to the builder's session, the only place they can go; one of words alone is not, or the builder would
+	// be told its goal twice and answer twice. In `parts` a held file is only its name, so whether the message holds one
+	// is read off the field, before the press or key that sends it empties it.
+	const box = useRef<HTMLDivElement>(null);
+	const holds = useRef(false);
+	const lookForFiles = () => {
+		holds.current = box.current?.querySelector('[data-chip-kind="upload"]') != null;
+	};
 	const send: ComposerProps["send"] = async (parts, _how, context, handOver) => {
+		const files = holds.current || parts.some((part) => typeof part !== "string");
 		const goal = parts
 			.map((part) => (typeof part === "string" ? part : `@${part.label}`))
 			.join("")
@@ -1097,13 +1109,19 @@ function Composer({
 		const made = await make.makeThing({ kind: TaskKind.name, name: titleOf(goal), input }, context);
 		const task = (made as { thing: string }).thing;
 		onStarted(task);
-		if (handOver === undefined) return;
+		if (handOver === undefined || !files) return;
 		const session = await sessionOfTask(task);
 		if (session !== "") handOver(session as SessionId);
 	};
 
 	return (
-		<div className={styles.composer} data-rocket-composer="">
+		<div
+			className={styles.composer}
+			data-rocket-composer=""
+			onClickCapture={lookForFiles}
+			onKeyDownCapture={lookForFiles}
+			ref={box}
+		>
 			{Field === undefined ? null : (
 				<Field
 					draft={`rocket.new/${place}`}
@@ -1245,12 +1263,7 @@ function ProjectPage({
 					))}
 				</div>
 				{panel === "threads" ? (
-					<div className={styles.lists}>
-						{own.map((task) => (
-							<SideRow go={within} inTree key={task.id} open={task.id === open?.id} task={task} />
-						))}
-						{own.length === 0 ? <p className={styles.none}>Nothing here yet.</p> : null}
-					</div>
+					<ProjectThreads go={within} openId={open?.id} tasks={own} />
 				) : (
 					<div className={styles.lists}>
 						<p className={styles.projectNote}>
