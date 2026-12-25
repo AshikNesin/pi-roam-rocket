@@ -27,21 +27,29 @@ That is the whole loop. Around it:
 - **The sidebar** sorts every task by where it stands: Needs you, Working, and Merged (folded). Search it, or narrow it
   to one project. `N` starts a task and `/` searches from anywhere.
 - **Automations** start a task by themselves: every day or every weekday at a time (in your time zone), or every few
-  hours. Each run is an ordinary task, reviewed and yours to merge. Run now, pause or delete one from its row.
+  hours. Each run is an ordinary task, reviewed and yours to merge.. Each is a card with a switch to pause it; the next runs
+  across all of them are listed under Upcoming.
 - **Stats** counts what the factory did: tasks, merges, how often the first review passed, the median time from start
   to merge, and the tokens and cost of the tasks' sessions, in all and by project. A task's own page shows what it
   spent.
+- **The command palette** (⌘P, or Ctrl+P) jumps to any task, page or project's new task from a few letters. It is a
+  Pi Roam command, so it is also in Pi Roam's own ⌘K as "Rocket: Search tasks and commands", and its key can be
+  changed there.
 - **API** makes keys for scripts and other tools.
 
 | | |
 | --- | --- |
 | ![Feed: a builder's question with a reply box, and a ready task with Merge](docs/screenshots/feed.png) **Feed** | ![Board: tasks in columns by where they stand](docs/screenshots/board.png) **Board** |
 | ![A task's diff with Merge](docs/screenshots/diff.png) **A task's diff** | ![Automations: a daily task and the form for a new one](docs/screenshots/automations.png) **Automations** |
+| ![The command palette](docs/screenshots/palette.png) **Command palette** | ![A working task with what its session is doing right now](docs/screenshots/doing.png) **Live progress** |
 | ![Stats: tiles, a 14-day chart and a table by project](docs/screenshots/stats.png) **Stats** | ![Settings: browser notifications and Pushover](docs/screenshots/settings.png) **Settings** |
 
 Light or dark follows the Pi:
 
 ![The Board in the dark scheme](docs/screenshots/board-dark.png)
+
+A working task shows what its session is doing right now ("Running npm test") in the sidebar, on the Board, in the
+Feed and on its page, taken from the model's last response.
 
 ## When a task needs you
 

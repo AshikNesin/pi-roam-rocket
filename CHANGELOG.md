@@ -1,3 +1,11 @@
+## [2.7.0]
+
+- A command palette on ⌘P / Ctrl+P: tasks, pages and a new task per project. Registered as a Pi Roam command, so it
+  is also in ⌘K and its key can be changed.
+- A working task shows what its session is doing right now.
+- Projects have a round mark with their letter and colour; a task's stand shows on it.
+- Automations are cards with a switch, and the upcoming runs are listed.
+
 ## [2.6.0]
 
 - A new look: warm neutrals in light and dark, a tinted sidebar, hairlines instead of boxes, smaller even type, pill

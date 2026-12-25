@@ -21,6 +21,8 @@ import {
 	SearchIcon,
 	SettingsIcon,
 	useAction,
+	useCommand,
+	useCommandKeys,
 	useComponent,
 	useHeldEach,
 	useThings,
@@ -29,9 +31,19 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
-import { type Attention, type FileDiff, type Status, type TaskFields, TaskKind, type Usage } from "./contract.ts";
+import { RocketNewTask, RocketSearch } from "./commands.ts";
+import {
+	type Activity,
+	type Attention,
+	type FileDiff,
+	type Status,
+	type TaskFields,
+	TaskKind,
+	type Usage,
+} from "./contract.ts";
+import { Palette } from "./palette.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { costText, tokensText } from "./stats.ts";
 import { ApiView, Automations, type Failed, SettingsView, StatsView, useFailures } from "./views.tsx";
@@ -70,11 +82,12 @@ const READ = [
 	"endedAt",
 	"waiting",
 	"said",
-] as const satisfies readonly (keyof (TaskFields & Usage & Attention))[];
+	"doing",
+] as const satisfies readonly (keyof (TaskFields & Usage & Attention & Activity))[];
 
 // biome-ignore lint/suspicious/noExplicitAny: a held thing's ticks are read loosely on the page
 export type Can = any;
-export type Task = Pick<TaskFields & Usage & Attention, (typeof READ)[number]> & {
+export type Task = Pick<TaskFields & Usage & Attention & Activity, (typeof READ)[number]> & {
 	readonly id: string;
 	readonly can: Can;
 };
@@ -150,6 +163,28 @@ export function Swatch({ repository }: { readonly repository: string }) {
 	return <span className={styles.swatch} style={{ background: `hsl(${hash} 62% 52%)` }} />;
 }
 
+/** A project's face: a round mark in its own colour with its first letter, and how a task of it stands, if given. */
+export function Avatar({ repository, stand }: { readonly repository: string; readonly stand?: string }) {
+	let hash = 0;
+	for (const letter of repository) hash = (hash * 31 + letter.charCodeAt(0)) % 360;
+	return (
+		<span aria-hidden="true" className={styles.avatar} style={{ "--hue": String(hash) } as CSSProperties}>
+			<span>{nameOf(repository).slice(0, 1).toUpperCase()}</span>
+			{stand !== undefined ? <i className={`${styles.dot} ${styles[stand]}`} /> : null}
+		</span>
+	);
+}
+
+/** What a moving task's session is doing right now, shimmering while it works; nothing for a task that stands. */
+export function Doing({ task }: { readonly task: Task }) {
+	if (!moves(task) || task.doing === "") return null;
+	return (
+		<span className={styles.doing} data-rocket-doing="" title={task.doing}>
+			{task.doing}
+		</span>
+	);
+}
+
 export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const place = placeOf(root, path);
 	const tasks = useTasks(place);
@@ -199,6 +234,11 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	};
 	// N starts a task and / searches, from anywhere that isn't a text field.
 	const search = useRef<HTMLInputElement>(null);
+	// Rocket's palette opens on its command's key (mod+P; mod+K is Pi Roam's own menu, which lists the command too).
+	const [palette, setPalette] = useState(false);
+	useCommand(RocketSearch, () => setPalette((open) => !open));
+	useCommand(RocketNewTask, () => go({ view: "home", task: null }));
+	const paletteKeys = useCommandKeys(RocketSearch);
 	useEffect(() => {
 		const onKey = (event: globalThis.KeyboardEvent) => {
 			const typing =
@@ -214,6 +254,9 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	}, [go]);
 	return (
 		<div className={styles.app} data-rocket-app="">
+			{palette ? (
+				<Palette close={() => setPalette(false)} compose={compose} go={go} projects={projects} tasks={tasks} />
+			) : null}
 			<Sidebar
 				compose={compose}
 				go={go}
@@ -261,6 +304,9 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						</button>
 					) : null}
 					<span className={styles.keys}>
+						<button className={styles.keyHint} onClick={() => setPalette(true)} type="button">
+							<kbd>{paletteKeys ?? "Search"}</kbd> tasks and commands
+						</button>
 						<kbd>N</kbd> new task <kbd>/</kbd> search
 					</span>
 				</footer>
@@ -394,12 +440,15 @@ function Sidebar({
 									onClick={() => go({ view: "home", task: task.id })}
 									type="button"
 								>
-									<span className={`${styles.dot} ${styles[standOf(task)]}`} />
+									<Avatar repository={task.repository} stand={standOf(task)} />
 									<span className={styles.itemText}>
 										<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
 										<span className={styles.itemMeta}>
-											<Swatch repository={task.repository} />
-											{nameOf(task.repository)} · {LABEL[standOf(task)]}
+											{moves(task) && task.doing !== "" ? (
+												<Doing task={task} />
+											) : (
+												`${nameOf(task.repository)} · ${LABEL[standOf(task)]}`
+											)}
 										</span>
 									</span>
 									<span className={styles.age}>{ago(task.startedAt)}</span>
@@ -512,7 +561,7 @@ function Home({
 									type="button"
 								>
 									<span className={styles.cardName}>
-										<Swatch repository={repository} />
+										<Avatar repository={repository} />
 										{nameOf(repository)}
 									</span>
 									<span className={styles.cardMeta}>
@@ -570,6 +619,11 @@ function Feed({
 					) : null}
 				</Row>
 				{words !== "" ? <pre className={styles.feedNote}>{words}</pre> : null}
+				{moves(task) && task.doing !== "" ? (
+					<p className={styles.feedNote}>
+						<Doing task={task} />
+					</p>
+				) : null}
 				{stand === "waiting" && task.can.edit !== undefined ? <Reply task={task} /> : null}
 			</article>
 		);
@@ -642,6 +696,7 @@ function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go
 										>
 											<span className={styles.ticketTitle}>{titleOf(task.goal)}</span>
 											{words !== "" ? <span className={styles.ticketWords}>{words}</span> : null}
+											<Doing task={task} />
 											<span className={styles.itemMeta}>
 												<Swatch repository={task.repository} />
 												{nameOf(task.repository)}
@@ -877,6 +932,11 @@ function TaskView({ task }: { readonly task: Task }) {
 					</button>
 				) : null}
 			</header>
+			{moves(task) && task.doing !== "" ? (
+				<p className={styles.now}>
+					<Doing task={task} />
+				</p>
+			) : null}
 			{standOf(task) === "waiting" ? (
 				<div className={styles.note} data-rocket-waiting="">
 					{task.said}

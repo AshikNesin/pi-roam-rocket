@@ -119,9 +119,12 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		const builder = (await sessionOf("session")).result.value;
 		// What the builder's model spent shows on the task.
 		await (await remote(builder))(async (ctx) =>
-			(await ctx.get(RocketRemote, {})).spent({ tokens: 48_200, micros: 310_000 }, ctx),
+			(await ctx.get(RocketRemote, {})).spent({ tokens: 48_200, micros: 310_000, doing: "Running npm test" }, ctx),
 		);
 		await shows(`[data-rocket-spent="48200"]`);
+		// And what it is doing right now, on the task and beside it in the sidebar.
+		await browser.wait(`document.querySelectorAll("[data-rocket-doing]").length >= 2`);
+		await browser.screenshot(join(SHOTS, "rocket-2a-doing.png"));
 		const answer = await (await remote(builder))(async (ctx) =>
 			(await ctx.get(RocketRemote, {})).done({ pr: PR }, ctx),
 		);
@@ -231,7 +234,16 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click("[data-rocket-automation-add]");
 		await shows(`[data-rocket-automation="on"]`);
 		await browser.screenshot(join(SHOTS, "rocket-8-automations.png"));
-		await browser.click(`[data-rocket-automation="on"] button`);
+		// Its card has a switch, and the runs to come are listed.
+		await shows("[data-rocket-upcoming]");
+		await browser.click("[data-rocket-automation-switch]");
+		await shows(`[data-rocket-automation="off"]`);
+		await browser.wait(`document.querySelector("[data-rocket-upcoming]") === null`);
+		await browser.click("[data-rocket-automation-switch]");
+		await shows(`[data-rocket-automation="on"]`);
+		await shows("[data-rocket-upcoming]");
+		await browser.screenshot(join(SHOTS, "rocket-8-automations.png"));
+		await browser.click(`[data-rocket-automation="on"] footer button`);
 		await shows(`[data-rocket-open]`);
 		await browser.wait(
 			`document.querySelector("[data-rocket-open] h1").textContent.includes("Update the dependencies")`,
@@ -250,6 +262,38 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 			returnByValue: true,
 		})) as { result: { value: number } };
 		assert.equal(read.result.value, 4);
+
+		// The command palette: mod+P from anywhere, a few letters, Enter. (Mod+K is Pi Roam's own menu.)
+		const chord = async (key: string, code: number) => {
+			for (const type of ["keyDown", "keyUp"])
+				await browser.call("Input.dispatchKeyEvent", {
+					type,
+					key,
+					code: `Key${key.toUpperCase()}`,
+					windowsVirtualKeyCode: code,
+					modifiers: 2,
+				});
+		};
+		await chord("p", 80);
+		await shows("[data-rocket-palette]");
+		await shows(`[data-rocket-command="page:board"]`);
+		await browser.screenshot(join(SHOTS, "rocket-12-palette.png"));
+		await browser.type("[data-rocket-palette-input]", "brd");
+		await browser.wait(`document.querySelector('[aria-selected="true"][data-rocket-command="page:board"]') !== null`);
+		await browser.enter();
+		await shows("[data-rocket-board]");
+		await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
+		await chord("p", 80);
+		await shows("[data-rocket-palette]");
+		await browser.type("[data-rocket-palette-input]", "refunds");
+		await browser.wait(`document.querySelector('[aria-selected="true"][data-rocket-command^="task:"]') !== null`);
+		await browser.enter();
+		await shows("[data-rocket-open]");
+		// The same key closes it.
+		await chord("p", 80);
+		await shows("[data-rocket-palette]");
+		await chord("p", 80);
+		await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
 
 		// Settings: Pushover is set up from two keys, tested at once, and the keys are not shown again.
 		await browser.click(`[data-rocket-nav="settings"]`);

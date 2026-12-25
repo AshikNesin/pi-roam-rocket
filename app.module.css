@@ -1102,6 +1102,243 @@
 	background: var(--hover);
 }
 
+/* A project's face */
+
+.avatar {
+	position: relative;
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 1.375rem;
+	block-size: 1.375rem;
+	border-radius: 50%;
+	background: hsl(var(--hue, 0) 58% 50% / 20%);
+	color: light-dark(hsl(var(--hue, 0) 70% 32%), hsl(var(--hue, 0) 75% 80%));
+	font-size: 0.6875rem;
+	font-weight: 600;
+	line-height: 1;
+}
+
+/* A mark with no project: it only keeps the rows aligned. */
+.avatar:empty {
+	background: none;
+}
+
+.avatar .dot {
+	position: absolute;
+	inset-block-end: -2px;
+	inset-inline-end: -2px;
+	margin: 0;
+	box-shadow: 0 0 0 2px var(--sidebar);
+}
+
+/* What a session is doing right now: one line, shimmering while it works. */
+
+.doing {
+	display: block;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	background: linear-gradient(90deg, var(--muted) 35%, var(--fg) 50%, var(--muted) 65%) 0 0 / 220% 100%;
+	background-clip: text;
+	color: transparent;
+	font-size: 0.75rem;
+	animation: shimmer 2.4s linear infinite;
+}
+
+@keyframes shimmer {
+	from {
+		background-position: 110% 0;
+	}
+
+	to {
+		background-position: -110% 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.doing {
+		color: var(--muted);
+		animation: none;
+	}
+}
+
+.now {
+	margin: 0;
+	padding: 0.375rem 1rem;
+	border-block-end: 1px solid var(--line);
+}
+
+/* The command palette */
+
+.veil {
+	position: fixed;
+	z-index: 50;
+	inset: 0;
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	padding: 14vh 1rem 1rem;
+	background: light-dark(oklch(0.21 0.008 60 / 22%), oklch(0 0 0 / 50%));
+}
+
+.palette {
+	display: flex;
+	flex-direction: column;
+	inline-size: min(36rem, 100%);
+	max-block-size: min(30rem, 70vh);
+	overflow: hidden;
+	border: 1px solid var(--line);
+	border-radius: 11px;
+	background: var(--card);
+	box-shadow: var(--shadow-float);
+}
+
+.paletteInput {
+	padding: 0.875rem 1rem;
+	border: 0;
+	border-block-end: 1px solid var(--line);
+	background: none;
+	outline: none;
+	font-size: 0.9375rem;
+}
+
+.paletteList {
+	flex: 1;
+	padding: 0.25rem;
+	overflow-y: auto;
+}
+
+.paletteGroup {
+	margin: 0;
+	padding: 0.5rem 0.5rem 0.25rem;
+	color: var(--faint);
+	font-size: 0.75rem;
+	font-weight: 500;
+}
+
+.paletteHint {
+	flex: none;
+	color: var(--muted);
+	font-size: 0.75rem;
+}
+
+.paletteFoot {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	margin: 0;
+	padding: 0.5rem 0.75rem;
+	border-block-start: 1px solid var(--line);
+	color: var(--muted);
+	font-size: 0.6875rem;
+}
+
+.paletteFoot span {
+	margin-inline-start: auto;
+}
+
+.paletteFoot kbd,
+.keyHint kbd {
+	padding: 0.05rem 0.35rem;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font: inherit;
+	font-size: 0.6875rem;
+}
+
+.keyHint {
+	color: inherit;
+}
+
+/* Automations: a card each, with a switch */
+
+.routines {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+	gap: 0.75rem;
+}
+
+.routine {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	padding: 0.875rem 1rem;
+	border: 1px solid var(--line);
+	border-radius: 11px;
+	background: var(--card);
+}
+
+.routineHead {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.routineTitle {
+	flex: 1;
+	margin: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.routineMeta,
+.routineNext,
+.routineFailed {
+	margin: 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.routineNext {
+	color: var(--fg);
+}
+
+.routineFailed {
+	color: var(--danger);
+}
+
+.routineActions {
+	display: flex;
+	gap: 0.375rem;
+	margin-block-start: 0.5rem;
+}
+
+.switch {
+	position: relative;
+	flex: none;
+	inline-size: 2rem;
+	block-size: 1.125rem;
+	border-radius: 999px;
+	background: var(--input);
+	transition: background 0.15s;
+}
+
+.switch::after {
+	position: absolute;
+	inset-block-start: 2px;
+	inset-inline-start: 2px;
+	inline-size: 0.875rem;
+	block-size: 0.875rem;
+	border-radius: 50%;
+	background: var(--card);
+	box-shadow: var(--shadow-xs);
+	content: "";
+	transition: translate 0.15s;
+}
+
+.switch[aria-checked="true"] {
+	background: var(--fg);
+}
+
+.switch[aria-checked="true"]::after {
+	translate: 0.875rem 0;
+	background: var(--bg);
+}
+
 /* A quiet button that takes something away. */
 .danger {
 	border-color: transparent;

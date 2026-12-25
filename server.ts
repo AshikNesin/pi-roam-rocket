@@ -42,6 +42,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	Activity,
 	Attention,
 	type Automation,
 	type FileDiff,
@@ -95,6 +96,7 @@ const UNSPENT: Usage = { tokens: 0, micros: 0, endedAt: 0 };
 const SPENT = Object.keys(UNSPENT) as (keyof Usage)[];
 const MOVING: Attention = { waiting: false, said: "", waitingAt: 0 };
 const ATTENTION = Object.keys(MOVING) as (keyof Attention)[];
+const QUIET: Activity = { doing: "" };
 
 /** A repository as owner/name, from that or its GitHub address; undefined when it is neither. */
 function repositoryOf(given: string): string | undefined {
@@ -263,9 +265,9 @@ async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Prom
 			owner: _owner,
 			model: _model,
 			...task
-		} = Object.fromEntries([...FIELDS, ...SPENT, ...ATTENTION].map((key) => [key, read[key].value])) as TaskFields &
-			Usage &
-			Attention;
+		} = Object.fromEntries(
+			[...FIELDS, ...SPENT, ...ATTENTION, "doing" as const].map((key) => [key, read[key].value]),
+		) as TaskFields & Usage & Attention & Activity;
 		return { id: thing, ...task };
 	} finally {
 		ref.release();
@@ -336,12 +338,15 @@ export default defineFacet((host) => {
 
 	const Call = rocketPlugin.thingValue(TaskKind, "attention", { version: 1, schema: Attention, empty: MOVING });
 
+	const Now = rocketPlugin.thingValue(TaskKind, "activity", { version: 1, schema: Activity, empty: QUIET });
+
 	thingServer(host, TaskKind, {
-		values: [Info, Spent, Call],
+		values: [Info, Spent, Call, Now],
 		implement: ({ thing, self }) => {
 			const info = Info.at(self, thing);
 			const spent = Spent.at(self, thing);
 			const attention = Call.at(self, thing);
+			const activity = Now.at(self, thing);
 			const store = self.get(RocketStore, {});
 			/** Tells the person's phone, if Pushover is set up; never holds the task up. */
 			const phone = (what: string, words: string, ctx: Root) =>
@@ -367,8 +372,15 @@ export default defineFacet((host) => {
 				...state,
 				...usage,
 				...calls,
-				spend: async ({ tokens, micros }, ctx) => {
-					await spent.update((now) => ({ ...now, tokens: now.tokens + tokens, micros: now.micros + micros }), ctx);
+				doing: () => self.derive([activity.value], ([now]) => now.doing),
+				spend: async ({ tokens, micros, doing }, ctx) => {
+					if (tokens > 0 || micros > 0)
+						await spent.update(
+							(now) => ({ ...now, tokens: now.tokens + tokens, micros: now.micros + micros }),
+							ctx,
+						);
+					if (doing !== undefined && doing !== activity.value.value.doing)
+						await activity.update(() => ({ doing }), ctx);
 					// A model answered: its session is at work again.
 					await moving(ctx);
 					return null;
@@ -485,7 +497,7 @@ export default defineFacet((host) => {
 				return found;
 			};
 			return {
-				spent: ({ tokens, micros }, ctx) =>
+				spent: ({ tokens, micros, doing }, ctx) =>
 					asServer(ctx, async (root) => {
 						const found = await working(root);
 						if (found === null) return null;
@@ -494,7 +506,10 @@ export default defineFacet((host) => {
 							thing: found.thing as TaskId,
 						});
 						try {
-							await withTicks(ref, "ops")?.spend({ tokens, micros }, root);
+							await withTicks(ref, "ops")?.spend(
+								{ tokens, micros, ...(doing !== undefined ? { doing } : {}) },
+								root,
+							);
 						} finally {
 							ref.release();
 						}

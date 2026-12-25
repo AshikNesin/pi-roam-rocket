@@ -4,7 +4,7 @@
 import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
-import { type Can, Swatch } from "./app.tsx";
+import { Avatar, type Can } from "./app.tsx";
 import { type Repository, RocketAdmin } from "./contract.ts";
 import { rank } from "./rank.ts";
 
@@ -159,7 +159,7 @@ export function RepoPicker({
 							role="option"
 							type="button"
 						>
-							<Swatch repository={one.name} />
+							<Avatar repository={one.name} />
 							<span className={styles.optionName}>{one.name}</span>
 							<span className={styles.optionAbout}>{one.about}</span>
 							{one.private ? <span className={styles.badge}>private</span> : null}

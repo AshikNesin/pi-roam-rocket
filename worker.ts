@@ -15,6 +15,7 @@ import {
 import { chord, defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import { RocketRemote, ToolAnswer } from "./contract.ts";
+import { doingOf } from "./doing.ts";
 import { rocketPlugin } from "./plugin.ts";
 
 /** The last thing each conversation's model said, until its turn ends. */
@@ -48,8 +49,13 @@ export default defineFacet((host) => {
 							const { usage } = message;
 							const tokens =
 								usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
-							if (tokens <= 0) return;
-							const spent = { tokens: Math.round(tokens), micros: Math.round(usage.cost.total * 1_000_000) };
+							const doing = doingOf(message.content).slice(0, 300);
+							if (tokens <= 0 && doing === "") return;
+							const spent = {
+								tokens: Math.max(0, Math.round(tokens)),
+								micros: Math.max(0, Math.round(usage.cost.total * 1_000_000)),
+								...(doing !== "" ? { doing } : {}),
+							};
 							report(context, (remote, ctx) => remote.spent(spent, ctx));
 						},
 						// A turn that ends is told to Rocket: a task still waiting on this session then waits for its person.

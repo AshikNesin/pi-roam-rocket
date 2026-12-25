@@ -85,6 +85,15 @@ export const Attention = obj(AttentionState);
 /** A task's call for its person (see `Attention`). */
 export type Attention = Static<typeof Attention>;
 
+/** What a task's session is doing right now, in a few words, from its model's last response. */
+const ActivityState = {
+	doing: str(),
+};
+/** A task's activity (see `ActivityState`). */
+export const Activity = obj(ActivityState);
+/** A task's activity (see `Activity`). */
+export type Activity = Static<typeof Activity>;
+
 /** One changed file of a pull request: its name and its diff as HTML for a shadow root (styles included, no script). */
 export const FileDiff = obj({ name: str(), html: str() });
 /** One changed file's drawn diff (see `FileDiff`). */
@@ -116,9 +125,9 @@ export type TaskChange = Static<typeof TaskChange>;
  * forward is the `done` and `review` tools, which the server checks).
  */
 export const TaskKind = rocketPlugin.thing("task", {
-	version: 4,
+	version: 5,
 	make: { atLeast: { people: editor, agents: admin } },
-	state: { ...TaskState, ...UsageState, ...AttentionState },
+	state: { ...TaskState, ...UsageState, ...AttentionState, ...ActivityState },
 	input: TaskInput,
 	methods: {
 		/** The pull request's diff, a file at a time, drawn by Diffs (diffs.com) on the server; none before there is one. */
@@ -134,7 +143,7 @@ export const TaskKind = rocketPlugin.thing("task", {
 		/** Rocket's own writes. */
 		set: method(TaskChange, nul()),
 		/** Adds one model response's tokens and cost. */
-		spend: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }) }), nul()),
+		spend: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }), doing: opt(str({ max: 300 })) }), nul()),
 	},
 	ticks: {
 		read: {
@@ -156,6 +165,7 @@ export const TaskKind = rocketPlugin.thing("task", {
 				"endedAt",
 				"waiting",
 				"said",
+				"doing",
 				"waitingAt",
 				"diff",
 			],
@@ -183,7 +193,7 @@ export type ToolAnswer = Static<typeof ToolAnswer>;
  * a session can only move its own task.
  */
 export const RocketRemote = rocketPlugin.remote("dispatch", {
-	version: 4,
+	version: 5,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -193,7 +203,7 @@ export const RocketRemote = rocketPlugin.remote("dispatch", {
 		/** The reviewer: the verdict, and the findings when it fails. */
 		review: method(obj({ pass: bool(), findings: str() }), ToolAnswer),
 		/** Any session: one model response's tokens and cost, counted on the task the session works for (if any). */
-		spent: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }) }), nul()),
+		spent: method(obj({ tokens: int({ min: 0 }), micros: int({ min: 0 }), doing: opt(str({ max: 300 })) }), nul()),
 		/** Any session: its turn ended, with these last words. A task still waiting on that session now waits for its person. */
 		idle: method(obj({ said: str({ max: 20000 }) }), nul()),
 	},
