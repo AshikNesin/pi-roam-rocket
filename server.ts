@@ -42,6 +42,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	Attention,
 	type Automation,
 	type FileDiff,
 	REVIEW_ROUNDS,
@@ -92,6 +93,8 @@ const EMPTY: TaskFields = {
 const FIELDS = Object.keys(EMPTY) as (keyof TaskFields)[];
 const UNSPENT: Usage = { tokens: 0, micros: 0, endedAt: 0 };
 const SPENT = Object.keys(UNSPENT) as (keyof Usage)[];
+const MOVING: Attention = { waiting: false, said: "", waitingAt: 0 };
+const ATTENTION = Object.keys(MOVING) as (keyof Attention)[];
 
 /** A repository as owner/name, from that or its GitHub address; undefined when it is neither. */
 function repositoryOf(given: string): string | undefined {
@@ -166,8 +169,18 @@ async function halt(ctx: Root, session: string): Promise<void> {
 	}
 }
 
-/** Makes a session beside the task for `task.owner` and gives it its first message. */
-async function startSession(root: Root, workspace: WorkspaceId, task: TaskFields, name: string, prompt: string) {
+/**
+ * Makes a session beside the task for `task.owner`, has `note` record it on the task, then gives it its first message:
+ * a turn that ends at once (no model, say) already finds whose task it works for.
+ */
+async function startSession(
+	root: Root,
+	workspace: WorkspaceId,
+	task: TaskFields,
+	name: string,
+	prompt: string,
+	note: (session: string) => Promise<unknown>,
+) {
 	const made = await makeWorkspace(
 		await root.get(Things, {}),
 		SessionWorkspace,
@@ -181,6 +194,7 @@ async function startSession(root: Root, workspace: WorkspaceId, task: TaskFields
 	);
 	const session = sessionOf(made.workspace);
 	works.delete(session);
+	await note(session);
 	await tell(root, session, prompt);
 	return session;
 }
@@ -237,7 +251,7 @@ async function taskOf(
 }
 
 /** A task as the HTTP API gives it. */
-type Snapshot = Omit<TaskFields, "owner" | "model"> & Usage & { readonly id: string };
+type Snapshot = Omit<TaskFields, "owner" | "model"> & Usage & Attention & { readonly id: string };
 
 /** Reads a task whole, as the server. */
 async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Promise<Snapshot> {
@@ -249,7 +263,9 @@ async function snapshot(root: Root, workspace: WorkspaceId, thing: string): Prom
 			owner: _owner,
 			model: _model,
 			...task
-		} = Object.fromEntries([...FIELDS, ...SPENT].map((key) => [key, read[key].value])) as TaskFields & Usage;
+		} = Object.fromEntries([...FIELDS, ...SPENT, ...ATTENTION].map((key) => [key, read[key].value])) as TaskFields &
+			Usage &
+			Attention;
 		return { id: thing, ...task };
 	} finally {
 		ref.release();
@@ -318,11 +334,21 @@ export default defineFacet((host) => {
 
 	const Spent = rocketPlugin.thingValue(TaskKind, "usage", { version: 1, schema: Usage, empty: UNSPENT });
 
+	const Call = rocketPlugin.thingValue(TaskKind, "attention", { version: 1, schema: Attention, empty: MOVING });
+
 	thingServer(host, TaskKind, {
-		values: [Info, Spent],
+		values: [Info, Spent, Call],
 		implement: ({ thing, self }) => {
 			const info = Info.at(self, thing);
 			const spent = Spent.at(self, thing);
+			const attention = Call.at(self, thing);
+			const calls = Object.fromEntries(
+				ATTENTION.map((key) => [key, () => self.derive([attention.value], ([now]) => now[key])]),
+			) as { [K in keyof Attention]: () => Watchable<Attention[K]> };
+			/** The task moves again: it waits for nobody. */
+			const moving = async (ctx: Root) => {
+				if (attention.value.value.waiting) await attention.update(() => MOVING, ctx);
+			};
 			const usage = Object.fromEntries(
 				SPENT.map((key) => [key, () => self.derive([spent.value], ([now]) => now[key])]),
 			) as { [K in keyof Usage]: () => Watchable<number> };
@@ -334,8 +360,25 @@ export default defineFacet((host) => {
 			return {
 				...state,
 				...usage,
+				...calls,
 				spend: async ({ tokens, micros }, ctx) => {
 					await spent.update((now) => ({ ...now, tokens: now.tokens + tokens, micros: now.micros + micros }), ctx);
+					// A model answered: its session is at work again.
+					await moving(ctx);
+					return null;
+				},
+				attend: async ({ waiting, said }, ctx) => {
+					await attention.update(() => (waiting ? { waiting, said, waitingAt: Date.now() } : MOVING), ctx);
+					return null;
+				},
+				reply: async ({ text }, ctx) => {
+					const task = info.value.value;
+					const to = task.status === "reviewing" ? task.reviewer : task.session;
+					if (to === "" || task.status === "merged")
+						throw invalid("args", "rocket: nobody is waiting for an answer");
+					await runtime.value.host.root((root) => tell(root, to, text.trim()), ctx);
+					if (task.status === "stopped") await info.update((now) => ({ ...now, status: "working" as const }), ctx);
+					await moving(ctx);
 					return null;
 				},
 				diff: async () => {
@@ -354,6 +397,7 @@ export default defineFacet((host) => {
 					}
 					await info.update((now) => ({ ...now, status: "merged" as const, note: "" }), ctx);
 					await spent.update((now) => ({ ...now, endedAt: Date.now() }), ctx);
+					await moving(ctx);
 					return null;
 				},
 				stop: async (_args, ctx) => {
@@ -365,11 +409,13 @@ export default defineFacet((host) => {
 						await halt(root, task.reviewer);
 					}, ctx);
 					await info.update((now) => ({ ...now, status: "stopped" as const, reviewer: "" }), ctx);
+					await moving(ctx);
 					return null;
 				},
 				set: async (change, ctx) => {
 					const given = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
 					await info.update((now) => ({ ...now, ...given }), ctx);
+					if (change.status !== undefined) await moving(ctx);
 					return null;
 				},
 			};
@@ -391,15 +437,16 @@ export default defineFacet((host) => {
 				ctx,
 			);
 			await Spent.start(thing, UNSPENT, ctx);
+			await Call.start(thing, MOVING, ctx);
 		},
 		// Starting the builder is all a new task waits for. A start that fails stops the task and says why.
 		made: async ({ thing, workspace }, ctx) => {
 			await withTask(ctx, workspace, thing, async (task, set) => {
 				if (task.session !== "") return;
 				try {
-					await set({
-						session: await startSession(ctx, workspace, task, titleOf(task.goal), builderPrompt(task)),
-					});
+					await startSession(ctx, workspace, task, titleOf(task.goal), builderPrompt(task), (session) =>
+						set({ session }),
+					);
 				} catch (error) {
 					await set({
 						status: "stopped",
@@ -415,17 +462,20 @@ export default defineFacet((host) => {
 		(_params, _principal, { session }, self) => {
 			const runtime = self.registry(ServerRuntime);
 			const asServer = <T>(ctx: Root, fn: (root: Root) => Promise<T>) => runtime.value.host.root(fn, ctx);
+			/** The task this session works for. A reviewer's task forgets it once it reports, and most sessions work for none: remembered. */
+			const working = async (root: Root) => {
+				let found = works.get(session);
+				if (found === undefined) {
+					found = (await taskOf(root, session, "session")) ?? (await taskOf(root, session, "reviewer")) ?? null;
+					if (works.size > 5000) works.clear();
+					works.set(session, found);
+				}
+				return found;
+			};
 			return {
 				spent: ({ tokens, micros }, ctx) =>
 					asServer(ctx, async (root) => {
-						// A reviewer's task forgets it once it reports, and most sessions work for no task: remembered.
-						let found = works.get(session);
-						if (found === undefined) {
-							found =
-								(await taskOf(root, session, "session")) ?? (await taskOf(root, session, "reviewer")) ?? null;
-							if (works.size > 5000) works.clear();
-							works.set(session, found);
-						}
+						const found = await working(root);
 						if (found === null) return null;
 						const ref = await root.get(TaskKind.contract, {
 							workspace: found.workspace,
@@ -433,6 +483,39 @@ export default defineFacet((host) => {
 						});
 						try {
 							await withTicks(ref, "ops")?.spend({ tokens, micros }, root);
+						} finally {
+							ref.release();
+						}
+						return null;
+					}),
+				idle: ({ said }, ctx) =>
+					asServer(ctx, async (root) => {
+						const found = await working(root);
+						if (found === null) return null;
+						const ref = await root.get(TaskKind.contract, {
+							workspace: found.workspace,
+							thing: found.thing as TaskId,
+						});
+						try {
+							const read = withTicks(ref, "read");
+							const ops = withTicks(ref, "ops");
+							if (read === undefined || ops === undefined) return null;
+							// The task waits on this session only while it is the one that must act.
+							const builds = read.status.value === "working" && read.session.value === session;
+							const reviews = read.status.value === "reviewing" && read.reviewer.value === session;
+							if (!builds && !reviews) return null;
+							const words = said.trim().slice(-4000);
+							await ops.attend(
+								{
+									waiting: true,
+									said: reviews
+										? `The reviewer stopped without a verdict.${words === "" ? "" : `\n\n${words}`}`
+										: words === ""
+											? "The builder stopped without handing over a pull request."
+											: words,
+								},
+								root,
+							);
 						} finally {
 							ref.release();
 						}
@@ -463,17 +546,17 @@ export default defineFacet((host) => {
 									`Its checks are still running. Wait with \`gh pr checks ${url} --watch\`, then call again.`,
 								);
 							await halt(root, task.reviewer);
-							const reviewer = await startSession(
+							// A round counts the reviewer sending it back; a person stepping in starts the count again.
+							const round =
+								task.status === "working" ? task.round + 1 : task.status === "reviewing" ? task.round : 1;
+							await startSession(
 								root,
 								found.workspace,
 								task,
 								`Review: ${titleOf(task.goal)}`,
 								reviewerPrompt(task, url),
+								(reviewer) => set({ pr: url, reviewer, status: "reviewing", round, note: "" }),
 							);
-							// A round counts the reviewer sending it back; a person stepping in starts the count again.
-							const round =
-								task.status === "working" ? task.round + 1 : task.status === "reviewing" ? task.round : 1;
-							await set({ pr: url, reviewer, status: "reviewing", round, note: "" });
 							return {
 								ok: true,
 								message: "A reviewer is reading it. End your turn; findings arrive as a message.",
@@ -534,6 +617,7 @@ export default defineFacet((host) => {
 			const store = self.get(RocketStore, {});
 			return {
 				automations: store.automations,
+				failures: store.failures,
 				keys: store.keys,
 				base: constant(base),
 				saveAutomation: async (input, ctx) => {

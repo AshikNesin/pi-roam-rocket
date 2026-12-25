@@ -24,16 +24,17 @@ import {
 	useHeldEach,
 	useThings,
 	useWorkspace,
+	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
-import { type FileDiff, type Status, type TaskFields, TaskKind, type Usage } from "./contract.ts";
+import { type Attention, type FileDiff, type Status, type TaskFields, TaskKind, type Usage } from "./contract.ts";
 import { costText, tokensText } from "./stats.ts";
-import { ApiView, Automations, StatsView } from "./views.tsx";
+import { ApiView, Automations, type Failed, StatsView, useFailures } from "./views.tsx";
 
-const VIEWS = ["home", "feed", "automations", "stats", "api"] as const;
+const VIEWS = ["home", "feed", "board", "automations", "stats", "api"] as const;
 type View = (typeof VIEWS)[number];
 
 /** The app's piece of the address: nothing (Home), a view's name, or `t/<task>`. */
@@ -65,14 +66,28 @@ const READ = [
 	"tokens",
 	"micros",
 	"endedAt",
-] as const satisfies readonly (keyof (TaskFields & Usage))[];
+	"waiting",
+	"said",
+] as const satisfies readonly (keyof (TaskFields & Usage & Attention))[];
 
 // biome-ignore lint/suspicious/noExplicitAny: a held thing's ticks are read loosely on the page
 export type Can = any;
-export type Task = Pick<TaskFields & Usage, (typeof READ)[number]> & { readonly id: string; readonly can: Can };
+export type Task = Pick<TaskFields & Usage & Attention, (typeof READ)[number]> & {
+	readonly id: string;
+	readonly can: Can;
+};
 export type Go = (screen: Screen) => void;
 
-const LABEL: Record<Status, string> = {
+/** How a task stands for its person: its status, or `waiting` when it should be moving and its session stopped. */
+type Stand = Status | "waiting";
+const standOf = (task: Task): Stand =>
+	task.waiting && (task.status === "working" || task.status === "reviewing") ? "waiting" : task.status;
+/** Whether a task waits for its person: to merge, to answer, or to pick it up again. */
+const needs = (task: Task) => ["ready", "waiting", "stopped"].includes(standOf(task));
+const moves = (task: Task) => ["working", "reviewing"].includes(standOf(task));
+
+const LABEL: Record<Stand, string> = {
+	waiting: "Waiting on you",
 	working: "Building",
 	reviewing: "In review",
 	ready: "Ready for you",
@@ -81,8 +96,8 @@ const LABEL: Record<Status, string> = {
 };
 
 /** The sidebar's sections, the ones that want a person first. */
-const SECTIONS: readonly { readonly key: string; readonly title: string; readonly has: readonly Status[] }[] = [
-	{ key: "ready", title: "Needs you", has: ["ready", "stopped"] },
+const SECTIONS: readonly { readonly key: string; readonly title: string; readonly has: readonly Stand[] }[] = [
+	{ key: "ready", title: "Needs you", has: ["waiting", "ready", "stopped"] },
 	{ key: "working", title: "Working", has: ["working", "reviewing"] },
 	{ key: "merged", title: "Merged", has: ["merged"] },
 ];
@@ -141,7 +156,41 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const [picked, setPicked] = useState<string | null>(null);
 	const { value: screen, go } = route;
 	const open = tasks.find((task) => task.id === screen.task);
-	const count = (...has: Status[]) => tasks.filter((task) => has.includes(task.status)).length;
+	const working = tasks.filter(moves).length;
+	const failures = useFailures(place);
+	const waiting = tasks.filter(needs).length + failures.length;
+	// What needs the person shows where they look when Rocket is not in front of them: the tab's title, and a
+	// notification if they asked for one.
+	const [notify, setNotify] = useState(() =>
+		typeof Notification === "undefined" ? "denied" : Notification.permission,
+	);
+	const told = useRef<ReadonlySet<string> | null>(null);
+	useEffect(() => {
+		const plain = document.title.replace(/^\(\d+\) /, "");
+		document.title = waiting > 0 ? `(${waiting}) ${plain}` : plain;
+		const calling = tasks.filter(needs);
+		const before = told.current;
+		told.current = new Set(calling.map((task) => `${task.id}:${standOf(task)}`));
+		// Nothing on the first look: only what starts to need the person while the page is open.
+		if (before === null || notify !== "granted" || !document.hidden) return;
+		for (const task of calling) {
+			if (before.has(`${task.id}:${standOf(task)}`)) continue;
+			const note = new Notification(`${LABEL[standOf(task)]}: ${titleOf(task.goal)}`, {
+				body: task.waiting ? task.said.slice(0, 200) : nameOf(task.repository),
+				tag: task.id,
+			});
+			note.onclick = () => {
+				window.focus();
+				go({ view: "home", task: task.id });
+			};
+		}
+	}, [tasks, waiting, notify, go]);
+	useEffect(
+		() => () => {
+			document.title = document.title.replace(/^\(\d+\) /, "");
+		},
+		[],
+	);
 	const compose = (repository: string | null) => {
 		setPicked(repository);
 		go({ view: "home", task: null });
@@ -163,13 +212,23 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	}, [go]);
 	return (
 		<div className={styles.app} data-rocket-app="">
-			<Sidebar compose={compose} go={go} projects={projects} screen={screen} search={search} tasks={tasks} />
+			<Sidebar
+				compose={compose}
+				go={go}
+				place={place}
+				projects={projects}
+				screen={screen}
+				search={search}
+				tasks={tasks}
+			/>
 			<div className={styles.stage}>
 				<main className={styles.main}>
 					{open !== undefined ? (
 						<TaskView key={open.id} task={open} />
 					) : screen.view === "feed" ? (
-						<Feed go={go} tasks={tasks} />
+						<Feed failures={failures} go={go} tasks={tasks} />
+					) : screen.view === "board" ? (
+						<Board go={go} tasks={tasks} />
 					) : screen.view === "automations" ? (
 						<Automations go={go} place={place} projects={projects} />
 					) : screen.view === "stats" ? (
@@ -182,12 +241,21 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 				</main>
 				<footer className={styles.status}>
 					<span>
-						<span className={`${styles.dot} ${count("working", "reviewing") > 0 ? styles.working : ""}`} />
-						{count("working", "reviewing")} working
+						<span className={`${styles.dot} ${working > 0 ? styles.working : ""}`} />
+						{working} working
 					</span>
-					<span className={count("ready") > 0 ? styles.need : undefined} data-rocket-need={count("ready")}>
-						{count("ready")} ready for you
+					<span className={waiting > 0 ? styles.need : undefined} data-rocket-need={waiting}>
+						{waiting} {waiting === 1 ? "needs" : "need"} you
 					</span>
+					{notify === "default" ? (
+						<button
+							className={styles.link}
+							onClick={() => void Notification.requestPermission().then(setNotify)}
+							type="button"
+						>
+							Notify me
+						</button>
+					) : null}
 					<span className={styles.keys}>
 						<kbd>N</kbd> new task <kbd>/</kbd> search
 					</span>
@@ -198,6 +266,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 }
 
 function Sidebar({
+	place,
 	tasks,
 	projects,
 	screen,
@@ -205,6 +274,7 @@ function Sidebar({
 	compose,
 	search,
 }: {
+	readonly place: WorkspaceId;
 	readonly tasks: readonly Task[];
 	readonly projects: readonly string[];
 	readonly screen: Screen;
@@ -221,7 +291,7 @@ function Sidebar({
 			(project === "" || task.repository === project) &&
 			(words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words)),
 	);
-	const waiting = tasks.filter((task) => task.status === "ready" || task.status === "stopped").length;
+	const waiting = tasks.filter(needs).length + useFailures(place).length;
 	const nav = (view: View, label: string, icon: ReactNode, badge = 0) => (
 		<button
 			className={screen.task === null && screen.view === view ? `${styles.nav} ${styles.navOpen}` : styles.nav}
@@ -252,6 +322,7 @@ function Sidebar({
 			</div>
 			{nav("home", "Home", <HomeIcon />)}
 			{nav("feed", "Feed", <InboxIcon />, waiting)}
+			{nav("board", "Board", <ViewAgendaIcon />)}
 			{nav("automations", "Automations", <CalendarMonthIcon />)}
 			{nav("stats", "Stats", <MonitoringIcon />)}
 			{nav("api", "API", <KeyIcon />)}
@@ -291,7 +362,7 @@ function Sidebar({
 			</div>
 			<div className={styles.lists}>
 				{SECTIONS.map((section) => {
-					const own = shown.filter((task) => section.has.includes(task.status));
+					const own = shown.filter((task) => section.has.includes(standOf(task)));
 					// A search opens every section; the open task shows even in a folded one.
 					const closed = folded.includes(section.key) && words === "";
 					const rows = closed ? own.filter((task) => task.id === screen.task) : own;
@@ -318,12 +389,12 @@ function Sidebar({
 									onClick={() => go({ view: "home", task: task.id })}
 									type="button"
 								>
-									<span className={`${styles.dot} ${styles[task.status]}`} />
+									<span className={`${styles.dot} ${styles[standOf(task)]}`} />
 									<span className={styles.itemText}>
 										<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
 										<span className={styles.itemMeta}>
 											<Swatch repository={task.repository} />
-											{nameOf(task.repository)} · {LABEL[task.status]}
+											{nameOf(task.repository)} · {LABEL[standOf(task)]}
 										</span>
 									</span>
 									<span className={styles.age}>{ago(task.startedAt)}</span>
@@ -343,13 +414,13 @@ function Row({ task, go, children }: { readonly task: Task; readonly go: Go; rea
 	return (
 		<div className={styles.row} data-rocket-row={task.status}>
 			<button className={styles.rowMain} onClick={() => go({ view: "home", task: task.id })} type="button">
-				<span className={`${styles.dot} ${styles[task.status]}`} />
+				<span className={`${styles.dot} ${styles[standOf(task)]}`} />
 				<span className={styles.rowTitle}>{titleOf(task.goal)}</span>
 				<span className={styles.rowMeta}>
 					<Swatch repository={task.repository} />
 					{nameOf(task.repository)}
 				</span>
-				<span className={styles.rowMeta}>{LABEL[task.status]}</span>
+				<span className={styles.rowMeta}>{LABEL[standOf(task)]}</span>
 				<span className={styles.age}>{ago(task.startedAt)}</span>
 			</button>
 			{children}
@@ -373,11 +444,11 @@ function Home({
 	readonly go: Go;
 }) {
 	const lists = [
-		{ key: "ready", title: "Ready for you", rows: tasks.filter((task) => task.status === "ready") },
+		{ key: "ready", title: "Needs you", rows: tasks.filter(needs) },
 		{
 			key: "working",
 			title: "Working",
-			rows: tasks.filter((task) => task.status === "working" || task.status === "reviewing"),
+			rows: tasks.filter(moves),
 		},
 		{ key: "recent", title: "All recent", rows: tasks.slice(0, 8) },
 	] as const;
@@ -394,7 +465,7 @@ function Home({
 				Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}.{" "}
 				{working + ready === 0
 					? "Nothing running."
-					: `${working} building${ready > 0 ? `, ${ready} ready for you` : ""}.`}
+					: `${working} building${ready > 0 ? `, ${ready} ${ready === 1 ? "needs" : "need"} you` : ""}.`}
 			</p>
 			<Composer
 				key={picked ?? ""}
@@ -454,44 +525,190 @@ function Home({
 }
 
 /** The tasks that wait for a decision, the decision on the card; then the ones still moving. */
-function Feed({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go }) {
+function Feed({
+	tasks,
+	failures,
+	go,
+}: {
+	readonly tasks: readonly Task[];
+	readonly failures: readonly Failed[];
+	readonly go: Go;
+}) {
 	const action = useAction();
-	const waiting = tasks.filter((task) => task.status === "ready" || task.status === "stopped");
-	const moving = tasks.filter((task) => task.status === "working" || task.status === "reviewing");
-	const card = (task: Task) => (
-		<article className={styles.feedCard} data-rocket-card={task.status} key={task.id}>
-			<Row go={go} task={task}>
-				{task.status === "ready" && task.can.edit !== undefined ? (
-					<button
-						className={styles.primary}
-						disabled={action.pending}
-						onClick={() => void action.run((ctx) => task.can.edit.merge({}, ctx))}
-						type="button"
-					>
-						Merge
-					</button>
-				) : null}
-				{(task.status === "working" || task.status === "reviewing") && task.can.edit !== undefined ? (
-					<button
-						className={styles.quiet}
-						disabled={action.pending}
-						onClick={() => void action.run((ctx) => task.can.edit.stop({}, ctx))}
-						type="button"
-					>
-						Stop
-					</button>
-				) : null}
-			</Row>
-			{task.note !== "" ? <pre className={styles.feedNote}>{task.note}</pre> : null}
-		</article>
-	);
+	const waiting = tasks.filter(needs);
+	const moving = tasks.filter(moves);
+	const card = (task: Task) => {
+		const stand = standOf(task);
+		const words = stand === "waiting" ? task.said : task.note;
+		return (
+			<article className={styles.feedCard} data-rocket-card={stand} key={task.id}>
+				<Row go={go} task={task}>
+					{stand === "ready" && task.can.edit !== undefined ? (
+						<button
+							className={styles.primary}
+							disabled={action.pending}
+							onClick={() => void action.run((ctx) => task.can.edit.merge({}, ctx))}
+							type="button"
+						>
+							Merge
+						</button>
+					) : null}
+					{task.status !== "ready" && task.status !== "merged" && task.status !== "stopped" && task.can.edit ? (
+						<button
+							className={styles.quiet}
+							disabled={action.pending}
+							onClick={() => void action.run((ctx) => task.can.edit.stop({}, ctx))}
+							type="button"
+						>
+							Stop
+						</button>
+					) : null}
+				</Row>
+				{words !== "" ? <pre className={styles.feedNote}>{words}</pre> : null}
+				{stand === "waiting" && task.can.edit !== undefined ? <Reply task={task} /> : null}
+			</article>
+		);
+	};
 	return (
 		<div className={styles.feed} data-rocket-feed="">
 			<h1 className={styles.heading}>Needs you</h1>
-			{waiting.length === 0 ? <p className={styles.none}>Nothing waits for you.</p> : waiting.map(card)}
+			{waiting.length + failures.length === 0 ? <p className={styles.none}>Nothing waits for you.</p> : null}
+			{waiting.map(card)}
+			{failures.map((failed) => (
+				<article className={styles.feedCard} data-rocket-card="failed" key={failed.id}>
+					<div className={styles.row}>
+						<button
+							className={styles.rowMain}
+							onClick={() => go({ view: "automations", task: null })}
+							type="button"
+						>
+							<span className={`${styles.dot} ${styles.stopped}`} />
+							<span className={styles.rowTitle}>{titleOf(failed.goal)}</span>
+							<span className={styles.rowMeta}>An automation could not run</span>
+							<span className={styles.age}>{ago(failed.at)}</span>
+						</button>
+					</div>
+					<pre className={styles.feedNote}>{failed.error}</pre>
+				</article>
+			))}
 			<ErrorLine text={action.error} />
 			{moving.length > 0 ? <h2 className={styles.heading}>Working</h2> : null}
 			{moving.map(card)}
+		</div>
+	);
+}
+
+/** The board's columns, in the order a task crosses them. */
+const COLUMNS: readonly { readonly key: string; readonly title: string; readonly has: readonly Stand[] }[] = [
+	{ key: "waiting", title: "Waiting on you", has: ["waiting", "stopped"] },
+	{ key: "working", title: "Building", has: ["working"] },
+	{ key: "reviewing", title: "In review", has: ["reviewing"] },
+	{ key: "ready", title: "Ready to merge", has: ["ready"] },
+	{ key: "merged", title: "Merged", has: ["merged"] },
+];
+
+/**
+ * Every task by where it stands, a column a stage. Tasks cross the board by themselves (the loop moves them, not a
+ * drag); the one move that is a person's, Merge, is on the card.
+ */
+function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go }) {
+	const action = useAction();
+	return (
+		<div className={styles.boardPage}>
+			<ErrorLine text={action.error} />
+			<div className={styles.board} data-rocket-board="">
+				{COLUMNS.map((column) => {
+					const own = tasks.filter((task) => column.has.includes(standOf(task)));
+					return (
+						<section className={styles.column} data-rocket-column={column.key} key={column.key}>
+							<h2 className={styles.columnHead}>
+								<span className={`${styles.dot} ${styles[column.has[0]!]}`} />
+								{column.title}
+								<span className={styles.badge}>{own.length}</span>
+							</h2>
+							{own.map((task) => {
+								const words = (standOf(task) === "waiting" ? task.said : task.note).trim();
+								return (
+									<article className={styles.ticket} data-rocket-ticket={standOf(task)} key={task.id}>
+										<button
+											className={styles.ticketMain}
+											onClick={() => go({ view: "home", task: task.id })}
+											type="button"
+										>
+											<span className={styles.ticketTitle}>{titleOf(task.goal)}</span>
+											{words !== "" ? <span className={styles.ticketWords}>{words}</span> : null}
+											<span className={styles.itemMeta}>
+												<Swatch repository={task.repository} />
+												{nameOf(task.repository)}
+												{standOf(task) === "stopped" ? " · Stopped" : ""}
+												{task.round > 1 ? ` · round ${task.round}` : ""}
+												{task.tokens > 0 ? ` · ${tokensText(task.tokens)}` : ""}
+												<span className={styles.ticketAge}>{ago(task.startedAt)}</span>
+											</span>
+										</button>
+										{standOf(task) === "ready" && task.can.edit !== undefined ? (
+											<div className={styles.ticketActions}>
+												{task.pr !== "" ? (
+													<a href={task.pr} rel="noreferrer" target="_blank">
+														Pull request ↗
+													</a>
+												) : null}
+												<button
+													className={styles.primary}
+													disabled={action.pending}
+													onClick={() => void action.run((ctx) => task.can.edit.merge({}, ctx))}
+													type="button"
+												>
+													Merge
+												</button>
+											</div>
+										) : null}
+									</article>
+								);
+							})}
+							{own.length === 0 ? <p className={styles.columnNone}>Nothing here</p> : null}
+						</section>
+					);
+				})}
+			</div>
+		</div>
+	);
+}
+
+/** The answer to a waiting task, typed where the question shows: Enter sends it to the session that waits. */
+function Reply({ task }: { readonly task: Task }) {
+	const action = useAction();
+	const [text, setText] = useState("");
+	const send = async () => {
+		if (text.trim() === "" || action.pending) return;
+		const sent = await action.run((ctx) => task.can.edit.reply({ text: text.trim() }, ctx));
+		if (sent.kind === "done") setText("");
+	};
+	return (
+		<div className={styles.reply}>
+			<textarea
+				aria-label="Your answer"
+				data-rocket-reply=""
+				onChange={(event) => setText(event.currentTarget.value)}
+				onKeyDown={(event) => {
+					if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+					event.preventDefault();
+					void send();
+				}}
+				placeholder="Answer, and it carries on…"
+				rows={1}
+				value={text}
+			/>
+			<button
+				aria-label="Send"
+				className={styles.send}
+				disabled={text.trim() === "" || action.pending}
+				onClick={send}
+				type="button"
+			>
+				<ArrowUpwardIcon />
+			</button>
+			<ErrorLine text={action.error} />
 		</div>
 	);
 }
@@ -610,9 +827,9 @@ function TaskView({ task }: { readonly task: Task }) {
 					<h1 className={styles.title} title={task.goal}>
 						{titleOf(task.goal)}
 					</h1>
-					<span className={`${styles.dot} ${styles[task.status]}`} />
+					<span className={`${styles.dot} ${styles[standOf(task)]}`} />
 					<span data-rocket-status="">
-						{LABEL[task.status]}
+						{LABEL[standOf(task)]}
 						{task.status === "working" && task.round > 0 ? ` · fixing review round ${task.round}` : ""}
 					</span>
 					<Swatch repository={task.repository} />
@@ -659,7 +876,12 @@ function TaskView({ task }: { readonly task: Task }) {
 					</button>
 				) : null}
 			</header>
-			{task.note !== "" ? (
+			{standOf(task) === "waiting" ? (
+				<div className={styles.note} data-rocket-waiting="">
+					{task.said}
+					{task.can.edit !== undefined ? <Reply task={task} /> : null}
+				</div>
+			) : task.note !== "" ? (
 				<pre className={styles.note} data-rocket-note="">
 					{task.note}
 				</pre>

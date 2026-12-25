@@ -2,11 +2,35 @@
 // agent tools. `done` is the builder's only way forward and `review` the reviewer's; the server decides
 // what each call does from the session that makes it.
 
-import { bool, contribute, defineFacet, obj, str } from "@earendil-works/pi-roam/v1";
+import {
+	bool,
+	type Context,
+	type Ctx,
+	contribute,
+	defineFacet,
+	obj,
+	type PiRoamPrincipal,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { chord, defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import { RocketRemote, ToolAnswer } from "./contract.ts";
 import { rocketPlugin } from "./plugin.ts";
+
+/** The last thing each conversation's model said, until its turn ends. */
+const lastWords = new Map<string, string>();
+
+const remoteOf = (ctx: Ctx<PiRoamPrincipal>) => ctx.get(RocketRemote, {});
+type Remote = Awaited<ReturnType<typeof remoteOf>>;
+
+/**
+ * Tells Rocket something in the order it happened (a turn's last response before its end), without holding the turn
+ * up or failing it.
+ */
+let told: Promise<unknown> = Promise.resolve();
+function report(context: Context, call: (remote: Remote, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>): void {
+	told = told.then(() => chord(async (ctx) => call(await remoteOf(ctx), ctx), context)).catch(() => {});
+}
 
 export default defineFacet((host) => {
 	contribute(host, rocketPlugin.id("tools"), (self) => {
@@ -15,16 +39,29 @@ export default defineFacet((host) => {
 				name: "rocket",
 				hooks: [
 					hook(GenerationTask, {
-						afterResponse: (message, _api, context) => {
+						afterResponse: (message, api, context) => {
+							const text = message.content
+								.map((part) => (part.type === "text" ? part.text : ""))
+								.join("")
+								.trim();
+							if (text !== "") lastWords.set(String(api.conversationId), text);
 							const { usage } = message;
 							const tokens =
 								usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
 							if (tokens <= 0) return;
 							const spent = { tokens: Math.round(tokens), micros: Math.round(usage.cost.total * 1_000_000) };
-							// Counting never holds a turn up or fails it.
-							void chord(async (ctx) => (await ctx.get(RocketRemote, {})).spent(spent, ctx), context).catch(
-								() => {},
-							);
+							report(context, (remote, ctx) => remote.spent(spent, ctx));
+						},
+						// A turn that ends is told to Rocket: a task still waiting on this session then waits for its person.
+						onRunEnd: (end, api, context) => {
+							const key = String(api.conversationId);
+							const words = lastWords.get(key) ?? "";
+							lastWords.delete(key);
+							const said =
+								end.kind === "unanswered"
+									? `The turn failed (${end.reason}${end.detail !== undefined ? `: ${end.detail}` : ""}).`
+									: words;
+							report(context, (remote, ctx) => remote.idle({ said: said.slice(-20000) }, ctx));
 						},
 					}),
 				],

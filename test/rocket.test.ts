@@ -393,6 +393,21 @@ it("runs an automation's task, and serves the loop over HTTP to a key", async ()
 	assert.equal((await read(viaAlias.task)).goal, "Tidy the changelog.");
 	await onTask(owner, viaAlias.task, ({ edit }, ctx) => edit.stop({}, ctx));
 	await admin(owner, (remote, ctx) => remote.removeAutomation({ id: aliased.id }, ctx));
+	// A run that can't start is noted on the automation until one does.
+	const lost: Automation = await admin(owner, (remote, ctx) =>
+		remote.saveAutomation({ ...input, workspace: uuidv7(), goal: "Nowhere." }, ctx),
+	);
+	await assert.rejects(admin(owner, (remote, ctx) => remote.runAutomation({ id: lost.id }, ctx)));
+	const failures = () =>
+		admin(owner, async (remote, ctx) => {
+			const watched = await remote.failures.watch(ctx);
+			const now = watched.value.map((one: { id: string }) => one.id);
+			await watched.stop();
+			return now;
+		});
+	assert.deepEqual(await failures(), [lost.id]);
+	await admin(owner, (remote, ctx) => remote.removeAutomation({ id: lost.id }, ctx));
+	assert.deepEqual(await failures(), []);
 	const reader = await keyOf("read");
 	const writer = await keyOf("write");
 	assert.ok(!reader.key.hint.includes(reader.token.slice(-20)));
@@ -446,4 +461,44 @@ it("runs an automation's task, and serves the loop over HTTP to a key", async ()
 	assert.equal((await call("/tasks", writer.token)).status, 401);
 	await admin(owner, (remote, ctx) => remote.removeAutomation({ id: saved.id }, ctx));
 	assert.deepEqual((await call("/automations", reader.token)).json.data, []);
+});
+
+it("calls for its person when a session stops without handing over, and passes the answer on", async () => {
+	const { task, state } = await start();
+	const idle = (session: string, said: string) =>
+		as(agent(session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
+	const call = () => onTask("server", task, ({ read: now }) => [now.waiting.value, now.said.value]);
+
+	// A session of no task, or one that is not the task's to wait on, calls nobody.
+	await idle(uuidv7(), "Hello?");
+	assert.deepEqual(await call(), [false, ""]);
+
+	// The builder ends its turn with a question: the task waits for its person, with the question.
+	await idle(state.session, "Which payment provider should I use?");
+	assert.deepEqual(await call(), [true, "Which payment provider should I use?"]);
+
+	// The answer goes to the builder, and the task moves again. An agent can't answer for the person.
+	await assert.rejects(onTask(agent(state.session), task, ({ edit }, ctx) => edit.reply({ text: "Any." }, ctx)));
+	await onTask(owner, task, ({ edit }, ctx) => edit.reply({ text: "Stripe." }, ctx));
+	assert.deepEqual(await call(), [false, ""]);
+
+	// Waiting again, a model's next response shows the session is back at work.
+	await idle(state.session, "");
+	assert.deepEqual(await call(), [true, "The builder stopped without handing over a pull request."]);
+	await as(agent(state.session), async (ctx) =>
+		(await ctx.get(RocketRemote, {})).spent({ tokens: 10, micros: 0 }, ctx),
+	);
+	assert.equal((await call())[0], false);
+
+	// Handed over: the builder ending its turn is as it should be; a reviewer that stops without a verdict is not.
+	await idle(state.session, "Still thinking.");
+	await done(state.session);
+	assert.equal((await call())[0], false);
+	await idle(state.session, "Done, over to the reviewer.");
+	assert.equal((await call())[0], false);
+	const reviewer = (await read(task)).reviewer;
+	await idle(reviewer, "I could not check it out.");
+	assert.deepEqual(await call(), [true, "The reviewer stopped without a verdict.\n\nI could not check it out."]);
+	await review(reviewer, true);
+	assert.equal((await call())[0], false);
 });
