@@ -1,3 +1,8 @@
+## [2.4.0]
+
+- Pushover: one notification on your phone when a task is ready to merge, stops, or waits on an answer, and when an
+  automation could not run. Set up under the new Settings page, which also holds the browser notifications switch.
+
 ## [2.3.0]
 
 - A task whose builder or reviewer ends its turn without handing over now shows as **Waiting on you**, with the turn's
