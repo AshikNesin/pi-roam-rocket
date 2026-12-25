@@ -1,3 +1,11 @@
+## [2.16.0]
+
+- Rocket finds its own updates, however it was installed. Before, one installed at a fixed version or from a folder was
+  never told of a new one. Where Pi Roam can't update it with a press, Settings shows the command that does.
+- Settings shows the version that runs, with **Check for updates**.
+- **Update available** names the version, looks every ten minutes while Rocket is open, and stays in view in a narrow
+  window.
+
 ## [2.15.2]
 
 - **Update available** shows up within half an hour of a new version. Rocket relied on Pi Roam's own check, which runs

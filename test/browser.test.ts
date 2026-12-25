@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { chmod, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -99,6 +100,7 @@ esac
 	await chmod(join(scratch, "gh"), 0o755);
 	process.env.PATH = `${scratch}:${process.env.PATH}`;
 	delete process.env.ROCKET_OFFLINE;
+	process.env.ROCKET_RELEASE_URL = "http://127.0.0.1:9/";
 	// Nothing leaves this machine: the page still shows how the test went.
 	process.env.ROCKET_PUSHOVER_URL = "http://127.0.0.1:9/";
 });
@@ -401,6 +403,18 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		// Settings: Pushover is set up from two keys, tested at once, and the keys are not shown again.
 		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.settled("[data-rocket-pushover-user]");
+
+		// A newer Rocket: Check for updates finds it, Settings says how this Pi gets it, and the status line says it is
+		// out, in a narrow window too.
+		const releases = createServer((_request, response) => response.end('{"version":"99.0.0"}'));
+		await new Promise<void>((resolve) => releases.listen(0, "127.0.0.1", resolve));
+		process.env.ROCKET_RELEASE_URL = `http://127.0.0.1:${(releases.address() as { port: number }).port}`;
+		assert.equal(await browser.evaluate(`document.querySelector("[data-rocket-update]") === null`), true);
+		await browser.click("[data-rocket-check]");
+		await shows("[data-rocket-update-how]");
+		await browser.wait(`document.querySelector("[data-rocket-update]").innerText.includes("99.0.0")`);
+		await browser.screenshot(join(SHOTS, "rocket-10a-update.png"));
+		await new Promise((resolve) => releases.close(resolve));
 		await browser.type("[data-rocket-pushover-user]", "user-key");
 		await browser.type("[data-rocket-pushover-token]", "app-token");
 		await browser.screenshot(join(SHOTS, "rocket-10-settings.png"));

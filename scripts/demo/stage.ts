@@ -210,6 +210,7 @@ esac`,
 );
 process.env.PATH = `${bin}:${process.env.PATH}`;
 delete process.env.ROCKET_OFFLINE;
+process.env.ROCKET_RELEASE_URL = "http://127.0.0.1:9/";
 
 const packageRoot = join(ROOT, "node_modules/@earendil-works/pi-roam/");
 const builtIn = join(scratch, "plugins");

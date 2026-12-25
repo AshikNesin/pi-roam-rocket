@@ -69,6 +69,7 @@ import manifest from "./plugin.json" with { type: "json" };
 import { rocketPlugin } from "./plugin.ts";
 import { knownZone, nextRun, parseTime } from "./schedule.ts";
 import { statsOf } from "./stats.ts";
+import { RELEASE, versionIn } from "./update.ts";
 import { plain } from "./words.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
@@ -803,6 +804,18 @@ export default defineFacet((host) => {
 		},
 	);
 
+	/** The version of Rocket that is out; none when it can't be read (no network, or tests). */
+	const released = async (): Promise<string | undefined> => {
+		const from = process.env.ROCKET_RELEASE_URL ?? (process.env.ROCKET_OFFLINE === "1" ? undefined : RELEASE);
+		if (from === undefined) return undefined;
+		try {
+			const answered = await fetch(from, { signal: AbortSignal.timeout(10_000) });
+			return answered.ok ? versionIn(await answered.text()) : undefined;
+		} catch {
+			return undefined;
+		}
+	};
+
 	// The owner's side: automations and API keys. A person who owns this Pi, signed in; never an agent or an API key.
 	const ownersOnly: Admit<typeof RocketAdmin, PiRoamPrincipal> = (_params, principal, self) => {
 		if (principal.kind !== "person") return constant(deny("rocket: the Pi's owner only"));
@@ -842,6 +855,10 @@ export default defineFacet((host) => {
 							`rocket: GitHub's repositories could not be listed: ${String((error as Error).message)}`,
 						);
 					}
+				},
+				newest: async () => {
+					const version = await released();
+					return version === undefined ? {} : { version };
 				},
 				testPushover: (_args, ctx) =>
 					store.push(
