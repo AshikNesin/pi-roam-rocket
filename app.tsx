@@ -163,13 +163,22 @@ export function Swatch({ repository }: { readonly repository: string }) {
 	return <span className={styles.swatch} style={{ background: `hsl(${hash} 62% 52%)` }} />;
 }
 
-/** A project's face: a round mark in its own colour with its first letter, and how a task of it stands, if given. */
+/** A project's two letters: the first of its name's first two words, or its first two letters. */
+export function lettersOf(repository: string): string {
+	const parts = nameOf(repository)
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter((part) => part !== "");
+	const letters = parts.length > 1 ? `${parts[0]![0]}${parts[1]![0]}` : (parts[0] ?? "?").slice(0, 2);
+	return letters.toUpperCase();
+}
+
+/** A project's badge: its two letters in its own colour, and how a task of it stands, if given. */
 export function Avatar({ repository, stand }: { readonly repository: string; readonly stand?: string }) {
 	let hash = 0;
 	for (const letter of repository) hash = (hash * 31 + letter.charCodeAt(0)) % 360;
 	return (
 		<span aria-hidden="true" className={styles.avatar} style={{ "--hue": String(hash) } as CSSProperties}>
-			<span>{nameOf(repository).slice(0, 1).toUpperCase()}</span>
+			<span>{lettersOf(repository)}</span>
 			{stand !== undefined ? <i className={`${styles.dot} ${styles[stand]}`} /> : null}
 		</span>
 	);
@@ -315,6 +324,72 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	);
 }
 
+/** A pull request's number, from its address. */
+const pullOf = (pr: string) => /\/pull\/(\d+)/.exec(pr)?.[1];
+
+/**
+ * A task in the sidebar, on two lines: what it is and how old, then how it stands and where. Under the pointer its age
+ * gives way to the one thing to do with it: Merge a ready one, Stop a moving one.
+ */
+function SideRow({ task, open, go }: { readonly task: Task; readonly open: boolean; readonly go: Go }) {
+	const action = useAction();
+	const stand = standOf(task);
+	const pull = pullOf(task.pr);
+	const quick = task.can.edit === undefined ? null : stand === "ready" ? "merge" : moves(task) ? "stop" : null;
+	return (
+		<div className={open ? `${styles.item} ${styles.itemOpen}` : styles.item}>
+			<button
+				className={styles.itemMain}
+				data-rocket-task={task.status}
+				onClick={() => go({ view: "home", task: task.id })}
+				type="button"
+			>
+				<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
+				<span className={styles.about}>
+					<i className={`${styles.dot} ${styles[stand]}`} />
+					<Avatar repository={task.repository} />
+					{moves(task) && task.doing !== "" ? (
+						<Doing task={task} />
+					) : (
+						<span className={styles.word} data-tone={stand}>
+							{nameOf(task.repository)} · {LABEL[stand]}
+						</span>
+					)}
+				</span>
+			</button>
+			<span className={styles.age}>{ago(task.startedAt)}</span>
+			{quick !== null ? (
+				<button
+					className={quick === "stop" ? `${styles.quick} ${styles.quickStop}` : styles.quick}
+					data-rocket-quick={quick}
+					disabled={action.pending}
+					onClick={() => void action.run((ctx) => task.can.edit[quick]({}, ctx))}
+					type="button"
+				>
+					{quick === "merge" ? "Merge" : "Stop"}
+				</button>
+			) : null}
+			{pull !== undefined ? (
+				<a
+					className={styles.pull}
+					data-tone={task.status}
+					href={task.pr}
+					rel="noreferrer"
+					target="_blank"
+					title="Open the pull request"
+				>
+					#{pull}
+				</a>
+			) : null}
+		</div>
+	);
+}
+
+/**
+ * The sidebar, an inbox for the factory: what needs you at the top with no header, what is working under it, and
+ * merged work folded at the bottom. The Projects tab holds the same tasks by repository. The pages are the icons at
+ * its foot.
+ */
 function Sidebar({
 	place,
 	tasks,
@@ -333,131 +408,152 @@ function Sidebar({
 	readonly search: React.RefObject<HTMLInputElement | null>;
 }) {
 	const [query, setQuery] = useState("");
-	const [project, setProject] = useState("");
+	const [tab, setTab] = useState<"threads" | "projects">("threads");
 	const [folded, setFolded] = useState<readonly string[]>(["merged"]);
 	const words = query.trim().toLowerCase();
 	const shown = tasks.filter(
-		(task) =>
-			(project === "" || task.repository === project) &&
-			(words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words)),
+		(task) => words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words),
 	);
 	const waiting = tasks.filter(needs).length + useFailures(place).length;
+	const fold = (key: string) =>
+		setFolded(folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
+	const rows = (own: readonly Task[]) =>
+		own.map((task) => <SideRow go={go} key={task.id} open={task.id === screen.task} task={task} />);
 	const nav = (view: View, label: string, icon: ReactNode, badge = 0) => (
 		<button
-			className={screen.task === null && screen.view === view ? `${styles.nav} ${styles.navOpen}` : styles.nav}
+			aria-label={label}
+			className={
+				screen.task === null && screen.view === view ? `${styles.navIcon} ${styles.navOpen}` : styles.navIcon
+			}
 			data-rocket-nav={view}
 			onClick={() => go({ view, task: null })}
+			title={label}
 			type="button"
 		>
 			{icon}
-			<span>{label}</span>
 			{badge > 0 ? <span className={styles.badge}>{badge}</span> : null}
 		</button>
 	);
-	return (
-		<nav className={styles.side}>
-			<div className={styles.brand}>
-				<BoltIcon />
-				<strong>Rocket</strong>
+	const group = (section: (typeof SECTIONS)[number], big: boolean) => {
+		const own = shown.filter((task) => section.has.includes(standOf(task)));
+		// A search opens every group; the open task shows even in a folded one.
+		const closed = folded.includes(section.key) && words === "";
+		if (own.length === 0) return null;
+		return (
+			<section className={big ? styles.groupEnd : undefined} data-rocket-section={section.key} key={section.key}>
 				<button
-					aria-label="New task"
-					className={styles.square}
-					data-rocket-new=""
-					onClick={() => compose(project === "" ? null : project)}
-					title="New task (N)"
+					aria-expanded={!closed}
+					className={big ? `${styles.section} ${styles.sectionBig}` : styles.section}
+					onClick={() => fold(section.key)}
 					type="button"
 				>
-					<AddIcon />
+					<span>{section.title}</span>
+					<span className={styles.count}>{own.length}</span>
+					{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
 				</button>
-			</div>
-			{nav("home", "Home", <HomeIcon />)}
-			{nav("feed", "Feed", <InboxIcon />, waiting)}
-			{nav("board", "Board", <ViewAgendaIcon />)}
-			{nav("automations", "Automations", <CalendarMonthIcon />)}
-			{nav("stats", "Stats", <MonitoringIcon />)}
-			{nav("api", "API", <KeyIcon />)}
-			{nav("settings", "Settings", <SettingsIcon />)}
-			<div className={styles.find}>
+				{rows(closed ? own.filter((task) => task.id === screen.task) : own)}
+			</section>
+		);
+	};
+	const inbox = shown.filter((task) => SECTIONS[0]!.has.includes(standOf(task)));
+	return (
+		<nav className={styles.side}>
+			<div className={styles.sideTop}>
 				<label className={styles.search}>
 					<SearchIcon />
 					<input
 						aria-label="Search tasks"
 						onChange={(event) => setQuery(event.currentTarget.value)}
-						onKeyDown={(event) => {
-							if (event.key === "Escape") {
-								setQuery("");
-								event.currentTarget.blur();
-							}
-						}}
-						placeholder="Search tasks"
+						placeholder="Search"
 						ref={search}
+						type="search"
 						value={query}
 					/>
 				</label>
-				{projects.length > 1 ? (
-					<select
-						aria-label="Project"
-						className={styles.filter}
-						data-rocket-filter=""
-						onChange={(event) => setProject(event.currentTarget.value)}
-						value={project}
-					>
-						<option value="">All projects</option>
-						{projects.map((one) => (
-							<option key={one} value={one}>
-								{nameOf(one)}
-							</option>
-						))}
-					</select>
-				) : null}
+				<button
+					className={styles.newTask}
+					data-rocket-new=""
+					onClick={() => compose(null)}
+					title="New task (N)"
+					type="button"
+				>
+					<AddIcon />
+					New
+				</button>
 			</div>
-			<div className={styles.lists}>
-				{SECTIONS.map((section) => {
-					const own = shown.filter((task) => section.has.includes(standOf(task)));
-					// A search opens every section; the open task shows even in a folded one.
-					const closed = folded.includes(section.key) && words === "";
-					const rows = closed ? own.filter((task) => task.id === screen.task) : own;
-					if (own.length === 0) return null;
-					return (
-						<section data-rocket-section={section.key} key={section.key}>
-							<button
-								aria-expanded={!closed}
-								className={styles.section}
-								onClick={() =>
-									setFolded(closed ? folded.filter((key) => key !== section.key) : [...folded, section.key])
-								}
-								type="button"
-							>
-								{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
-								<span>{section.title}</span>
-								<span className={styles.badge}>{own.length}</span>
-							</button>
-							{rows.map((task) => (
-								<button
-									className={task.id === screen.task ? `${styles.item} ${styles.itemOpen}` : styles.item}
-									data-rocket-task={task.status}
-									key={task.id}
-									onClick={() => go({ view: "home", task: task.id })}
-									type="button"
-								>
-									<Avatar repository={task.repository} stand={standOf(task)} />
-									<span className={styles.itemText}>
-										<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
-										<span className={styles.itemMeta}>
-											{moves(task) && task.doing !== "" ? (
-												<Doing task={task} />
-											) : (
-												`${nameOf(task.repository)} · ${LABEL[standOf(task)]}`
-											)}
-										</span>
-									</span>
-									<span className={styles.age}>{ago(task.startedAt)}</span>
-								</button>
-							))}
-						</section>
-					);
-				})}
-				{tasks.length > 0 && shown.length === 0 ? <p className={styles.none}>No task matches.</p> : null}
+			<div className={styles.sideTabs} role="tablist">
+				<button aria-selected={tab === "threads"} onClick={() => setTab("threads")} role="tab" type="button">
+					Threads
+				</button>
+				<button
+					aria-selected={tab === "projects"}
+					data-rocket-tab="projects"
+					onClick={() => setTab("projects")}
+					role="tab"
+					type="button"
+				>
+					Projects
+				</button>
+			</div>
+			{tab === "threads" ? (
+				<div className={styles.lists}>
+					<section data-rocket-section="ready">
+						{rows(inbox)}
+						{inbox.length === 0 && words === "" ? <p className={styles.none}>Nothing needs you.</p> : null}
+					</section>
+					{group(SECTIONS[1]!, false)}
+					{group(SECTIONS[2]!, true)}
+					{tasks.length > 0 && shown.length === 0 ? <p className={styles.none}>No task matches.</p> : null}
+				</div>
+			) : (
+				<div className={styles.lists} data-rocket-projects={projects.length}>
+					{projects.map((repository) => {
+						const own = shown.filter((task) => task.repository === repository);
+						const closed = folded.includes(repository) && words === "";
+						if (own.length === 0 && words !== "") return null;
+						return (
+							<section data-rocket-tree={repository} key={repository}>
+								<div className={styles.treeHead}>
+									<button
+										aria-expanded={!closed}
+										className={styles.section}
+										onClick={() => fold(repository)}
+										title={repository}
+										type="button"
+									>
+										{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
+										<Avatar repository={repository} />
+										<span>{nameOf(repository)}</span>
+										<span className={styles.count}>{own.length}</span>
+									</button>
+									<button
+										aria-label={`New task in ${nameOf(repository)}`}
+										className={styles.square}
+										onClick={() => compose(repository)}
+										title={`New task in ${repository}`}
+										type="button"
+									>
+										<AddIcon />
+									</button>
+								</div>
+								{rows(closed ? own.filter((task) => task.id === screen.task) : own)}
+							</section>
+						);
+					})}
+					{projects.length === 0 ? <p className={styles.none}>No projects yet.</p> : null}
+				</div>
+			)}
+			<div className={styles.sideFoot}>
+				<span className={styles.mark} title="Rocket">
+					<BoltIcon />
+				</span>
+				{nav("home", "Home", <HomeIcon />)}
+				{nav("feed", "Feed", <InboxIcon />, waiting)}
+				{nav("board", "Board", <ViewAgendaIcon />)}
+				{nav("automations", "Automations", <CalendarMonthIcon />)}
+				{nav("stats", "Stats", <MonitoringIcon />)}
+				{nav("api", "API", <KeyIcon />)}
+				{nav("settings", "Settings", <SettingsIcon />)}
 			</div>
 		</nav>
 	);
