@@ -88,16 +88,33 @@ curl https://your-pi.example/x/rocket/v1/tasks \
 
 | Endpoint | Key | What it does |
 | --- | --- | --- |
-| `GET /tasks` | read | The tasks, newest first |
-| `POST /tasks` | write | Starts a task: `{ goal, repository }` |
+| `GET /tasks` | read | The tasks, newest first; `?repository=owner/name` for one project's |
+| `POST /tasks` | write | Starts a task: `{ goal, repository }`, or `{ goal, quick: true }` with the repository optional |
 | `GET /tasks/:id` | read | One task |
-| `POST /tasks/:id/merge` | write | Merges a ready task's pull request |
+| `POST /tasks/:id/reply` | write | Answers a waiting task, or tells a working one more: `{ text }` |
+| `POST /tasks/:id/merge` | write | Merges a ready task's pull request; closes a quick task |
 | `POST /tasks/:id/stop` | write | Stops a task's sessions |
+| `GET /projects` | read | The projects, with their instructions and task counts |
+| `POST /projects` | write | Sets a project's instructions: `{ repository, instructions }` (empty removes them) |
 | `GET /stats` | read | What the factory did and spent |
 | `GET /automations` | read | The automations |
 | `POST /automations/:id/run` | write | Runs an automation now |
 
 Answers are JSON: `{ "data": … }`, or `{ "error": { "code", "message" } }` with a 4xx status.
+
+## MCP
+
+Rocket is also an MCP server, at `/x/rocket/v1/mcp`, so an agent elsewhere can hand work to it. It speaks MCP's
+streamable HTTP transport and takes the same API keys:
+
+```bash
+claude mcp add --transport http rocket https://your-pi.example/x/rocket/v1/mcp \
+  --header "Authorization: Bearer $ROCKET_KEY"
+```
+
+Its tools are `list_tasks`, `get_task`, `start_task`, `reply_to_task`, `merge_task`, `stop_task`, `get_stats`,
+`list_projects`, `set_project_instructions`, `list_automations` and `run_automation`. A `read` key is refused the ones
+that change something. Each request is answered on its own as JSON; there are no sessions and no server-sent stream.
 
 ## What happens in between
 

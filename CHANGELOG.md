@@ -1,3 +1,11 @@
+## [2.14.0]
+
+- MCP: Rocket is an MCP server at `/x/rocket/v1/mcp` (streamable HTTP, the same API keys), with tools to list, read,
+  start, answer, merge and stop tasks, read stats, list and instruct projects, and list and run automations.
+- The HTTP API caught up with the page: `POST /tasks` takes `quick`, `GET /tasks` takes `?repository=`,
+  `POST /tasks/:id/reply` answers a task, `GET` and `POST /projects` read and set project instructions, and a task
+  says whether it is `quick`.
+
 ## [2.13.0]
 
 - Each project has its own page: its composer or the open thread's chat in the middle, and at the side its repository
