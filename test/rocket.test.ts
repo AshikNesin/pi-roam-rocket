@@ -153,7 +153,7 @@ async function until(task: string, ok: (state: TaskFields) => boolean): Promise<
 }
 
 /** Makes a task right under Pi as the owner and waits for its builder session. */
-async function start(repository = "acme/shop"): Promise<{ task: string; state: TaskFields }> {
+async function start(repository = "acme/shop", quick = false): Promise<{ task: string; state: TaskFields }> {
 	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: ["Ok."] }, context);
 	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
 	const task = await asServer(async (ctx) => {
@@ -163,7 +163,7 @@ async function start(repository = "acme/shop"): Promise<{ task: string; state: T
 			{
 				workspace: pi,
 				name: "Fix retry",
-				input: { goal: "A retried webhook never charges twice.", repository, model },
+				input: { goal: "A retried webhook never charges twice.", repository, model, ...(quick ? { quick } : {}) },
 				by: { kind: "person", person: owner.person },
 			},
 			ctx,
@@ -666,4 +666,33 @@ it("finds a newer Rocket among the plugin sources", () => {
 	assert.equal(newerOf([row(["rocket"], { kind: "available", to: tagged })], "rocket")?.version, "v3.0.0");
 	const npm = { kind: "npm", name: "rocket", version: "3.1.0" };
 	assert.equal(newerOf([row(["rocket"], { kind: "available", to: npm })], "rocket")?.version, "3.1.0");
+});
+
+it("does a quick task without a repository, a review or a merge: it comes back, and its person closes it", async () => {
+	// No repository is a quick task's to leave out, never a built one's.
+	await assert.rejects(start(""));
+	const { task, state } = await start("", true);
+	assert.equal(state.repository, "");
+	const seen = () =>
+		onTask("server", task, ({ read: now }) => [now.quick.value, now.status.value, now.waiting.value, now.said.value]);
+	assert.deepEqual(await seen(), [true, "working", false, ""]);
+
+	// Its turn over, it is its person's turn, with what it said; with nothing said, it is simply done.
+	const idle = (said: string) =>
+		as(agent(state.session), async (ctx) => (await ctx.get(RocketRemote, {})).idle({ said }, ctx));
+	await idle("Renamed the file.");
+	assert.deepEqual(await seen(), [true, "working", true, "Renamed the file."]);
+	await onTask(owner, task, ({ edit }, ctx) => edit.reply({ text: "And the import?" }, ctx));
+	assert.equal((await seen())[2], false);
+	await idle("");
+	assert.deepEqual(await seen(), [true, "working", true, "Done."]);
+
+	// Nothing to merge: its person closes it, and no agent can.
+	await assert.rejects(onTask(agent(state.session), task, ({ edit }, ctx) => edit.merge({}, ctx)));
+	await merge(task);
+	assert.deepEqual(await seen(), [true, "merged", false, ""]);
+
+	// A built task is not quick.
+	const built = await start();
+	assert.equal(await onTask("server", built.task, ({ read: now }) => now.quick.value), false);
 });

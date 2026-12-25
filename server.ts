@@ -46,6 +46,8 @@ import {
 	Attention,
 	type Automation,
 	type FileDiff,
+	type Mode,
+	Mode as ModeSchema,
 	REVIEW_ROUNDS,
 	RocketAdmin,
 	RocketRemote,
@@ -97,6 +99,7 @@ const SPENT = Object.keys(UNSPENT) as (keyof Usage)[];
 const MOVING: Attention = { waiting: false, said: "", waitingAt: 0 };
 const ATTENTION = Object.keys(MOVING) as (keyof Attention)[];
 const QUIET: Activity = { doing: "" };
+const BUILT: Mode = { quick: false };
 
 /** A repository as owner/name, from that or its GitHub address; undefined when it is neither. */
 function repositoryOf(given: string): string | undefined {
@@ -127,6 +130,20 @@ How to work:
 6. Call rocket__task__done with the pull request's URL. It is refused while checks are failing or running. A reviewer with fresh eyes then reads the pull request; findings come back to you as a message: fix them, push, and call rocket__task__done again.
 
 Where the task leaves a choice open, take the most reasonable reading and say so in the pull request. Do not merge. Stop only when truly blocked, and then say exactly what you need.`;
+}
+
+/** A quick task's one message: do it, say what was done, come back. */
+function quickPrompt(task: TaskFields): string {
+	const where =
+		task.repository === ""
+			? "There is no repository for this: work in a folder of your own."
+			: `It is about the GitHub repository ${task.repository}: get it with \`gh repo clone ${task.repository} repo\` if you need the code, and follow the repository's own instructions (AGENTS.md, CLAUDE.md, CONTRIBUTING, README).`;
+	return `Do this, directly:
+${task.goal}
+
+${where}
+
+This is a quick task: no ceremony. Answer a question by answering it. For a change to the code, make the smallest change that does it, check that it works, commit on a new branch, push and open a pull request with \`gh pr create\`; do not merge it. Nobody reviews this after you, so say plainly what you did, what you checked and what you did not. Where it leaves a choice open, take the most reasonable reading and say so. Then end your turn: your person reads your last message and answers here if they want more.`;
 }
 
 function reviewerPrompt(task: TaskFields, pr: string): string {
@@ -206,7 +223,7 @@ async function withTask<T>(
 	root: Root,
 	workspace: WorkspaceId,
 	thing: string,
-	fn: (task: TaskFields, set: (change: TaskChange) => Promise<null>) => Promise<T>,
+	fn: (task: TaskFields & Mode, set: (change: TaskChange) => Promise<null>) => Promise<T>,
 ): Promise<T> {
 	const ref = await root.get(TaskKind.contract, { workspace, thing: thing as TaskId });
 	try {
@@ -214,7 +231,7 @@ async function withTask<T>(
 		const ops = withTicks(ref, "ops");
 		if (read === undefined || ops === undefined) throw invalid("args", "rocket: the task can't be opened");
 		const task = Object.fromEntries(FIELDS.map((key) => [key, read[key].value])) as TaskFields;
-		return await fn(task, (change) => ops.set(change, root));
+		return await fn({ ...task, quick: read.quick.value }, (change) => ops.set(change, root));
 	} finally {
 		ref.release();
 	}
@@ -340,13 +357,16 @@ export default defineFacet((host) => {
 
 	const Now = rocketPlugin.thingValue(TaskKind, "activity", { version: 1, schema: Activity, empty: QUIET });
 
+	const How = rocketPlugin.thingValue(TaskKind, "mode", { version: 1, schema: ModeSchema, empty: BUILT });
+
 	thingServer(host, TaskKind, {
-		values: [Info, Spent, Call, Now],
+		values: [Info, Spent, Call, Now, How],
 		implement: ({ thing, self }) => {
 			const info = Info.at(self, thing);
 			const spent = Spent.at(self, thing);
 			const attention = Call.at(self, thing);
 			const activity = Now.at(self, thing);
+			const mode = How.at(self, thing);
 			const store = self.get(RocketStore, {});
 			/** Tells the person's phone, if Pushover is set up; never holds the task up. */
 			const phone = (what: string, words: string, ctx: Root) =>
@@ -373,6 +393,7 @@ export default defineFacet((host) => {
 				...usage,
 				...calls,
 				doing: () => self.derive([activity.value], ([now]) => now.doing),
+				quick: () => self.derive([mode.value], ([now]) => now.quick),
 				spend: async ({ tokens, micros, doing }, ctx) => {
 					if (tokens > 0 || micros > 0)
 						await spent.update(
@@ -409,6 +430,15 @@ export default defineFacet((host) => {
 				merge: async (_args, ctx) => {
 					const task = info.value.value;
 					const pr = parsePr(task.pr);
+					// A quick task has nothing to merge: its person closes it, whenever they have what they asked for.
+					if (mode.value.value.quick) {
+						if (task.status === "merged") return null;
+						await runtime.value.host.root((root) => halt(root, task.session), ctx);
+						await info.update((now) => ({ ...now, status: "merged" as const, note: "" }), ctx);
+						await spent.update((now) => ({ ...now, endedAt: Date.now() }), ctx);
+						await moving(ctx);
+						return null;
+					}
 					if (task.status !== "ready" || pr === undefined) throw invalid("args", "rocket: nothing to merge yet");
 					try {
 						await mergePr(pr.repository, pr.number);
@@ -445,7 +475,9 @@ export default defineFacet((host) => {
 			};
 		},
 		making: async ({ thing, input, by }, ctx) => {
-			const repository = repositoryOf(input.repository);
+			const quick = input.quick === true;
+			// A quick task may have no repository; a built one is a pull request in one.
+			const repository = quick && input.repository.trim() === "" ? "" : repositoryOf(input.repository);
 			if (repository === undefined) throw invalid("args", "rocket: name the repository as owner/name");
 			if (by.kind !== "person") throw invalid("args", "rocket: a person starts a task");
 			await Info.start(
@@ -462,15 +494,15 @@ export default defineFacet((host) => {
 			);
 			await Spent.start(thing, UNSPENT, ctx);
 			await Call.start(thing, MOVING, ctx);
+			await How.start(thing, { quick }, ctx);
 		},
 		// Starting the builder is all a new task waits for. A start that fails stops the task and says why.
 		made: async ({ thing, workspace }, ctx) => {
 			await withTask(ctx, workspace, thing, async (task, set) => {
 				if (task.session !== "") return;
 				try {
-					await startSession(ctx, workspace, task, titleOf(task.goal), builderPrompt(task), (session) =>
-						set({ session }),
-					);
+					const prompt = task.quick ? quickPrompt(task) : builderPrompt(task);
+					await startSession(ctx, workspace, task, titleOf(task.goal), prompt, (session) => set({ session }));
 				} catch (error) {
 					await set({
 						status: "stopped",
@@ -537,9 +569,11 @@ export default defineFacet((host) => {
 									waiting: true,
 									said: reviews
 										? `The reviewer stopped without a verdict.${words === "" ? "" : `\n\n${words}`}`
-										: words === ""
-											? "The builder stopped without handing over a pull request."
-											: words,
+										: words !== ""
+											? words
+											: read.quick.value
+												? "Done."
+												: "The builder stopped without handing over a pull request.",
 								},
 								root,
 							);

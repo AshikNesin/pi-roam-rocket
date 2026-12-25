@@ -22,6 +22,7 @@ export function RepoPicker({
 	onEnter,
 	className,
 	name,
+	placeholder = "Pick a repository",
 }: {
 	readonly value: string;
 	readonly onChange: (repository: string) => void;
@@ -32,6 +33,8 @@ export function RepoPicker({
 	readonly className?: string;
 	/** The field's name for tests (`data-rocket-<name>`). */
 	readonly name: string;
+	/** What the empty field says. */
+	readonly placeholder?: string;
 }) {
 	const hold = useHeld(RocketAdmin, NONE, NOTHING);
 	const plain = hold.kind === "ready" ? (hold.held.plain as Can) : undefined;
@@ -129,7 +132,7 @@ export function RepoPicker({
 					setOpen(true);
 				}}
 				onKeyDown={onKey}
-				placeholder="Pick a repository"
+				placeholder={placeholder}
 				role="combobox"
 				size={Math.max(16, value.length)}
 				spellCheck={false}

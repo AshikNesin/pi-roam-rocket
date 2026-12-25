@@ -364,6 +364,23 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		})) as { result: { value: boolean } };
 		assert.equal(fits.result.value, true, "the picked repository's full name fits in the field");
 
+		// Quick: a small thing, asked in the same composer. It is done and comes back; its person closes it.
+		await browser.click("[data-rocket-quick-mode]");
+		await shows(`[data-rocket-quick-mode][aria-pressed="true"]`);
+		await browser.screenshot(join(SHOTS, "rocket-13-quick-composer.png"));
+		await browser.type(
+			"[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea",
+			"Which file holds the stock levels?",
+		);
+		await browser.enter();
+		await shows(`[data-rocket-open]:not([data-rocket-session=""])`);
+		await shows("[data-rocket-done]");
+		await browser.wait(`document.querySelector("[data-rocket-status]").textContent.includes("Your turn")`);
+		await browser.screenshot(join(SHOTS, "rocket-14-quick-task.png"));
+		await browser.click("[data-rocket-done]");
+		await shows(`[data-rocket-open="merged"]`);
+		await browser.wait(`document.querySelector("[data-rocket-status]").textContent.includes("Done")`);
+
 		const errors = browser.errors.filter((line) => !line.includes("reads "));
 		assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
 	} finally {
