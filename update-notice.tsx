@@ -157,9 +157,9 @@ export function VersionSetting() {
 						? "the newest version"
 						: "";
 	return (
-		<>
+		<section aria-label="Version" className={styles.settingsBlock}>
 			<h2 className={styles.heading}>Version</h2>
-			<div className={styles.fields} data-rocket-version={VERSION}>
+			<div className={styles.settingsRow} data-rocket-version={VERSION}>
 				<span className={styles.grow}>
 					Rocket {VERSION}
 					{words === "" ? "" : ` · ${words}`}
@@ -198,6 +198,6 @@ export function VersionSetting() {
 				</div>
 			) : null}
 			{asked && trouble !== null ? <p className={styles.none}>{trouble}</p> : null}
-		</>
+		</section>
 	);
 }

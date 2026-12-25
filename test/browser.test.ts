@@ -23,6 +23,7 @@ import {
 	owner as machineOwner,
 	openPage,
 	PHONE,
+	person,
 	SHOTS,
 	TEST_MODEL_PROVIDER,
 	TEST_PLACES,
@@ -147,6 +148,9 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 				expression: `document.documentElement.dataset.colorScheme = ${JSON.stringify(process.env.ROCKET_THEME)}`,
 			});
 		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+		await browser.wait(
+			`document.querySelector("[data-rocket-who]")?.textContent === ${JSON.stringify(page.as.name)}`,
+		);
 		await browser.screenshot(join(SHOTS, "rocket-1-composer.png"));
 		// The repository is picked, not typed out: GitHub's repositories complete from a few letters.
 		await browser.click("[data-rocket-repo]");
@@ -438,11 +442,13 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 
 		// Stats counts the tasks; Automations adds a schedule and runs it; API makes a key that works.
 		await browser.click(`[data-rocket-nav="settings"]`);
+		await shows(`[data-rocket-settings]`);
+		await shows(`[data-rocket-settings-back]`);
+		await browser.wait(`document.querySelector("[data-rocket-nav='home']") === null`);
 		await browser.click(`[data-rocket-nav="stats"]`);
 		await shows(`[data-rocket-stats="3"]`);
 		await browser.screenshot(join(SHOTS, "rocket-7-stats.png"));
 
-		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.click(`[data-rocket-nav="automations"]`);
 		await browser.settled("[data-rocket-automation-goal]");
 		await browser.type("[data-rocket-automation-goal]", "Update the dependencies and fix what breaks.");
@@ -552,7 +558,21 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.wait(`document.querySelector("[data-rocket-pushover-user]") === null`);
 		await browser.screenshot(join(SHOTS, "rocket-11-pushover.png"));
 
+		// Settings on a phone: the sections stay reachable, and Back leaves them.
+		await browser.size(PHONE);
+		await shows(`[data-rocket-nav="settings-general"]`);
+		await shows(`[data-rocket-nav="automations"]`);
+		await browser.click(`[data-rocket-nav="stats"]`);
+		await shows("[data-rocket-stats]");
+		await browser.screenshot(join(SHOTS, "rocket-11a-settings-phone.png"));
+		await browser.click(`[data-rocket-settings-back]`);
+		await shows(`[data-rocket-nav="home"]`);
+		await browser.size(DESKTOP);
+		await browser.click(`[data-rocket-nav="settings"]`);
+		await browser.settled("[data-rocket-theme]");
+
 		// Home: a picked repository's full name shows in the field, however long it is.
+		await browser.click(`[data-rocket-settings-back]`);
 		await browser.click(`[data-rocket-nav="home"]`);
 		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
 		await browser.click("[data-rocket-repo]");
@@ -575,6 +595,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 			`document.querySelector('[data-rocket-instructions="acme/shop"]').innerText.includes("Saved")`,
 		);
 		// The project's own page has them, and says so when they are saved there.
+		await browser.click(`[data-rocket-settings-back]`);
 		await browser.click(`[data-rocket-tab="projects"]`);
 		await browser.click(`[data-rocket-open-project="acme/shop"]`);
 		await browser.click(`[data-rocket-project-tab="about"]`);
@@ -768,3 +789,40 @@ it(
 		}
 	},
 );
+
+it("shows the signed-in person's name in the sidebar, however long it is", { skip: BROWSER_SKIP }, async () => {
+	const long = "Alexandria Montgomery-Washington of the Northern Workshop";
+	const page = await openPage(
+		{
+			plugins: [ROOT],
+			shipped: [faux, places],
+			builtIn,
+			as: async (server, ctx) => {
+				const pi = await server.host.root(async (inner) => (await inner.get(Things, {})).pi({}, inner), ctx);
+				return person(server, { name: long, in: [pi], role: "editor" }, ctx);
+			},
+			viewport: DESKTOP,
+		},
+		context,
+	);
+	try {
+		const { browser } = page;
+		await page.open("/?app=rocket.app");
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+		await browser.wait(`document.querySelector("[data-rocket-who]")?.textContent === ${JSON.stringify(long)}`);
+		const clipped = (await browser.call("Runtime.evaluate", {
+			expression: `(() => { const el = document.querySelector("[data-rocket-who]"); return el !== null && el.scrollWidth > el.clientWidth; })()`,
+			returnByValue: true,
+		})) as { result: { value: boolean } };
+		assert.equal(clipped.result.value, true, "a long name is truncated in the sidebar");
+		await browser.screenshot(join(SHOTS, "rocket-who-long.png"));
+		await browser.click(`[data-rocket-nav="settings"]`);
+		await browser.wait(`document.querySelector("[data-rocket-settings-back]") !== null`);
+		await browser.click(`[data-rocket-nav="stats"]`);
+		await browser.wait(`document.querySelector("[data-rocket-stats]") !== null`);
+		await browser.click(`[data-rocket-settings-back]`);
+		await browser.wait(`document.querySelector("[data-rocket-who]")?.textContent === ${JSON.stringify(long)}`);
+	} finally {
+		await page.close(context);
+	}
+});
