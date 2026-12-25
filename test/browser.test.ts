@@ -521,6 +521,14 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.settled("[data-rocket-pushover-user]");
 
+		// A Pi Roam sign-in link for another browser or device, made on General.
+		await shows("[data-rocket-device-link] [data-device-link-make]");
+		await browser.click("[data-device-link-make]");
+		await shows("[data-device-link-url]");
+		const deviceLink = await browser.evaluate<string>(`document.querySelector("[data-device-link-url]").value`);
+		assert.match(deviceLink, /\/_pi-roam\/sign-in\/link\/#/);
+		await browser.screenshot(join(SHOTS, "rocket-10c-device-link.png"));
+
 		// Light or dark: a press changes the page at once, and the choice is still there on a fresh load.
 		const looks = (theme: string) =>
 			browser.wait(
@@ -562,6 +570,9 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.size(PHONE);
 		await shows(`[data-rocket-nav="settings-general"]`);
 		await shows(`[data-rocket-nav="automations"]`);
+		await shows("[data-rocket-device-link] [data-device-link-make]");
+		await browser.evaluate(`document.querySelector("[data-rocket-device-link]").scrollIntoView({ block: "center" })`);
+		await browser.screenshot(join(SHOTS, "rocket-11b-device-link-phone.png"));
 		await browser.click(`[data-rocket-nav="stats"]`);
 		await shows("[data-rocket-stats]");
 		await browser.screenshot(join(SHOTS, "rocket-11a-settings-phone.png"));

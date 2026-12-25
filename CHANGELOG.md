@@ -1,3 +1,7 @@
+## [2.22.0]
+
+- Settings' General page can make a Pi Roam sign-in link for another browser or device, as you.
+
 ## [2.21.0]
 
 - Settings takes the page: Back and a column of sections, then the open page. On a phone the sections sit in a row

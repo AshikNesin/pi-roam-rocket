@@ -7,6 +7,7 @@ import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { SignInAnotherDevice } from "@earendil-works/pi-roam/v1/web/sign-in";
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf, useWorkspaceId } from "./app.tsx";
@@ -739,6 +740,10 @@ export function SettingsView({
 						</button>
 					) : null}
 				</div>
+			</section>
+			<section aria-label="Sign in another device" className={styles.settingsBlock} data-rocket-device-link="">
+				<h2 className={styles.heading}>Sign in another device</h2>
+				<SignInAnotherDevice />
 			</section>
 			<section aria-label="Pushover" className={styles.settingsBlock}>
 				<h2 className={styles.heading}>Pushover</h2>

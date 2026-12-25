@@ -1405,6 +1405,10 @@
 	margin-block-start: 1.75rem;
 }
 
+.settingsBlock [data-device-link] {
+	margin-block-start: 0.75rem;
+}
+
 .settingsMain .feed > .heading:first-child + .pageLede + .settingsBlock,
 .settingsMain .feed > .settingsBlock:first-of-type {
 	margin-block-start: 0.5rem;

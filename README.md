@@ -99,8 +99,9 @@ You find out from:
 | **Automations** | Tasks that start on a schedule. |
 | **Stats** | Tasks, merges, time to merge, tokens and cost. |
 | **Appearance** | System, Light or Dark. |
+| **Sign in another device** | A one-time Pi Roam link that signs one more browser or device in as you. |
 
-Automations, Stats and Appearance are under **Settings**, the gear in the sidebar.
+Automations, Stats, Appearance and a Pi Roam sign-in link for another device are under **Settings**, the gear in the sidebar.
 
 <table>
   <tr>
