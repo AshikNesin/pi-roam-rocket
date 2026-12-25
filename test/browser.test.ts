@@ -487,6 +487,23 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.settled("[data-rocket-pushover-user]");
 
+		// Light or dark: a press changes the page at once, and the choice is still there on a fresh load.
+		const looks = (theme: string) =>
+			browser.wait(
+				`document.documentElement.dataset.colorScheme === ${JSON.stringify(theme)} && document.querySelector('[data-rocket-theme="${theme}"]').getAttribute("aria-pressed") === "true"`,
+			);
+		await browser.click(`[data-rocket-theme="dark"]`);
+		await looks("dark");
+		await browser.screenshot(join(SHOTS, "rocket-10b-dark.png"));
+		await browser.call("Page.reload", {});
+		await browser.settled("[data-rocket-theme]");
+		await looks("dark");
+		await browser.click(`[data-rocket-theme="light"]`);
+		await looks("light");
+		await browser.click(`[data-rocket-theme="system"]`);
+		await browser.wait(`document.documentElement.dataset.colorScheme === undefined`);
+		await browser.settled("[data-rocket-pushover-user]");
+
 		// A newer Rocket: Check for updates finds it, Settings says how this Pi gets it, and the status line says it is
 		// out, in a narrow window too.
 		const releases = createServer((_request, response) => response.end('{"version":"99.0.0"}'));

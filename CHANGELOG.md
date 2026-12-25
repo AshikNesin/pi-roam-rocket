@@ -1,3 +1,8 @@
+## [2.18.0]
+
+- Settings has **Appearance**: System, Light or Dark. It is your own Theme in Pi Roam, so the two always agree.
+- A project's threads are grouped by state in sections that fold, and show their pull request and branch.
+
 ## [2.17.1]
 
 - Coming back to the tab no longer starts another round of pull request reads beside the one under way, and a merged or

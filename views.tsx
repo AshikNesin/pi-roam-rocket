@@ -4,6 +4,8 @@
 import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
@@ -649,6 +651,44 @@ export function ProjectInstructions({ repository }: { readonly repository: strin
 	);
 }
 
+const THEMES = [
+	["system", "System"],
+	["light", "Light"],
+	["dark", "Dark"],
+] as const;
+
+/** Light, dark, or as the device has it: the person's own Theme in Pi Roam, so every page of theirs follows it. */
+function ThemeSetting() {
+	const [theme, setTheme] = usePreference(Theme);
+	const action = useAction();
+	return (
+		<>
+			<h2 className={styles.heading}>Appearance</h2>
+			<div className={styles.fields}>
+				<span className={styles.grow}>
+					{theme === "system"
+						? "Light or dark, as your device is set."
+						: "The same on every device you sign in on."}
+				</span>
+				<fieldset aria-label="Theme" className={`${styles.tabs} ${styles.themes}`}>
+					{THEMES.map(([value, label]) => (
+						<button
+							aria-pressed={theme === value}
+							data-rocket-theme={value}
+							key={value}
+							onClick={() => void action.run((ctx) => setTheme(value, ctx))}
+							type="button"
+						>
+							{label}
+						</button>
+					))}
+				</fieldset>
+			</div>
+			<ErrorLine text={action.error} />
+		</>
+	);
+}
+
 export function SettingsView({
 	notify,
 	setNotify,
@@ -676,10 +716,8 @@ export function SettingsView({
 		await test();
 	};
 	return (
-		<Page
-			lede="How Rocket reaches you when a task needs you: it is ready to merge, it stopped, or its builder asked something."
-			title="Settings"
-		>
+		<Page lede="How Rocket looks, and how it reaches you when a task needs you." title="Settings">
+			<ThemeSetting />
 			<VersionSetting />
 			<h2 className={styles.heading}>This browser</h2>
 			<div className={styles.fields}>
