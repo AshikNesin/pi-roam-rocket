@@ -560,7 +560,7 @@ function Feed({
 					) : null}
 					{task.status !== "ready" && task.status !== "merged" && task.status !== "stopped" && task.can.edit ? (
 						<button
-							className={styles.quiet}
+							className={`${styles.quiet} ${styles.danger}`}
 							disabled={action.pending}
 							onClick={() => void action.run((ctx) => task.can.edit.stop({}, ctx))}
 							type="button"
@@ -856,7 +856,12 @@ function TaskView({ task }: { readonly task: Task }) {
 					</button>
 				</div>
 				{busy && task.can.edit !== undefined ? (
-					<button className={styles.quiet} disabled={action.pending} onClick={() => call("stop")} type="button">
+					<button
+						className={`${styles.quiet} ${styles.danger}`}
+						disabled={action.pending}
+						onClick={() => call("stop")}
+						type="button"
+					>
 						Stop
 					</button>
 				) : null}

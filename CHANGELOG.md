@@ -1,3 +1,8 @@
+## [2.6.0]
+
+- A new look: warm neutrals in light and dark, a tinted sidebar, hairlines instead of boxes, smaller even type, pill
+  buttons, and colour only for state (amber needs you, blue running, green done, red destructive).
+
 ## [2.5.0]
 
 - The repository is picked, not typed: the field completes from the GitHub repositories the Pi can reach, in the

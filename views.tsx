@@ -433,7 +433,7 @@ export function ApiView({ place }: { readonly place: WorkspaceId }) {
 						</span>
 					</div>
 					<button
-						className={styles.quiet}
+						className={`${styles.quiet} ${styles.danger}`}
 						disabled={action.pending}
 						onClick={() => void action.run((ctx) => admin.plain.removeKey({ id: key.id }, ctx))}
 						type="button"
@@ -565,7 +565,7 @@ export function SettingsView({
 								Send a test
 							</button>
 							<button
-								className={styles.quiet}
+								className={`${styles.quiet} ${styles.danger}`}
 								disabled={action.pending}
 								onClick={() => void action.run((ctx) => admin.plain.removePushover({}, ctx))}
 								type="button"
