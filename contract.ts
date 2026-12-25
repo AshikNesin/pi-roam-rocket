@@ -273,12 +273,17 @@ export const ApiKey = obj({
 /** An API key (see `ApiKey`). */
 export type ApiKey = Static<typeof ApiKey>;
 
+/** A GitHub repository offered where one is picked: its owner/name, whether it is private, and its description. */
+export const Repository = obj({ name: str(), private: bool(), about: str() });
+/** A repository to pick (see `Repository`). */
+export type Repository = Static<typeof Repository>;
+
 /**
  * The owner's side of Rocket: automations and API keys. Only a signed-in owner of the Pi is let in; agents and API
  * keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 3,
+	version: 4,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -302,6 +307,11 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 			nul(),
 		),
 		removePushover: method(obj({}), nul()),
+		/**
+		 * The GitHub repositories the Pi's own `gh` sign-in can reach, the ones pushed to last first: what the
+		 * repository field completes from. The owner's only, since they include private ones.
+		 */
+		repositories: method(obj({ fresh: opt(bool()) }), arr(Repository)),
 		/** Sends a notification now, and answers how Pushover took it. */
 		testPushover: method(obj({}), ToolAnswer),
 		saveAutomation: method(AutomationInput, Automation),

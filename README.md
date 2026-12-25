@@ -10,7 +10,10 @@ Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-ro
 ## Use it
 
 1. Open the **Rocket** app (the app switcher, or `/?app=rocket.app`).
-2. Type what should be built and the repository (`owner/name`). Press Enter.
+2. Pick the repository and type what should be built. Press Enter. The repository field completes from the GitHub
+   repositories the Pi's `gh` sign-in can reach (yours, your organizations', those shared with you), the ones you
+   worked in last first: a few letters and Enter. Only the Pi's owner is offered that list; a name typed as
+   `owner/name` always works.
 3. When the task turns green ("Ready for you"), read the **Diff** tab and press **Merge**.
 
 That is the whole loop. Around it:

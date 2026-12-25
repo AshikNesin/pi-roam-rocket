@@ -1,3 +1,8 @@
+## [2.5.0]
+
+- The repository is picked, not typed: the field completes from the GitHub repositories the Pi can reach, in the
+  composer and in a new automation.
+
 ## [2.4.0]
 
 - Pushover: one notification on your phone when a task is ready to merge, stops, or waits on an answer, and when an
