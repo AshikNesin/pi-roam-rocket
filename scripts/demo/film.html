@@ -130,7 +130,7 @@
 	// 5. Quick.
 	cut(28, "e-home", 0.3);
 	look(27.6, COMPOSER, 0.9);
-	say(28, 31.9, "Just a question? Skip the review");
+	say(28, 31.9, "Something small? Skip the review");
 	go(27.7, [1180, 520], 0.01);
 	go(27.9, at("e-home", "quick"), 0.8);
 	press(29);
@@ -140,7 +140,7 @@
 	live(32, 33.4, named("e-live"));
 	look(32, [980, 440, 1.3], 1.0);
 	cut(33.5, "e-answer", 0.2);
-	say(32.2, 35.7, "Just the answer");
+	say(32.2, 35.7, "Done in one go");
 	look(33.7, [900, 560, 1.55], 0.9);
 
 	// 6. It asks.
@@ -149,20 +149,31 @@
 	say(36, 41.7, "It asks when it's stuck");
 	run(38.2, 40, named("f-type"));
 
-	// 7. Projects.
+	// 7. Projects: the list, then one's own page and its instructions.
 	cut(42, "g-project", 0.3);
-	look(41.8, WIDE, 0.8);
-	say(42, 46.7, "Every project, one place");
-	look(44, [1230, 260, 1.55], 1.2);
+	look(41.8, [380, 400, 1.5], 0.8);
+	say(42, 45.7, "Every repository is a project");
+	look(43.9, [1260, 250, 1.6], 1.3);
+	go(44.4, [1180, 420], 0.01);
+	go(44.7, at("g-project", "instructions"), 0.9);
+	press(46);
+	cut(46.05, "g-rules", 0.12);
+	say(46, 52.7, "Tell it once how you work");
+	go(46.4, [1130, 420], 0.6);
+	run(47, 50, [...named("g-type"), "g-typed"]);
+	go(49.8, at("g-typed", "save"), 0.7);
+	press(51);
+	cut(51.05, "g-saved", 0.12);
+	go(51.6, null, 0.5);
 
 	// 8. The board, light then dark.
-	cut(47, "h-board", 0.3);
-	look(46.7, [892, 330, 1.22], 0.9);
-	say(47, 52.7, "The whole factory, live");
-	look(49.4, WIDE, 1.6);
-	const DARK = [50, 51];
-	const END = 53.5;
-	window.LENGTH = 59;
+	cut(53, "h-board", 0.3);
+	look(52.7, [892, 330, 1.22], 0.9);
+	say(53, 58.7, "The whole factory, live");
+	look(55.4, WIDE, 1.6);
+	const DARK = [56, 57];
+	const END = 59.5;
+	window.LENGTH = 65;
 
 	const ease = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 	const out = (x) => 1 - (1 - x) ** 4;

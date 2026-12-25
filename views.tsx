@@ -684,7 +684,7 @@ export function ProjectInstructions({ repository }: { readonly repository: strin
 		<>
 			<Instructions
 				bare
-				key={saved}
+				key={repository}
 				repository={repository}
 				save={async (instructions) =>
 					(await action.run((ctx) => admin.plain.saveProject({ repository, instructions }, ctx))).kind === "done"
