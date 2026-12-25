@@ -39,6 +39,10 @@ That is the whole loop. Around it:
 | ![A task's diff with Merge](docs/screenshots/diff.png) **A task's diff** | ![Automations: a daily task and the form for a new one](docs/screenshots/automations.png) **Automations** |
 | ![Stats: tiles, a 14-day chart and a table by project](docs/screenshots/stats.png) **Stats** | ![Settings: browser notifications and Pushover](docs/screenshots/settings.png) **Settings** |
 
+Light or dark follows the Pi:
+
+![The Board in the dark scheme](docs/screenshots/board-dark.png)
+
 ## When a task needs you
 
 A task needs you when it is ready to merge, when it stopped, or when its builder (or reviewer) ended its turn without

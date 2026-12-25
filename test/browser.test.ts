@@ -197,6 +197,13 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-column="ready"] [data-rocket-ticket="ready"]`);
 		await shows(`[data-rocket-column="merged"] [data-rocket-ticket="merged"]`);
 		await browser.screenshot(join(SHOTS, "rocket-6b-board.png"));
+		// The same screens in the dark scheme.
+		await browser.colorScheme("dark");
+		await browser.screenshot(join(SHOTS, "rocket-6c-board-dark.png"));
+		await browser.click(`[data-rocket-nav="home"]`);
+		await browser.settled("[data-rocket-goal]");
+		await browser.screenshot(join(SHOTS, "rocket-6d-home-dark.png"));
+		await browser.colorScheme("light");
 
 		// Feed: what waits for a decision, with the decision on the card; a question is answered right there.
 		await browser.click(`[data-rocket-nav="feed"]`);
