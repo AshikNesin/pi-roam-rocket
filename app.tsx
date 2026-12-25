@@ -28,7 +28,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useChrome, useTitleRow } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
-import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { ModelPicker, useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { RocketNewTask, RocketSearch } from "./commands.ts";
@@ -999,6 +999,11 @@ function Composer({
 	const hold = useWorkspace(place, [] as const);
 	const make = hold.kind === "ready" ? (hold.held.can as Can).make : undefined;
 	const offered = useSessionModels(place, "new");
+	// The picker draws a loading shape for `undefined`, so only a list still loading is that: one this place doesn't
+	// give, or that failed, is an empty list, with why said under the box.
+	const models = offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : [];
+	const noModel = useModelNotice(models, model);
+	const why = offered.kind === "unavailable" ? offered.why : offered.kind === "failed" ? offered.error : noModel;
 	const ready = goal.trim() !== "" && repository.trim() !== "" && make !== undefined && !action.pending;
 
 	const start = async () => {
@@ -1044,7 +1049,7 @@ function Composer({
 				<div className={styles.bar}>
 					<ModelPicker
 						addProvidersAt={PI_WORKSPACE}
-						models={offered.kind === "ready" ? offered.rows : undefined}
+						models={models}
 						onChange={setModel}
 						onNone={() => setModel(null)}
 						value={model}
@@ -1063,6 +1068,11 @@ function Composer({
 					</button>
 				</div>
 			</div>
+			{why !== undefined ? (
+				<p className={styles.modelNote} data-rocket-model-note="">
+					{why}
+				</p>
+			) : null}
 			<ErrorLine text={action.error} />
 		</div>
 	);
