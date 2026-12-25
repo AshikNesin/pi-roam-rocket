@@ -1,3 +1,8 @@
+## [2.17.1]
+
+- Coming back to the tab no longer starts another round of pull request reads beside the one under way, and a merged or
+  closed pull request is not read again.
+
 ## [2.17.0]
 
 - A task's pull request shows on its thread and in the sidebar: `#123 Waiting for review` (and the other GitHub
