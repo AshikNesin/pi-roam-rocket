@@ -5,6 +5,8 @@ build; an agent builds it and opens a pull request, a second agent with fresh ey
 
 Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-rocket).
 
+![Rocket's Home: the composer, what needs you, and a card per project](docs/screenshots/home.png)
+
 ## Use it
 
 1. Open the **Rocket** app (the app switcher, or `/?app=rocket.app`).
@@ -28,6 +30,12 @@ That is the whole loop. Around it:
   spent.
 - **API** makes keys for scripts and other tools.
 
+| | |
+| --- | --- |
+| ![Feed: a builder's question with a reply box, and a ready task with Merge](docs/screenshots/feed.png) **Feed** | ![Board: tasks in columns by where they stand](docs/screenshots/board.png) **Board** |
+| ![A task's diff with Merge](docs/screenshots/diff.png) **A task's diff** | ![Automations: a daily task and the form for a new one](docs/screenshots/automations.png) **Automations** |
+| ![Stats: tiles, a 14-day chart and a table by project](docs/screenshots/stats.png) **Stats** | ![Settings: browser notifications and Pushover](docs/screenshots/settings.png) **Settings** |
+
 ## When a task needs you
 
 A task needs you when it is ready to merge, when it stopped, or when its builder (or reviewer) ended its turn without
@@ -41,6 +49,8 @@ application you made there. Rocket then sends one notification when a task is re
 answer, and when an automation could not run. The keys are kept in the Pi's database and never shown again; the Pi's
 host must be able to reach `api.pushover.net`. An automation whose run could not
 start shows on its row and in the Feed.
+
+![A task waiting on its person: the builder's question and a reply box on the task's page](docs/screenshots/waiting.png)
 
 ## The HTTP API
 
@@ -114,6 +124,9 @@ pi-roam plugin install git:github.com/AshikNesin/pi-roam-rocket --yes
 | `app.tsx`, `app.module.css` | The app: a rail of tasks, the composer, a task's chat and diff. |
 
 ## Develop
+
+The screenshots in `docs/screenshots` come from the browser test: run it with `PI_ROAM_SHOTS=<folder>` set and copy
+the ones that changed.
 
 ```sh
 npm install --ignore-scripts
