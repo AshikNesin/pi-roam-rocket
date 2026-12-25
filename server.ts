@@ -126,7 +126,7 @@ function repositoryOf(given: string): string | undefined {
 
 /** A task's first line, as its sessions are named. */
 function titleOf(goal: string): string {
-	return goal.trim().split("\n")[0]!.slice(0, 80);
+	return goal.trim().split("\n")[0]!;
 }
 
 function builderPrompt(task: TaskFields): string {

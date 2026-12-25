@@ -1,5 +1,5 @@
-// Rocket's commands in Pi Roam's own Cmd+K, with keys a person can change there. Cmd+K is Pi Roam's, so Rocket's own
-// palette of tasks and pages opens on Cmd+P.
+// Rocket's commands in Pi Roam's own menu, with keys a person can change there. Rocket's palette of tasks and pages
+// opens on Cmd+K.
 
 import { BoltIcon, type Command, SearchIcon } from "@earendil-works/pi-roam/v1/web";
 import { messages } from "./messages.ts";
@@ -11,7 +11,7 @@ export const RocketSearch: Command = {
 	title: messages.message("search"),
 	searchTerms: [messages.message("searchTerms")],
 	icon: SearchIcon,
-	keys: ["mod+p"],
+	keys: ["mod+k"],
 	priority: 1,
 };
 

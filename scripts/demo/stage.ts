@@ -500,9 +500,9 @@ try {
 	for (const type of ["keyDown", "keyUp"])
 		await browser.call("Input.dispatchKeyEvent", {
 			type,
-			key: "p",
-			code: "KeyP",
-			windowsVirtualKeyCode: 80,
+			key: "k",
+			code: "KeyK",
+			windowsVirtualKeyCode: 75,
 			modifiers: 2,
 		});
 	await shows("[data-rocket-palette]");
