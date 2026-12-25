@@ -157,12 +157,6 @@ export function ago(at: number): string {
 }
 
 /** A project's colour, the same wherever its name shows: told apart at a glance. */
-export function Swatch({ repository }: { readonly repository: string }) {
-	let hash = 0;
-	for (const letter of repository) hash = (hash * 31 + letter.charCodeAt(0)) % 360;
-	return <span className={styles.swatch} style={{ background: `hsl(${hash} 62% 52%)` }} />;
-}
-
 /** A project's two letters: the first of its name's first two words, or its first two letters. */
 export function lettersOf(repository: string): string {
 	const parts = nameOf(repository)
@@ -331,7 +325,18 @@ const pullOf = (pr: string) => /\/pull\/(\d+)/.exec(pr)?.[1];
  * A task in the sidebar, on two lines: what it is and how old, then how it stands and where. Under the pointer its age
  * gives way to the one thing to do with it: Merge a ready one, Stop a moving one.
  */
-function SideRow({ task, open, go }: { readonly task: Task; readonly open: boolean; readonly go: Go }) {
+function SideRow({
+	task,
+	open,
+	go,
+	inTree = false,
+}: {
+	readonly task: Task;
+	readonly open: boolean;
+	readonly go: Go;
+	/** Under its project's header: the project is not said again. */
+	readonly inTree?: boolean;
+}) {
 	const action = useAction();
 	const stand = standOf(task);
 	const pull = pullOf(task.pr);
@@ -347,12 +352,12 @@ function SideRow({ task, open, go }: { readonly task: Task; readonly open: boole
 				<span className={styles.itemTitle}>{titleOf(task.goal)}</span>
 				<span className={styles.about}>
 					<i className={`${styles.dot} ${styles[stand]}`} />
-					<Avatar repository={task.repository} />
+					{inTree ? null : <Avatar repository={task.repository} />}
 					{moves(task) && task.doing !== "" ? (
 						<Doing task={task} />
 					) : (
 						<span className={styles.word} data-tone={stand}>
-							{nameOf(task.repository)} · {LABEL[stand]}
+							{inTree ? LABEL[stand] : `${nameOf(task.repository)} · ${LABEL[stand]}`}
 						</span>
 					)}
 				</span>
@@ -417,8 +422,8 @@ function Sidebar({
 	const waiting = tasks.filter(needs).length + useFailures(place).length;
 	const fold = (key: string) =>
 		setFolded(folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
-	const rows = (own: readonly Task[]) =>
-		own.map((task) => <SideRow go={go} key={task.id} open={task.id === screen.task} task={task} />);
+	const rows = (own: readonly Task[], inTree = false) =>
+		own.map((task) => <SideRow go={go} inTree={inTree} key={task.id} open={task.id === screen.task} task={task} />);
 	const nav = (view: View, label: string, icon: ReactNode, badge = 0) => (
 		<button
 			aria-label={label}
@@ -456,6 +461,17 @@ function Sidebar({
 		);
 	};
 	const inbox = shown.filter((task) => SECTIONS[0]!.has.includes(standOf(task)));
+	// Projects with something that needs you lead, then the ones at work; inside one, the same order.
+	const weight = (task: Task) => (needs(task) ? 0 : moves(task) ? 1 : 2);
+	const trees = projects
+		.map((repository) => {
+			const own = shown
+				.filter((task) => task.repository === repository)
+				.sort((a, b) => weight(a) - weight(b) || b.startedAt - a.startedAt);
+			return { repository, own, need: own.filter(needs).length, working: own.filter(moves).length };
+		})
+		.filter((tree) => tree.own.length > 0)
+		.sort((a, b) => Number(b.need > 0) - Number(a.need > 0) || Number(b.working > 0) - Number(a.working > 0));
 	return (
 		<nav className={styles.side}>
 			<div className={styles.sideTop}>
@@ -507,28 +523,37 @@ function Sidebar({
 				</div>
 			) : (
 				<div className={styles.lists} data-rocket-projects={projects.length}>
-					{projects.map((repository) => {
-						const own = shown.filter((task) => task.repository === repository);
+					{trees.map(({ repository, own, need, working }) => {
 						const closed = folded.includes(repository) && words === "";
-						if (own.length === 0 && words !== "") return null;
+						const open = closed ? own.filter((task) => task.id === screen.task) : own;
 						return (
-							<section data-rocket-tree={repository} key={repository}>
+							<section className={styles.treeGroup} data-rocket-tree={repository} key={repository}>
 								<div className={styles.treeHead}>
 									<button
 										aria-expanded={!closed}
-										className={styles.section}
+										className={styles.treeName}
 										onClick={() => fold(repository)}
 										title={repository}
 										type="button"
 									>
-										{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
 										<Avatar repository={repository} />
 										<span>{nameOf(repository)}</span>
-										<span className={styles.count}>{own.length}</span>
+										{need > 0 ? (
+											<span className={styles.pill} data-tone="warning" title="Need you">
+												{need}
+											</span>
+										) : null}
+										{working > 0 ? (
+											<span className={styles.pill} data-tone="info" title="Working">
+												{working}
+											</span>
+										) : null}
+										{need + working === 0 ? <span className={styles.count}>{own.length}</span> : null}
+										{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
 									</button>
 									<button
 										aria-label={`New task in ${nameOf(repository)}`}
-										className={styles.square}
+										className={styles.treeNew}
 										onClick={() => compose(repository)}
 										title={`New task in ${repository}`}
 										type="button"
@@ -536,7 +561,7 @@ function Sidebar({
 										<AddIcon />
 									</button>
 								</div>
-								{rows(closed ? own.filter((task) => task.id === screen.task) : own)}
+								{open.length > 0 ? <div className={styles.tree}>{rows(open, true)}</div> : null}
 							</section>
 						);
 					})}
@@ -567,7 +592,7 @@ function Row({ task, go, children }: { readonly task: Task; readonly go: Go; rea
 				<span className={`${styles.dot} ${styles[standOf(task)]}`} />
 				<span className={styles.rowTitle}>{titleOf(task.goal)}</span>
 				<span className={styles.rowMeta}>
-					<Swatch repository={task.repository} />
+					<Avatar repository={task.repository} />
 					{nameOf(task.repository)}
 				</span>
 				<span className={styles.rowMeta}>{LABEL[standOf(task)]}</span>
@@ -646,7 +671,10 @@ function Home({
 					<div className={styles.cards}>
 						{projects.map((repository) => {
 							const own = tasks.filter((task) => task.repository === repository);
-							const merged = own.filter((task) => task.status === "merged").length;
+							const count = (has: readonly Stand[]) => own.filter((task) => has.includes(standOf(task))).length;
+							const need = count(["waiting", "ready", "stopped"]);
+							const working = count(["working", "reviewing"]);
+							const merged = count(["merged"]);
 							return (
 								<button
 									className={styles.card}
@@ -658,12 +686,29 @@ function Home({
 								>
 									<span className={styles.cardName}>
 										<Avatar repository={repository} />
-										{nameOf(repository)}
+										<span className={styles.cardTitle}>
+											{nameOf(repository)}
+											<small>{repository.split("/")[0]}</small>
+										</span>
+										<span className={styles.cardNew}>
+											<AddIcon />
+										</span>
 									</span>
-									<span className={styles.cardMeta}>
-										{own.length} {own.length === 1 ? "task" : "tasks"} · {merged} merged
+									<span className={styles.cardStats}>
+										{need > 0 ? (
+											<span className={styles.pill} data-tone="warning">
+												{need} {need === 1 ? "needs" : "need"} you
+											</span>
+										) : null}
+										{working > 0 ? (
+											<span className={styles.pill} data-tone="info">
+												{working} working
+											</span>
+										) : null}
+										<span className={styles.cardMeta}>
+											{merged} merged · last {ago(Math.max(...own.map((task) => task.startedAt)))}
+										</span>
 									</span>
-									<progress className={styles.meter} max={own.length} value={merged} />
 								</button>
 							);
 						})}
@@ -794,7 +839,7 @@ function Board({ tasks, go }: { readonly tasks: readonly Task[]; readonly go: Go
 											{words !== "" ? <span className={styles.ticketWords}>{words}</span> : null}
 											<Doing task={task} />
 											<span className={styles.itemMeta}>
-												<Swatch repository={task.repository} />
+												<Avatar repository={task.repository} />
 												{nameOf(task.repository)}
 												{standOf(task) === "stopped" ? " · Stopped" : ""}
 												{task.round > 1 ? ` · round ${task.round}` : ""}
@@ -979,7 +1024,7 @@ function TaskView({ task }: { readonly task: Task }) {
 						{LABEL[standOf(task)]}
 						{task.status === "working" && task.round > 0 ? ` · fixing review round ${task.round}` : ""}
 					</span>
-					<Swatch repository={task.repository} />
+					<Avatar repository={task.repository} />
 					<span>{task.repository}</span>
 					{task.pr !== "" ? (
 						<a href={task.pr} rel="noreferrer" target="_blank">

@@ -18,7 +18,7 @@ Repository: [AshikNesin/pi-roam-rocket](https://github.com/AshikNesin/pi-roam-ro
 
 That is the whole loop. Around it:
 
-- **Home** has the composer, what is ready for you, what is working, and a card per project (a repository). A card
+- **Home** has the composer, what is ready for you, what is working, and a card per project (a repository) that says what needs you there, what is working and what merged. A card
   starts the next task in that project, so it needs only its goal.
 - **Feed** lists the tasks that wait for you, with the decision on the card: Merge for a ready one, and for one whose
   builder stopped to ask something, its question and a box to answer in. Then the ones still moving, with Stop.
@@ -27,8 +27,8 @@ That is the whole loop. Around it:
 - **The sidebar** is an inbox for the factory. Its **Threads** tab lists what needs you at the top, with no header,
   then what is working, with merged work folded at its foot. A row is two lines: the task and its age, then how it
   stands, its project's badge and its pull request. Under the pointer the age gives way to the one thing to do: Merge
-  a ready task, Stop a moving one. The **Projects** tab holds the same tasks by repository, each with a + for a new
-  task there. Search and New are at the top; the pages are the icons at its foot.
+  a ready task, Stop a moving one. The **Projects** tab holds the same tasks by repository: each project's line counts what needs you and
+  what is working, the ones that need you first, with a + for a new task there. Search and New are at the top; the pages are the icons at its foot.
 - **Automations** start a task by themselves: every day or every weekday at a time (in your time zone), or every few
   hours. Each run is an ordinary task, reviewed and yours to merge.. Each is a card with a switch to pause it; the next runs
   across all of them are listed under Upcoming.

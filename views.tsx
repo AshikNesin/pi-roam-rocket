@@ -7,7 +7,7 @@ import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
-import { Avatar, ago, type Can, type Go, nameOf, Swatch, type Task, titleOf } from "./app.tsx";
+import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf } from "./app.tsx";
 import { type Automation, type Every, type Failure, RocketAdmin, type Scope } from "./contract.ts";
 import { RepoPicker } from "./repo-picker.tsx";
 import { inWords, upcomingOf } from "./schedule.ts";
@@ -380,7 +380,7 @@ export function StatsView({ tasks }: { readonly tasks: readonly Task[] }) {
 					{stats.projects.map((project) => (
 						<tr key={project.repository}>
 							<td>
-								<Swatch repository={project.repository} /> {project.repository}
+								<Avatar repository={project.repository} /> {project.repository}
 							</td>
 							<td>{project.tasks}</td>
 							<td>{project.merged}</td>
