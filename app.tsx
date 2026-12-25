@@ -12,6 +12,7 @@ import {
 	ChevronRightIcon,
 	ErrorLine,
 	ExpandMoreIcon,
+	FolderIcon,
 	HomeIcon,
 	InboxIcon,
 	type RouteShape,
@@ -1022,17 +1023,6 @@ function Composer({
 
 	return (
 		<div className={styles.composer}>
-			<div className={styles.where}>
-				Build in
-				<RepoPicker
-					className={styles.repo}
-					known={repositories}
-					name="repo"
-					onChange={setTyped}
-					onEnter={onKey}
-					value={repository}
-				/>
-			</div>
 			<div className={styles.box}>
 				<textarea
 					aria-label="What should we build?"
@@ -1047,14 +1037,6 @@ function Composer({
 					value={goal}
 				/>
 				<div className={styles.bar}>
-					<ModelPicker
-						addProvidersAt={PI_WORKSPACE}
-						models={models}
-						onChange={setModel}
-						onNone={() => setModel(null)}
-						value={model}
-						variant="ghost"
-					/>
 					<button
 						aria-label="Start"
 						className={styles.send}
@@ -1067,6 +1049,28 @@ function Composer({
 						<ArrowUpwardIcon />
 					</button>
 				</div>
+			</div>
+			{/* Under the box: where it builds, at the start; which model builds it, at the end. */}
+			<div className={styles.under}>
+				<div className={styles.where} title="The repository it builds in">
+					<FolderIcon />
+					<RepoPicker
+						className={styles.repo}
+						known={repositories}
+						name="repo"
+						onChange={setTyped}
+						onEnter={onKey}
+						value={repository}
+					/>
+				</div>
+				<ModelPicker
+					addProvidersAt={PI_WORKSPACE}
+					models={models}
+					onChange={setModel}
+					onNone={() => setModel(null)}
+					value={model}
+					variant="ghost"
+				/>
 			</div>
 			{why !== undefined ? (
 				<p className={styles.modelNote} data-rocket-model-note="">
