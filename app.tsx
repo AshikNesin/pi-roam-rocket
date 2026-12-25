@@ -26,7 +26,7 @@ import {
 	useWorkspace,
 	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { useTitleRow } from "@earendil-works/pi-roam/v1/web/chrome";
+import { useChrome, useTitleRow } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -264,6 +264,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const search = useRef<HTMLInputElement>(null);
 	// Rocket's palette opens on its command's key (mod+P; mod+K is Pi Roam's own menu, which lists the command too).
 	const topEnd = useTopEnd();
+	useChrome(false);
 	const [palette, setPalette] = useState(false);
 	useCommand(RocketSearch, () => setPalette((open) => !open));
 	useCommand(RocketNewTask, () => go({ view: "home", task: null }));
@@ -272,6 +273,13 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 		const onKey = (event: globalThis.KeyboardEvent) => {
 			const typing =
 				event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
+			// With Pi Roam's chrome hidden its page commands are off, so the palette's key is read here too.
+			if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p") {
+				if (event.defaultPrevented) return;
+				event.preventDefault();
+				setPalette((open) => !open);
+				return;
+			}
 			if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
 			if (event.key === "/") search.current?.focus();
 			else if (event.key === "n") go({ view: "home", task: null });

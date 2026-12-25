@@ -1,3 +1,7 @@
+## [2.8.6]
+
+- Pi Roam's account menu no longer lies over Rocket's corner: Rocket draws the whole window.
+
 ## [2.8.5]
 
 - A new shell: the main area is a rounded panel floating on a canvas that glows in two corners, and the sidebar lies
