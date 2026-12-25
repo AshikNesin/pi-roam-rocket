@@ -127,6 +127,12 @@ removed.
   on: the agents clone, push and open the pull request with it; the server reads checks, reads the diff and merges
   with it.
 
+## Updates
+
+When Pi Roam's update check finds a newer Rocket, the owner sees "Update available" at the end of the status line,
+with **Update**: Pi Roam updates the plugin's source and the page loads again to run it. The check is Pi Roam's own
+(Plugins page, "Check automatically").
+
 ## Install
 
 ```sh
