@@ -537,6 +537,19 @@
 
 .composer {
 	display: block;
+	/* Pi Roam's composer, in Rocket's look: a card with round corners. */
+	--composer-radius: 18px;
+	--semantic-color-background-fill-secondary: var(--card);
+	--semantic-color-border-edge: var(--input);
+}
+
+.composer [class*="inputGroup"] {
+	border-radius: 18px;
+	box-shadow: var(--shadow-xs);
+}
+
+.composer [contenteditable] {
+	min-block-size: 3.5rem;
 }
 
 .under {

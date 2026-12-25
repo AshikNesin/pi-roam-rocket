@@ -30,7 +30,8 @@ import {
 import { useChrome, useTitleRow } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { ModelPicker, useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ComposerProps, Composer as PiComposer } from "@earendil-works/pi-roam/v1/web/transcript";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { RocketNewTask, RocketSearch } from "./commands.ts";
 import {
@@ -217,6 +218,7 @@ function useTopEnd(): number {
 export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const place = placeOf(root, path);
 	const tasks = useTasks(place);
+	held = tasks;
 	const projects = useMemo(() => [...new Set(tasks.map((task) => task.repository))], [tasks]);
 	// The project a new task is for: the one picked on Home or in the sidebar, else the one worked in last.
 	const [picked, setPicked] = useState<string | null>(null);
@@ -983,6 +985,22 @@ function Reply({ task }: { readonly task: Task }) {
 	);
 }
 
+/** The tasks the page holds now, for a send that waits for its task's session after its composer has gone. */
+let held: readonly Task[] = [];
+
+/** The session `task`'s builder works in, once the server made it; "" if it didn't within half a minute. */
+async function sessionOfTask(task: string): Promise<string> {
+	for (let tries = 0; tries < 120; tries++) {
+		const session = held.find((one) => one.id === task)?.session ?? "";
+		if (session !== "") return session;
+		await new Promise((done) => setTimeout(done, 250));
+	}
+	return "";
+}
+
+/** What the composer takes of Pi Roam's own: its field and the button that attaches files. */
+const SLOTS = ["attach"] as const;
+
 function Composer({
 	place,
 	repositories,
@@ -992,8 +1010,7 @@ function Composer({
 	readonly repositories: readonly string[];
 	readonly onStarted: (task: string) => void;
 }) {
-	const action = useAction();
-	const [goal, setGoal] = useState("");
+	const Field = useComponent(PiComposer);
 	const [typed, setTyped] = useState<string | null>(null);
 	const [model, setModel] = useState<ModelChoice | null>(null);
 	// The project picked, else the one worked in last, until the person types another: a task needs only its goal.
@@ -1006,51 +1023,37 @@ function Composer({
 	const models = offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : [];
 	const noModel = useModelNotice(models, model);
 	const why = offered.kind === "unavailable" ? offered.why : offered.kind === "failed" ? offered.error : noModel;
-	const ready = goal.trim() !== "" && repository.trim() !== "" && make !== undefined && !action.pending;
+	const where = useMemo(() => ({ workspace: place }), [place]);
 
-	const start = async () => {
-		if (!ready) return;
-		const input = { goal: goal.trim(), repository: repository.trim(), ...(model !== null ? { model } : {}) };
-		const made = await action.run((ctx) =>
-			make.makeThing({ kind: TaskKind.name, name: titleOf(input.goal), input }, ctx),
-		);
-		if (made.kind === "done") onStarted(made.value.thing);
-	};
-	const onKey = (event: KeyboardEvent) => {
-		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-		event.preventDefault();
-		void start();
+	// The goal is the message's words. Files and mentions can only go into a session, so a message holding any is also
+	// handed to the builder's session once the server made it: the builder reads it there, with the files, as it starts.
+	const send: ComposerProps["send"] = async (parts, _how, context, handOver) => {
+		const goal = parts
+			.map((part) => (typeof part === "string" ? part : `@${part.label}`))
+			.join("")
+			.trim();
+		if (repository.trim() === "") throw new Error("Pick a repository first.");
+		if (make === undefined) throw new Error("You can't start tasks here.");
+		const input = { goal, repository: repository.trim(), ...(model !== null ? { model } : {}) };
+		const made = await make.makeThing({ kind: TaskKind.name, name: titleOf(goal), input }, context);
+		const task = (made as { thing: string }).thing;
+		onStarted(task);
+		if (handOver === undefined || parts.every((part) => typeof part === "string")) return;
+		const session = await sessionOfTask(task);
+		if (session !== "") handOver(session as SessionId);
 	};
 
 	return (
-		<div className={styles.composer}>
-			<div className={styles.box}>
-				<textarea
-					aria-label="What should we build?"
-					// biome-ignore lint/a11y/noAutofocus: the composer is the screen
-					autoFocus
-					className={styles.goal}
-					data-rocket-goal=""
-					onChange={(event) => setGoal(event.currentTarget.value)}
-					onKeyDown={onKey}
+		<div className={styles.composer} data-rocket-composer="">
+			{Field === undefined ? null : (
+				<Field
+					draft={`rocket.new/${place}`}
 					placeholder="Describe the change. Rocket builds it, tests it, has it reviewed and hands you a pull request."
-					rows={3}
-					value={goal}
+					send={send}
+					slots={SLOTS}
+					where={where}
 				/>
-				<div className={styles.bar}>
-					<button
-						aria-label="Start"
-						className={styles.send}
-						data-rocket-start=""
-						disabled={!ready}
-						onClick={start}
-						title="Start (Enter)"
-						type="button"
-					>
-						<ArrowUpwardIcon />
-					</button>
-				</div>
-			</div>
+			)}
 			{/* Under the box: where it builds, at the start; which model builds it, at the end. */}
 			<div className={styles.under}>
 				<div className={styles.where} title="The repository it builds in">
@@ -1060,7 +1063,6 @@ function Composer({
 						known={repositories}
 						name="repo"
 						onChange={setTyped}
-						onEnter={onKey}
 						value={repository}
 					/>
 				</div>
@@ -1078,7 +1080,6 @@ function Composer({
 					{why}
 				</p>
 			) : null}
-			<ErrorLine text={action.error} />
 		</div>
 	);
 }

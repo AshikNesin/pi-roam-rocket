@@ -1,3 +1,9 @@
+## [2.10.0]
+
+- Files attach to a new task: the Home composer is Pi Roam's own (attach with +, a paste or a drop; mentions with @).
+  The goal starts the task as before, and a message holding files or mentions is also handed to the builder's session
+  with them.
+
 ## [2.9.0]
 
 - A newer Rocket is said at the end of the status line, for the owner, with Update: Pi Roam updates the plugin's source
