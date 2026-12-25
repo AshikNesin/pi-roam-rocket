@@ -51,6 +51,7 @@ import {
 	ApiView,
 	Automations,
 	type Failed,
+	ProjectInstructions,
 	ProjectsView,
 	SettingsView,
 	StatsView,
@@ -62,7 +63,14 @@ const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api
 type View = (typeof VIEWS)[number];
 
 /** The app's piece of the address: nothing (Home), a view's name, or `t/<task>`. */
-export type Screen = { readonly view: View; readonly task: string | null };
+export type Screen = {
+	readonly view: View;
+	readonly task: string | null;
+	/** The project whose page shows: a repository (owner/name), or "" for Scratch. Left out: no project's page. */
+	readonly project?: string | null;
+};
+/** A project's piece of the address: `p/<owner>/<name>`, or `p/scratch`. */
+const projectPath = (project: string) => (project === "" ? ["p", "scratch"] : ["p", ...project.split("/")]);
 
 export const rocketRoute: RouteShape<Screen> = {
 	parse: (segments) => {
@@ -71,9 +79,25 @@ export const rocketRoute: RouteShape<Screen> = {
 		if (view !== undefined && segments.length === 1) return { value: { view, task: null }, inner: [] };
 		if (segments[0] === "t" && segments[1] !== undefined && segments.length === 2)
 			return { value: { view: "home", task: segments[1] }, inner: [] };
+		if (segments[0] === "p") {
+			// A project's page, and a thread open in it: p/<owner>/<name>[/t/<task>], p/scratch[/t/<task>].
+			const names = segments[1] === "scratch" ? 2 : 3;
+			const project = names === 2 ? "" : `${segments[1]}/${segments[2]}`;
+			if (segments.length === names && segments[names - 1] !== undefined)
+				return { value: { view: "home", task: null, project }, inner: [] };
+			if (segments.length === names + 2 && segments[names] === "t")
+				return { value: { view: "home", task: segments[names + 1] ?? null, project }, inner: [] };
+		}
 		return undefined;
 	},
-	format: (value) => (value.task !== null ? ["t", value.task] : value.view === "home" ? [] : [value.view]),
+	format: (value) =>
+		value.project !== undefined && value.project !== null
+			? [...projectPath(value.project), ...(value.task !== null ? ["t", value.task] : [])]
+			: value.task !== null
+				? ["t", value.task]
+				: value.view === "home"
+					? []
+					: [value.view],
 };
 
 const READ = [
@@ -244,6 +268,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const [picked, setPicked] = useState<string | null>(null);
 	const { value: screen, go } = route;
 	const open = tasks.find((task) => task.id === screen.task);
+	const inProject = screen.project ?? null;
 	const working = tasks.filter(moves).length;
 	const failures = useFailures(place);
 	const waiting = tasks.filter(needs).length + failures.length;
@@ -328,7 +353,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 			/>
 			<div className={styles.stage}>
 				<main className={styles.main}>
-					{open === undefined && UNDER_SETTINGS.some(([view]) => view === screen.view) ? (
+					{inProject === null && open === undefined && UNDER_SETTINGS.some(([view]) => view === screen.view) ? (
 						<div className={styles.settingsTabs} role="tablist">
 							{UNDER_SETTINGS.map(([view, label]) => (
 								<button
@@ -344,7 +369,9 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 							))}
 						</div>
 					) : null}
-					{open !== undefined ? (
+					{inProject !== null ? (
+						<ProjectPage go={go} open={open} place={place} project={inProject} tasks={tasks} />
+					) : open !== undefined ? (
 						<TaskView key={open.id} task={open} />
 					) : screen.view === "feed" ? (
 						<Feed failures={failures} go={go} tasks={tasks} />
@@ -361,7 +388,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					) : screen.view === "settings" ? (
 						<SettingsView notify={notify} setNotify={setNotify} />
 					) : (
-						<Home compose={compose} go={go} picked={picked} place={place} projects={projects} tasks={tasks} />
+						<Home go={go} picked={picked} place={place} projects={projects} tasks={tasks} />
 					)}
 				</main>
 				<footer className={styles.status}>
@@ -492,6 +519,7 @@ function Sidebar({
 	const [query, setQuery] = useState("");
 	const [tab, setTab] = useState<"threads" | "projects">("threads");
 	const [folded, setFolded] = useState<readonly string[]>(["merged"]);
+	const [adding, setAdding] = useState("");
 	const words = query.trim().toLowerCase();
 	const shown = tasks.filter(
 		(task) => words === "" || `${task.goal} ${task.repository}`.toLowerCase().includes(words),
@@ -574,7 +602,9 @@ function Sidebar({
 				].map(([view, label, icon, badge]) => (
 					<button
 						className={
-							screen.task === null && screen.view === view ? `${styles.nav} ${styles.navOpen}` : styles.nav
+							screen.task === null && (screen.project ?? null) === null && screen.view === view
+								? `${styles.nav} ${styles.navOpen}`
+								: styles.nav
 						}
 						data-rocket-nav={view}
 						key={view}
@@ -621,9 +651,22 @@ function Sidebar({
 								<div className={styles.treeHead}>
 									<button
 										aria-expanded={!closed}
-										className={styles.treeName}
+										className={styles.treeFold}
 										onClick={() => fold(repository)}
-										title={repository}
+										title={closed ? "Show its threads" : "Hide its threads"}
+										type="button"
+									>
+										{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
+									</button>
+									<button
+										className={
+											screen.project === repository
+												? `${styles.treeName} ${styles.treeOpen}`
+												: styles.treeName
+										}
+										data-rocket-open-project={repository}
+										onClick={() => go({ view: "home", task: null, project: repository })}
+										title={`Open ${repository === "" ? "Scratch" : repository}`}
 										type="button"
 									>
 										<Avatar repository={repository} />
@@ -639,7 +682,6 @@ function Sidebar({
 											</span>
 										) : null}
 										{need + working === 0 ? <span className={styles.count}>{own.length}</span> : null}
-										{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
 									</button>
 									<button
 										aria-label={`New task in ${nameOf(repository)}`}
@@ -656,6 +698,21 @@ function Sidebar({
 						);
 					})}
 					{projects.length === 0 ? <p className={styles.none}>No projects yet.</p> : null}
+					<div className={styles.addProject} title="Open a repository's project page">
+						<AddIcon />
+						<RepoPicker
+							className={styles.repo}
+							known={[]}
+							name="add-project"
+							onChange={setAdding}
+							onPick={(repository) => {
+								setAdding("");
+								go({ view: "home", task: null, project: repository });
+							}}
+							placeholder="Add a project…"
+							value={adding}
+						/>
+					</div>
 				</div>
 			)}
 			<div className={styles.sideFoot}>
@@ -702,14 +759,12 @@ function Home({
 	tasks,
 	projects,
 	picked,
-	compose,
 	go,
 }: {
 	readonly place: WorkspaceId;
 	readonly tasks: readonly Task[];
 	readonly projects: readonly string[];
 	readonly picked: string | null;
-	readonly compose: (repository: string | null) => void;
 	readonly go: Go;
 }) {
 	const lists = [
@@ -774,8 +829,8 @@ function Home({
 									className={styles.card}
 									data-rocket-project={repository}
 									key={repository}
-									onClick={() => compose(repository)}
-									title={`New task in ${repository}`}
+									onClick={() => go({ view: "home", task: null, project: repository })}
+									title={`Open ${repository === "" ? "Scratch" : repository}`}
 									type="button"
 								>
 									<span className={styles.cardName}>
@@ -1037,7 +1092,9 @@ function Composer({
 	const [typed, setTyped] = useState<string | null>(null);
 	const [model, setModel] = useState<ModelChoice | null>(null);
 	// Quick: just do it and come back, for the small things. Remembered, since a person mostly works one way.
-	const [quick, setQuick] = useState(() => localStorage.getItem("rocket.quick") === "1");
+	const [chosen, setQuick] = useState(() => localStorage.getItem("rocket.quick") === "1");
+	// Scratch has no repository to build in: its threads are quick.
+	const quick = chosen || (repositories.length === 1 && repositories[0] === "");
 	const flip = () => {
 		localStorage.setItem("rocket.quick", quick ? "0" : "1");
 		setQuick(!quick);
@@ -1129,6 +1186,106 @@ function Composer({
 					{why}
 				</p>
 			) : null}
+		</div>
+	);
+}
+
+/**
+ * A project's own page: its conversation in the middle (a thread's chat, or the composer for a new one), and at the
+ * side its repository, its threads and the standing instructions every thread in it is given.
+ */
+function ProjectPage({
+	project,
+	place,
+	tasks,
+	open,
+	go,
+}: {
+	readonly project: string;
+	readonly place: WorkspaceId;
+	readonly tasks: readonly Task[];
+	readonly open: Task | undefined;
+	readonly go: Go;
+}) {
+	const own = tasks.filter((task) => task.repository.toLowerCase() === project.toLowerCase());
+	const within: Go = (screen) => go(screen.task !== null ? { ...screen, project } : screen);
+	const [panel, setPanel] = useState<"threads" | "about">("threads");
+	const name = project === "" ? "Scratch" : project;
+	return (
+		<div className={styles.projectPage} data-rocket-project-page={project}>
+			<div className={styles.projectMain}>
+				{open !== undefined ? (
+					<TaskView key={open.id} task={open} />
+				) : (
+					<div className={styles.home}>
+						<h1 className={styles.hero}>{nameOf(project)}</h1>
+						<p className={styles.lede}>
+							{own.length === 0 ? "No threads yet. Start one." : "Start a thread, or open one at the side."}
+						</p>
+						<Composer
+							key={project}
+							onStarted={(task) => go({ view: "home", task, project })}
+							place={place}
+							repositories={[project]}
+						/>
+					</div>
+				)}
+			</div>
+			<aside className={styles.projectSide}>
+				<header className={styles.projectHead}>
+					<Avatar repository={project} />
+					<span className={styles.projectTitle}>
+						<strong>{nameOf(project)}</strong>
+						{project === "" ? (
+							<small>Quick threads with no repository</small>
+						) : (
+							<a href={`https://github.com/${project}`} rel="noreferrer" target="_blank" title="Open on GitHub">
+								{name} ↗
+							</a>
+						)}
+					</span>
+					<button
+						aria-label="New thread"
+						className={styles.navIcon}
+						data-rocket-project-new=""
+						onClick={() => go({ view: "home", task: null, project })}
+						title="New thread"
+						type="button"
+					>
+						<AddIcon />
+					</button>
+				</header>
+				<div className={styles.sideTabs} role="tablist">
+					{(["threads", "about"] as const).map((one) => (
+						<button
+							aria-selected={panel === one}
+							data-rocket-project-tab={one}
+							key={one}
+							onClick={() => setPanel(one)}
+							role="tab"
+							type="button"
+						>
+							{one === "threads" ? `Threads ${own.length}` : "Instructions"}
+						</button>
+					))}
+				</div>
+				{panel === "threads" ? (
+					<div className={styles.lists}>
+						{own.map((task) => (
+							<SideRow go={within} inTree key={task.id} open={task.id === open?.id} task={task} />
+						))}
+						{own.length === 0 ? <p className={styles.none}>Nothing here yet.</p> : null}
+					</div>
+				) : (
+					<div className={styles.lists}>
+						<p className={styles.projectNote}>
+							Given to every thread in this project besides its goal: how to run and test it, conventions to
+							keep, what to leave alone.
+						</p>
+						<ProjectInstructions repository={project} />
+					</div>
+				)}
+			</aside>
 		</div>
 	);
 }

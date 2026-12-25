@@ -148,6 +148,12 @@ has its standing instructions: how to run and test it, conventions to keep, what
 and given to every task in that project, quick or built, besides its goal. The repository's own `AGENTS.md` or
 `CLAUDE.md` is still read; these are yours, and need no commit.
 
+Each project also has its own page: click its name under the sidebar's **Projects** tab, or its card on Home, or pick any
+repository in **Add a project**. In the middle is the conversation (the composer for a new thread, or the open thread's
+chat); at the side are the repository's link, the project's threads and its instructions.
+
+![A project's page](docs/screenshots/project.png)
+
 ![Projects](docs/screenshots/projects.png)
 
 ## Updates
