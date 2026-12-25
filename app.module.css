@@ -1389,6 +1389,10 @@
 	font-size: 0.75rem;
 }
 
+.item:has(.pullBadge) .about {
+	padding-inline-end: 3.25rem;
+}
+
 .about .dot {
 	margin: 0;
 }
@@ -1400,8 +1404,7 @@
 }
 
 .item .age,
-.quick,
-.pull {
+.quick {
 	position: absolute;
 	inset-inline-end: 0.5rem;
 }
@@ -1436,24 +1439,87 @@
 	display: none;
 }
 
-.pull {
+.pullBadge {
+	--status: var(--muted);
+
+	position: absolute;
+	inset-inline-end: 0.5rem;
 	inset-block-end: 0.375rem;
-	color: var(--muted);
-	font-size: 0.75rem;
-	font-variant-numeric: tabular-nums;
-	text-decoration: none;
+	display: inline-flex;
+	align-items: center;
+	color: var(--status);
 }
 
-.pull:hover {
+.pullBadge svg,
+.pullChip svg {
+	inline-size: 0.95rem;
+	block-size: 0.95rem;
+}
+
+.pullChip {
+	--status: var(--muted);
+
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.pullChip:hover {
 	text-decoration: underline;
 }
 
-.pull[data-tone="ready"] {
-	color: var(--success);
+.pullWord,
+.pullIcon {
+	color: var(--status);
 }
 
-.pull[data-tone="merged"] {
-	color: var(--merged);
+.pullIcon {
+	display: inline-flex;
+}
+
+:is(.pullChip, .pullBadge):is(
+		[data-rocket-pull="failing"],
+		[data-rocket-pull="conflicts"],
+		[data-rocket-pull="closed"],
+		[data-status="failing"],
+		[data-status="conflicts"],
+		[data-status="closed"]
+	) {
+	--status: var(--danger);
+}
+
+:is(.pullChip, .pullBadge):is(
+		[data-rocket-pull="running"],
+		[data-rocket-pull="review"],
+		[data-rocket-pull="changes"],
+		[data-status="running"],
+		[data-status="review"],
+		[data-status="changes"]
+	) {
+	--status: var(--warning);
+}
+
+:is(.pullChip, .pullBadge):is(
+		[data-rocket-pull="approved"],
+		[data-rocket-pull="open"],
+		[data-status="approved"],
+		[data-status="open"]
+	) {
+	--status: var(--success);
+}
+
+:is(.pullChip, .pullBadge):is([data-rocket-pull="merged"], [data-status="merged"]) {
+	--status: var(--merged);
+}
+
+:is(.pullChip, .pullBadge)[data-rocket-pull="draft"],
+:is(.pullChip, .pullBadge)[data-status="draft"] {
+	--status: var(--muted);
 }
 
 .count {
@@ -2093,8 +2159,19 @@
 
 	.keys,
 	.rowMeta,
-	.meta > :not(.title, .dot) {
+	.meta > :not(.title, .dot, .pullChip) {
 		display: none;
+	}
+
+	.pullWord {
+		display: none;
+	}
+
+	/* The sidebar is short here: keep the icon on the title line, beside the age. */
+	.pullBadge {
+		inset-block-start: 0.45rem;
+		inset-block-end: auto;
+		inset-inline-end: 2.4rem;
 	}
 }
 

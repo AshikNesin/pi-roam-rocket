@@ -87,7 +87,11 @@ before(async () => {
 		join(scratch, "gh"),
 		`#!/bin/sh
 case "$2" in
-  view) echo '{"state":"OPEN","headRefOid":"${HEAD}","statusCheckRollup":[{"name":"test","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/shop/actions/runs/1"},{"name":"lint","conclusion":"SUCCESS"}]}' ;;
+  view)
+    state=OPEN
+    if [ -f "${merged}" ]; then state=MERGED; fi
+    echo '{"number":7,"title":"A retried webhook never charges twice.","url":"https://github.com/acme/shop/pull/7","state":"'"$state"'","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"${HEAD}","reviewDecision":"REVIEW_REQUIRED","reviewRequests":[],"latestReviews":[],"statusCheckRollup":[{"name":"test","conclusion":"SUCCESS","status":"COMPLETED","detailsUrl":"https://github.com/acme/shop/actions/runs/1"},{"name":"lint","conclusion":"SUCCESS","status":"COMPLETED"}]}'
+    ;;
   diff) cat "${join(scratch, "patch")}" ;;
   merge) echo "$@" > "${merged}" ;;
 esac
@@ -179,6 +183,17 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-open="reviewing"]`);
 		await (await remote(reviewer))(async (ctx) => (await ctx.get(RocketRemote, {})).review(REVIEWED, ctx));
 		await shows(`[data-rocket-open="ready"]`);
+		// The open thread and the sidebar show GitHub's status of the pull request, beside Rocket's own Ready for you.
+		await shows(`[data-rocket-pull="review"]`);
+		await browser.wait(`document.querySelector("[data-rocket-pull]").innerText.includes("Waiting for review")`);
+		await browser.wait(
+			`document.querySelector("[data-rocket-pull]").getAttribute("title").includes("A retried webhook")`,
+		);
+		await shows(`[data-rocket-pull-badge="review"]`);
+		await browser.wait(
+			`document.querySelector("[data-rocket-pull-badge]").getAttribute("aria-label").includes("Waiting for review")`,
+		);
+		await browser.screenshot(join(SHOTS, "rocket-2b-pull.png"));
 
 		await browser.click("[data-rocket-diff-tab]");
 		await browser.wait(
@@ -196,11 +211,14 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 
 		await browser.click("[data-rocket-merge]");
 		await shows(`[data-rocket-open="merged"]`);
+		await shows(`[data-rocket-pull="merged"]`);
 		assert.match(
 			await readFile(merged, "utf8"),
 			new RegExp(`pr merge 7 --repo acme/shop --squash --delete-branch --match-head-commit ${HEAD}`),
 		);
 		await browser.screenshot(join(SHOTS, "rocket-4-merged.png"));
+		// Later tasks hand over the same scripted pull request, which must be open again.
+		await rm(merged);
 
 		// Home again: the project's card starts the next task there, which needs only its goal.
 		await browser.click(`[data-rocket-nav="home"]`);
