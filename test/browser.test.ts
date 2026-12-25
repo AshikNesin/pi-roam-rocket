@@ -104,7 +104,15 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 					"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 				platform: "MacIntel",
 			});
+		// `ROCKET_DARK=1` takes every screenshot in the dark scheme.
+		const DARK = process.env.ROCKET_DARK === "1";
+		if (DARK) await browser.colorScheme("dark");
 		await page.open("/?app=rocket.app");
+		// `ROCKET_THEME=dark|light` is the person's own choice in Pi Roam, whatever the device says.
+		if (process.env.ROCKET_THEME !== undefined)
+			await browser.call("Runtime.evaluate", {
+				expression: `document.documentElement.dataset.colorScheme = ${JSON.stringify(process.env.ROCKET_THEME)}`,
+			});
 		await browser.settled("[data-rocket-goal]");
 		await browser.screenshot(join(SHOTS, "rocket-1-composer.png"));
 		// The repository is picked, not typed out: GitHub's repositories complete from a few letters.
@@ -219,7 +227,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click(`[data-rocket-nav="home"]`);
 		await browser.settled("[data-rocket-goal]");
 		await browser.screenshot(join(SHOTS, "rocket-6d-home-dark.png"));
-		await browser.colorScheme("light");
+		if (!DARK) await browser.colorScheme("light");
 
 		// Feed: what waits for a decision, with the decision on the card; a question is answered right there.
 		await browser.click(`[data-rocket-nav="feed"]`);
@@ -237,10 +245,12 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-need="1"]`);
 
 		// Stats counts the tasks; Automations adds a schedule and runs it; API makes a key that works.
+		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.click(`[data-rocket-nav="stats"]`);
 		await shows(`[data-rocket-stats="3"]`);
 		await browser.screenshot(join(SHOTS, "rocket-7-stats.png"));
 
+		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.click(`[data-rocket-nav="automations"]`);
 		await browser.settled("[data-rocket-automation-goal]");
 		await browser.type("[data-rocket-automation-goal]", "Update the dependencies and fix what breaks.");
@@ -262,6 +272,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 			`document.querySelector("[data-rocket-open] h1").textContent.includes("Update the dependencies")`,
 		);
 
+		await browser.click(`[data-rocket-nav="settings"]`);
 		await browser.click(`[data-rocket-nav="api"]`);
 		await browser.settled("[data-rocket-key-name]");
 		await browser.type("[data-rocket-key-name]", "CI");

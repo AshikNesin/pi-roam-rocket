@@ -9,14 +9,11 @@ import {
 	type AppProps,
 	ArrowUpwardIcon,
 	BoltIcon,
-	CalendarMonthIcon,
 	ChevronRightIcon,
 	ErrorLine,
 	ExpandMoreIcon,
 	HomeIcon,
 	InboxIcon,
-	KeyIcon,
-	MonitoringIcon,
 	type RouteShape,
 	SearchIcon,
 	SettingsIcon,
@@ -29,6 +26,7 @@ import {
 	useWorkspace,
 	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
+import { useTitleRow } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -110,6 +108,14 @@ const LABEL: Record<Stand, string> = {
 	stopped: "Stopped",
 };
 
+/** The pages kept under Settings, each a tab there. */
+const UNDER_SETTINGS = [
+	["settings", "General"],
+	["automations", "Automations"],
+	["stats", "Stats"],
+	["api", "API"],
+] as const satisfies readonly (readonly [View, string])[];
+
 /** The sidebar's sections, the ones that want a person first. */
 const SECTIONS: readonly { readonly key: string; readonly title: string; readonly has: readonly Stand[] }[] = [
 	{ key: "ready", title: "Needs you", has: ["waiting", "ready", "stopped"] },
@@ -188,6 +194,25 @@ export function Doing({ task }: { readonly task: Task }) {
 	);
 }
 
+/**
+ * How much of the window's top row Pi Roam keeps at its end (its account menu), in pixels, where Rocket shares that
+ * row; 0 where Pi Roam draws its own bar above.
+ */
+function useTopEnd(): number {
+	const row = useTitleRow();
+	const [end, setEnd] = useState(0);
+	useEffect(() => {
+		if (row === null) return setEnd(0);
+		const read = () => {
+			const last = row.free().at(-1);
+			setEnd(last === undefined ? 0 : Math.max(0, Math.round(window.innerWidth - last.right)));
+		};
+		read();
+		return row.watch(read);
+	}, [row]);
+	return end;
+}
+
 export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	const place = placeOf(root, path);
 	const tasks = useTasks(place);
@@ -238,6 +263,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	// N starts a task and / searches, from anywhere that isn't a text field.
 	const search = useRef<HTMLInputElement>(null);
 	// Rocket's palette opens on its command's key (mod+P; mod+K is Pi Roam's own menu, which lists the command too).
+	const topEnd = useTopEnd();
 	const [palette, setPalette] = useState(false);
 	useCommand(RocketSearch, () => setPalette((open) => !open));
 	useCommand(RocketNewTask, () => go({ view: "home", task: null }));
@@ -256,7 +282,7 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [go]);
 	return (
-		<div className={styles.app} data-rocket-app="">
+		<div className={styles.app} data-rocket-app="" style={{ "--top-end": `${topEnd}px` } as CSSProperties}>
 			{palette ? (
 				<Palette close={() => setPalette(false)} compose={compose} go={go} projects={projects} tasks={tasks} />
 			) : null}
@@ -271,6 +297,22 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 			/>
 			<div className={styles.stage}>
 				<main className={styles.main}>
+					{open === undefined && UNDER_SETTINGS.some(([view]) => view === screen.view) ? (
+						<div className={styles.settingsTabs} role="tablist">
+							{UNDER_SETTINGS.map(([view, label]) => (
+								<button
+									aria-pressed={screen.view === view}
+									className={styles.tab}
+									data-rocket-nav={view === "settings" ? "settings-general" : view}
+									key={view}
+									onClick={() => go({ view, task: null })}
+									type="button"
+								>
+									{label}
+								</button>
+							))}
+						</div>
+					) : null}
 					{open !== undefined ? (
 						<TaskView key={open.id} task={open} />
 					) : screen.view === "feed" ? (
@@ -424,21 +466,7 @@ function Sidebar({
 		setFolded(folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
 	const rows = (own: readonly Task[], inTree = false) =>
 		own.map((task) => <SideRow go={go} inTree={inTree} key={task.id} open={task.id === screen.task} task={task} />);
-	const nav = (view: View, label: string, icon: ReactNode, badge = 0) => (
-		<button
-			aria-label={label}
-			className={
-				screen.task === null && screen.view === view ? `${styles.navIcon} ${styles.navOpen}` : styles.navIcon
-			}
-			data-rocket-nav={view}
-			onClick={() => go({ view, task: null })}
-			title={label}
-			type="button"
-		>
-			{icon}
-			{badge > 0 ? <span className={styles.badge}>{badge}</span> : null}
-		</button>
-	);
+
 	const group = (section: (typeof SECTIONS)[number], big: boolean) => {
 		const own = shown.filter((task) => section.has.includes(standOf(task)));
 		// A search opens every group; the open task shows even in a folded one.
@@ -500,6 +528,7 @@ function Sidebar({
 			{/* The two places a person works from, by name; the other pages are the icons at the foot. */}
 			<div className={styles.sideNav}>
 				{[
+					["home", "Home", <HomeIcon key="home" />, 0] as const,
 					["feed", "Inbox", <InboxIcon key="feed" />, waiting] as const,
 					["board", "Board", <ViewAgendaIcon key="board" />, 0] as const,
 				].map(([view, label, icon, badge]) => (
@@ -593,11 +622,20 @@ function Sidebar({
 				<span className={styles.mark} title="Rocket">
 					<BoltIcon />
 				</span>
-				{nav("home", "Home", <HomeIcon />)}
-				{nav("automations", "Automations", <CalendarMonthIcon />)}
-				{nav("stats", "Stats", <MonitoringIcon />)}
-				{nav("api", "API", <KeyIcon />)}
-				{nav("settings", "Settings", <SettingsIcon />)}
+				<button
+					aria-label="Settings"
+					className={
+						screen.task === null && UNDER_SETTINGS.some(([view]) => view === screen.view)
+							? `${styles.navIcon} ${styles.navOpen}`
+							: styles.navIcon
+					}
+					data-rocket-nav="settings"
+					onClick={() => go({ view: "settings", task: null })}
+					title="Settings: automations, stats, API"
+					type="button"
+				>
+					<SettingsIcon />
+				</button>
 			</div>
 		</nav>
 	);
