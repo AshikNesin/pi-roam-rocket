@@ -40,17 +40,18 @@ import {
 	type FileDiff,
 	type Mode,
 	type Proof,
-	type Status,
 	type TaskFields,
 	TaskKind,
 	type Usage,
 } from "./contract.ts";
 import { GrowingTextarea } from "./growing-textarea.tsx";
 import { Palette } from "./palette.tsx";
+import { ProjectThreads } from "./project-threads.tsx";
 import { ProofPage } from "./proof.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
+import { pullOf, type Stand, standOf } from "./threads.ts";
 import {
 	ApiView,
 	Automations,
@@ -144,10 +145,6 @@ export type Task = Pick<TaskFields & Usage & Attention & Activity & Mode & Proof
 };
 export type Go = (screen: Screen) => void;
 
-/** How a task stands for its person: its status, or `waiting` when it should be moving and its session stopped. */
-type Stand = Status | "waiting";
-const standOf = (task: Task): Stand =>
-	task.waiting && (task.status === "working" || task.status === "reviewing") ? "waiting" : task.status;
 /** Whether a task waits for its person: to merge, to answer, or to pick it up again. */
 const needs = (task: Task) => ["ready", "waiting", "stopped"].includes(standOf(task));
 const moves = (task: Task) => ["working", "reviewing"].includes(standOf(task));
@@ -399,7 +396,15 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 						</div>
 					) : null}
 					{inProject !== null ? (
-						<ProjectPage screen={screen} go={go} open={open} place={place} project={inProject} tasks={tasks} />
+						<ProjectPage
+							go={go}
+							key={inProject}
+							open={open}
+							place={place}
+							project={inProject}
+							screen={screen}
+							tasks={tasks}
+						/>
 					) : open !== undefined ? (
 						<TaskView go={(tab) => go({ ...screen, tab })} key={open.id} tab={screen.tab} task={open} />
 					) : screen.view === "feed" ? (
@@ -449,9 +454,6 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 		</div>
 	);
 }
-
-/** A pull request's number, from its address. */
-const pullOf = (pr: string) => /\/pull\/(\d+)/.exec(pr)?.[1];
 
 /**
  * A task in the sidebar, on two lines: what it is and how old, then how it stands and where. Under the pointer its age
@@ -1306,12 +1308,7 @@ function ProjectPage({
 					))}
 				</div>
 				{panel === "threads" ? (
-					<div className={styles.lists}>
-						{own.map((task) => (
-							<SideRow go={within} inTree key={task.id} open={task.id === open?.id} task={task} />
-						))}
-						{own.length === 0 ? <p className={styles.none}>Nothing here yet.</p> : null}
-					</div>
+					<ProjectThreads go={within} openId={open?.id} tasks={own} />
 				) : (
 					<div className={styles.lists}>
 						<p className={styles.projectNote}>

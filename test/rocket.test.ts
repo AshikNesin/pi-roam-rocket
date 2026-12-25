@@ -47,6 +47,7 @@ import { checksOf, parsePr, sameCommit } from "../github.ts";
 import { rank } from "../rank.ts";
 import { inWords, nextRun, upcomingOf } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
+import { hasActiveSession, projectThreadGroups, type ThreadSummary, threadSubtitle } from "../threads.ts";
 import { CHECK_EVERY, checkDue, newerOf } from "../update.ts";
 import { plain } from "../words.ts";
 
@@ -874,4 +875,74 @@ it("gives a project's standing instructions to its tasks, whatever the repositor
 	// Empty instructions take them away.
 	await admin(owner, (remote, ctx) => remote.saveProject({ repository: "acme/shop", instructions: "" }, ctx));
 	assert.equal(await brief(before.task), "");
+});
+
+it("groups a project's threads by status, derives concise subtitles, and detects active sessions", () => {
+	const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSummary & { readonly id: string } => ({
+		id,
+		status: "working",
+		waiting: false,
+		session: "sess-1",
+		reviewer: "",
+		doing: "",
+		note: "",
+		said: "",
+		round: 0,
+		quick: false,
+		proof: [],
+		...over,
+	});
+	const ready = thread("ready", {
+		status: "ready",
+		proof: [
+			{
+				by: "reviewer",
+				at: 1,
+				round: 1,
+				pass: true,
+				commit: "abc",
+				checked: [],
+				seen: [],
+				untested: "",
+				findings: "",
+				github: [{ name: "test", state: "SUCCESS", url: "" }],
+			},
+		],
+	});
+	const working = thread("working", { status: "working", doing: "Running npm test" });
+	const reviewing = thread("reviewing", { status: "reviewing", reviewer: "rev-1", round: 2 });
+	const waiting = thread("waiting", { status: "working", waiting: true, said: "**Which** provider?\nMore details." });
+	const stopped = thread("stopped", { status: "stopped", session: "", note: "Stopped by person." });
+	const merged = thread("merged", { status: "merged", doing: "Old activity", note: "Old note" });
+
+	const groups = projectThreadGroups([merged, stopped, waiting, reviewing, working, ready]);
+	assert.deepEqual(
+		groups.map((group) => [group.key, group.title, group.tasks.map((task) => task.id)]),
+		[
+			["ready", "Ready for review", ["ready"]],
+			["working", "Working", ["reviewing", "working"]],
+			["idle", "Idle", ["stopped", "waiting"]],
+			["resolved", "Resolved", ["merged"]],
+		],
+	);
+	// Empty groups are omitted.
+	assert.deepEqual(
+		projectThreadGroups([working]).map((group) => group.key),
+		["working"],
+	);
+
+	assert.deepEqual(threadSubtitle(ready), { text: "Checks green · review passed", live: false });
+	assert.deepEqual(threadSubtitle(working), { text: "Running npm test", live: true });
+	assert.deepEqual(threadSubtitle(reviewing), { text: "In review · round 2", live: false });
+	assert.deepEqual(threadSubtitle(waiting), { text: "Which provider?", live: false });
+	assert.deepEqual(threadSubtitle(stopped), { text: "Stopped by person.", live: false });
+	assert.equal(threadSubtitle(merged), null);
+
+	assert.equal(hasActiveSession(working), true);
+	assert.equal(hasActiveSession(reviewing), true);
+	assert.equal(hasActiveSession(waiting), true);
+	assert.equal(hasActiveSession(ready), false);
+	assert.equal(hasActiveSession(stopped), false);
+	assert.equal(hasActiveSession(merged), false);
+	assert.equal(hasActiveSession(thread("no-session", { status: "working", session: "" })), false);
 });
