@@ -4,9 +4,7 @@ Rocket is a plugin for [Pi Roam](https://www.npmjs.com/package/@earendil-works/p
 changed in a GitHub repository. One agent makes the change and opens a pull request, a second agent reviews it, and
 you merge.
 
-[![Watch the 53-second demo](docs/demo/poster.jpg)](docs/demo/rocket.mp4)
-
-*Watch the demo (53 seconds). It is the real app; the model's answers and the repositories are made up.*
+[![Rocket demo](docs/demo/poster.jpg)](docs/demo/rocket.mp4)
 
 ![Rocket's Home: the composer, what needs you, and a card per project](docs/screenshots/home.png)
 
