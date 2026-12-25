@@ -422,6 +422,16 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.wait(
 			`document.querySelector('[data-rocket-instructions="acme/shop"]').innerText.includes("Saved")`,
 		);
+		// The project's own page has them, and says so when they are saved there.
+		await browser.click(`[data-rocket-tab="projects"]`);
+		await browser.click(`[data-rocket-open-project="acme/shop"]`);
+		await browser.click(`[data-rocket-project-tab="about"]`);
+		const rules = `[data-rocket-project-page] [data-rocket-instructions="acme/shop"]`;
+		await browser.settled(`${rules} textarea`);
+		await browser.type(`${rules} textarea`, " Keep it small.");
+		await browser.click(`${rules} [data-rocket-instructions-save]`);
+		await browser.wait(`document.querySelector(${JSON.stringify(rules)}).innerText.includes("Saved")`);
+		await browser.click(`[role="tab"]:first-child`);
 		await browser.screenshot(join(SHOTS, "rocket-12a-projects.png"));
 		await browser.click(`[data-rocket-nav="home"]`);
 		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");

@@ -23,7 +23,9 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.SHOTS ?? join(tmpdir(), "rocket-film");
 const PR = "https://github.com/acme/shop/pull/7";
 const GOAL = "A retried webhook never charges twice.";
-const ASK = "Which env vars does the worker read?";
+/** What a project tells every task in it. */
+const INSTRUCTIONS = "Run npm test before a pull request. Never touch the migrations folder.";
+const ASK = "Run 8 workers by default, not 4.";
 const DOCS = "Fix the broken links in the guide.";
 
 const BEFORE = `import { ledger } from "../ledger";
@@ -138,8 +140,10 @@ const SCRIPTS: readonly (readonly [readonly string[], readonly string[]])[] = [
 	[
 		[ASK],
 		[
-			bash("gh repo clone acme/shop repo && grep -rn process.env repo/src/worker"),
-			"Three, all read in `src/worker/config.ts`:\n\n- `DATABASE_URL`: the ledger's Postgres\n- `PAYMENTS_KEY`: charges and refunds\n- `WORKER_CONCURRENCY`: optional, 4 by default",
+			bash(
+				"gh repo clone acme/shop repo && cd repo && sed -i 's/?? 4/?? 8/' src/worker/config.ts && git commit -qam 'Run 8 workers by default' && npm test && gh pr create --fill --label quick",
+			),
+			"The worker now runs 8 at a time by default.\n\n- Changed one line in `src/worker/config.ts`\n- `npm test` passes\n- Opened [pull request 9](https://github.com/acme/shop/pull/9), ready to merge",
 		],
 	],
 	[
@@ -197,7 +201,7 @@ await executable(
 	"gh",
 	`case "$1 $2" in
 "repo clone") sleep 0.5; rm -rf "$4"; cp -r "${scratch}/origin" "$4" && cd "$4" && git init -q && git config user.name film && git config user.email film@example.com && git add -A && git commit -qm start && echo "Cloning into '$4'..." ;;
-"pr create") git diff HEAD~1 > "${scratch}/patch"; echo "${PR}" ;;
+"pr create") if [ "$5" = quick ]; then echo "https://github.com/acme/shop/pull/9"; else git diff HEAD~1 > "${scratch}/patch"; echo "${PR}"; fi ;;
 "pr view") echo '{"state":"OPEN","headRefOid":"${HEAD}","statusCheckRollup":[{"name":"test","conclusion":"SUCCESS"},{"name":"lint","conclusion":"SUCCESS"},{"name":"build","conclusion":"SUCCESS"}]}' ;;
 "pr diff") cat "${scratch}/patch" ;;
 "pr merge") echo merged ;;
@@ -439,7 +443,16 @@ try {
 	await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
 	await model();
 	await away();
-	await shoot("g-project", { thread: "aside [data-rocket-task]" }, 600);
+	await shoot("g-project", { instructions: `[data-rocket-project-tab="about"]` }, 600);
+	const RULES = `[data-rocket-instructions="acme/shop"]`;
+	await browser.click(`[data-rocket-project-tab="about"]`);
+	await browser.settled(`${RULES} textarea`);
+	await shoot("g-rules", {}, 400);
+	await typed("g-type", `${RULES} textarea`, INSTRUCTIONS, 3);
+	await shoot("g-typed", { save: `${RULES} [data-rocket-instructions-save]` });
+	await browser.click(`${RULES} [data-rocket-instructions-save]`);
+	await browser.wait(`document.querySelector(${JSON.stringify(RULES)}).textContent.includes("Saved")`);
+	await shoot("g-saved", {}, 400);
 	await browser.colorScheme("dark");
 	await board();
 	await shoot("h-board-dark", {}, 600);
@@ -474,11 +487,6 @@ try {
 	await shoot("r-stats", {}, 600);
 	await settings("projects");
 	await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
-	await browser.type(
-		`[data-rocket-instructions="acme/shop"] textarea`,
-		"Run npm test before a pull request. Never touch the migrations folder.",
-	);
-	await browser.click(`[data-rocket-instructions="acme/shop"] [data-rocket-instructions-save]`);
 	await away();
 	await shoot("r-instructions", {}, 600);
 	await browser.click(`[data-rocket-nav="home"]`);

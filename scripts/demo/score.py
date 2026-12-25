@@ -1,9 +1,9 @@
 """Three original scores for the demo film: python3 score.py calm|lofi|pulse out.wav
-59 s, two-second bars like the film's cuts; the last chord lands with the logo at 54 s."""
+65 s, two-second bars like the film's cuts; the last chord lands with the logo at 60 s."""
 import sys
 import numpy as np
 
-SR, LENGTH, END = 48000, 59, 54
+SR, LENGTH, END = 48000, 65, 60
 kind, out = sys.argv[1:3]
 rng = np.random.default_rng(7)
 N = SR * LENGTH
@@ -109,7 +109,7 @@ if kind == "calm":
     tune = [[78, 74], [76, 74], [74, 71], [73, 69], [78, 81], [78, 74], [79, 78], [76, 73]]
     for bar in range(BARS):
         t0, (low, notes) = bar * 2, chords[bar // 2 % 4]
-        full = 5 <= bar < 21
+        full = 5 <= bar < 24
         if bar % 2 == 0:
             both(felt(low, 4.2, 0.6), t0, 0.5, -0.1, 0.35)
             if bar >= 2:
@@ -131,7 +131,7 @@ elif kind == "lofi":
         if bar >= 2:
             both(bass(low, 0.95), t0, 0.42, 0, 0.04)
             both(bass(low + (7 if bar % 2 else 0), 0.4), t0 + 1.17, 0.32, 0, 0.04)
-            if not 23 <= bar < 25:
+            if not 26 <= bar < 28:
                 for at in (0, 1.17): both(kick(), t0 + at, 0.5, 0, 0.03)
                 both(noise(0.22, 900, 5200, 22), t0 + 1.0 - 0.5, 0.2, 0.05, 0.25)
                 both(noise(0.22, 900, 5200, 22), t0 + 1.5, 0.2, 0.05, 0.25)
@@ -150,7 +150,7 @@ else:
     for bar in range(BARS):
         t0, (low, notes) = bar * 2, chords[bar // 2 % 4]
         rise = min(1, bar / 14)
-        hush = 23 <= bar < 25
+        hush = 26 <= bar < 28
         for s in range(16):
             n = notes[order[s % 8]] + (12 if s % 16 in (6, 11, 14) else 0)
             g = 0.2 if s % 4 == 0 else 0.13

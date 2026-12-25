@@ -1,3 +1,8 @@
+## [2.15.1]
+
+- Saving instructions on a project's own page says that they were saved.
+- The demo film shows a small change done with **Quick**, and a project's page and instructions.
+
 ## [2.15.0]
 
 - Each task has a **Proof** page, with its own address: what was asked, screenshots and recordings of it working, what
