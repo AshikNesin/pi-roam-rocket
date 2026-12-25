@@ -65,3 +65,36 @@ export async function mergePr(repository: string, number: number): Promise<void>
 	if (offline()) return;
 	await gh(["pr", "merge", String(number), "--repo", repository, "--squash", "--delete-branch"]);
 }
+
+/** A repository the Pi's GitHub sign-in can reach. */
+export type Repository = { readonly name: string; readonly private: boolean; readonly about: string };
+
+let listed: { readonly at: number; readonly repositories: readonly Repository[] } | undefined;
+
+/**
+ * The repositories the Pi's `gh` sign-in can reach (its own, its organizations', those shared with it), the ones
+ * pushed to last first; at most 300, remembered for five minutes. Throws gh's own words when it can't list them.
+ */
+export async function repositories(fresh = false): Promise<readonly Repository[]> {
+	if (offline()) return [];
+	if (!fresh && listed !== undefined && Date.now() - listed.at < 5 * 60_000) return listed.repositories;
+	const all: Repository[] = [];
+	for (let page = 1; page <= 3; page++) {
+		const rows = JSON.parse(await gh(["api", `user/repos?per_page=100&sort=pushed&page=${page}`])) as {
+			full_name?: string;
+			private?: boolean;
+			description?: string | null;
+			archived?: boolean;
+		}[];
+		for (const row of rows)
+			if (typeof row.full_name === "string" && row.archived !== true)
+				all.push({
+					name: row.full_name,
+					private: row.private === true,
+					about: (row.description ?? "").slice(0, 200),
+				});
+		if (rows.length < 100) break;
+	}
+	listed = { at: Date.now(), repositories: all };
+	return all;
+}

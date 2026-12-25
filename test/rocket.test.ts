@@ -40,6 +40,7 @@ import {
 } from "../contract.ts";
 import { due } from "../factory.ts";
 import { checksOf, parsePr } from "../github.ts";
+import { rank } from "../rank.ts";
 import { inWords, nextRun } from "../schedule.ts";
 import { statsOf } from "../stats.ts";
 
@@ -573,4 +574,20 @@ it("tells the owner's phone through Pushover when a task needs them, and never g
 		delete process.env.ROCKET_PUSHOVER_URL;
 		pushover.close();
 	}
+});
+
+it("ranks repositories by what is typed", () => {
+	const order = (typed: string) =>
+		["acme/shop-mobile", "acme/docs", "acme/shop", "other/workshop"]
+			.map((name) => ({ name, score: rank(name, typed) }))
+			.filter((row) => row.score >= 0)
+			.sort((a, b) => a.score - b.score)
+			.map((row) => row.name);
+	assert.deepEqual(order("docs"), ["acme/docs"]);
+	// The start of the repository's name beats the middle of another; letters in order still match.
+	assert.deepEqual(order("shop"), ["acme/shop-mobile", "acme/shop", "other/workshop"]);
+	assert.deepEqual(order("shp"), ["acme/shop-mobile", "acme/shop", "other/workshop"]);
+	assert.deepEqual(order("ACME/D"), ["acme/docs"]);
+	assert.deepEqual(order("zzz"), []);
+	assert.equal(order("").length, 4);
 });

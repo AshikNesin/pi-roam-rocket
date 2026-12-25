@@ -56,7 +56,7 @@ import {
 	Usage,
 } from "./contract.ts";
 import { newId, placeOf, RocketStore, serveStore } from "./factory.ts";
-import { mergePr, parsePr, prChecks, prDiff } from "./github.ts";
+import { mergePr, parsePr, prChecks, prDiff, repositories } from "./github.ts";
 import { rocketPlugin } from "./plugin.ts";
 import { knownZone, nextRun, parseTime } from "./schedule.ts";
 import { statsOf } from "./stats.ts";
@@ -635,6 +635,16 @@ export default defineFacet((host) => {
 				pushover: store.pushover,
 				setPushover: (given, ctx) => store.setPushover(given, ctx),
 				removePushover: (_args, ctx) => store.removePushover({}, ctx),
+				repositories: async ({ fresh }) => {
+					try {
+						return [...(await repositories(fresh === true))];
+					} catch (error) {
+						throw invalid(
+							"args",
+							`rocket: GitHub's repositories could not be listed: ${String((error as Error).message)}`,
+						);
+					}
+				},
 				testPushover: (_args, ctx) =>
 					store.push(
 						{ title: "Rocket can reach you", message: "This is what a task that needs you looks like." },

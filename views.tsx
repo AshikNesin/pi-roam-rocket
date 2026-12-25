@@ -9,6 +9,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { ago, type Can, type Go, nameOf, Swatch, type Task, titleOf } from "./app.tsx";
 import { type Automation, type Every, type Failure, RocketAdmin, type Scope } from "./contract.ts";
+import { RepoPicker } from "./repo-picker.tsx";
 import { inWords } from "./schedule.ts";
 import { costText, statsOf, tokensText, tookText } from "./stats.ts";
 
@@ -221,18 +222,16 @@ export function Automations({
 					</div>
 				</div>
 				<div className={styles.fields}>
-					<label>
+					<div>
 						In
-						<input
-							aria-label="Repository"
+						<RepoPicker
 							className={styles.field}
-							data-rocket-automation-repo=""
-							onChange={(event) => setTyped(event.currentTarget.value)}
-							placeholder="owner/repository"
-							spellCheck={false}
+							known={projects}
+							name="automation-repo"
+							onChange={setTyped}
 							value={repository}
 						/>
-					</label>
+					</div>
 					<label>
 						Run
 						<select

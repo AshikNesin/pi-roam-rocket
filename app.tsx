@@ -32,6 +32,7 @@ import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/pr
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { type Attention, type FileDiff, type Status, type TaskFields, TaskKind, type Usage } from "./contract.ts";
+import { RepoPicker } from "./repo-picker.tsx";
 import { costText, tokensText } from "./stats.ts";
 import { ApiView, Automations, type Failed, SettingsView, StatsView, useFailures } from "./views.tsx";
 
@@ -753,26 +754,17 @@ function Composer({
 
 	return (
 		<div className={styles.composer}>
-			<label className={styles.where}>
+			<div className={styles.where}>
 				Build in
-				<input
-					aria-label="Repository"
+				<RepoPicker
 					className={styles.repo}
-					data-rocket-repo=""
-					list="rocket-repositories"
-					onChange={(event) => setTyped(event.currentTarget.value)}
-					onKeyDown={onKey}
-					placeholder="owner/repository"
-					size={Math.max(16, repository.length)}
-					spellCheck={false}
+					known={repositories}
+					name="repo"
+					onChange={setTyped}
+					onEnter={onKey}
 					value={repository}
 				/>
-			</label>
-			<datalist id="rocket-repositories">
-				{repositories.map((one) => (
-					<option key={one} value={one} />
-				))}
-			</datalist>
+			</div>
 			<div className={styles.box}>
 				<textarea
 					aria-label="What should we build?"

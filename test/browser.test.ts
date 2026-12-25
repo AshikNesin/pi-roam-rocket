@@ -66,6 +66,9 @@ case "$2" in
   diff) cat "${join(scratch, "patch")}" ;;
   merge) echo "$@" > "${merged}" ;;
 esac
+case "$1" in
+  api) echo '[{"full_name":"acme/shop","private":true,"description":"The storefront"},{"full_name":"acme/docs","private":false,"description":"Guides and reference"},{"full_name":"acme/shop-mobile","private":true,"description":null},{"full_name":"acme/old","archived":true}]' ;;
+esac
 `,
 	);
 	await chmod(join(scratch, "gh"), 0o755);
@@ -94,14 +97,22 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 				returnByValue: true,
 			})) as { result: { value: string } };
 
+		const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
 		await page.open("/?app=rocket.app");
 		await browser.settled("[data-rocket-goal]");
 		await browser.screenshot(join(SHOTS, "rocket-1-composer.png"));
-		await browser.type("[data-rocket-repo]", "acme/shop");
+		// The repository is picked, not typed out: GitHub's repositories complete from a few letters.
+		await browser.click("[data-rocket-repo]");
+		await shows(`[data-rocket-option="acme/docs"]`);
+		await browser.wait(`document.querySelector('[data-rocket-option="acme/old"]') === null`);
+		await browser.type("[data-rocket-repo]", "shp");
+		await browser.wait(`document.querySelector("[data-rocket-options]").dataset.rocketOptions === "2"`);
+		await browser.screenshot(join(SHOTS, "rocket-1a-picker.png"));
+		await browser.enter();
+		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/shop"`);
 		await browser.type("[data-rocket-goal]", "A retried webhook never charges twice.");
 		await browser.enter();
 		// A pulsing dot never settles: wait for what the page says instead.
-		const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
 		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
 		await browser.screenshot(join(SHOTS, "rocket-2-working.png"));
 
@@ -152,9 +163,9 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		// A task for another repository starts another project.
 		await browser.click("[data-rocket-new]");
 		await browser.settled("[data-rocket-goal]");
-		await browser.call("Runtime.evaluate", {
-			expression: `(() => { const input = document.querySelector("[data-rocket-repo]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "acme/docs"); input.dispatchEvent(new Event("input", { bubbles: true })); })()`,
-		});
+		await browser.click("[data-rocket-repo]");
+		await browser.click(`[data-rocket-option="acme/docs"]`);
+		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/docs"`);
 		await browser.type("[data-rocket-goal]", "Fix the broken links in the guide.");
 		await browser.enter();
 		await shows(`[data-rocket-open="working"]`);
