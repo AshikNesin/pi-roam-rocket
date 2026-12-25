@@ -7,6 +7,7 @@ import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { SignInAnotherDevice } from "@earendil-works/pi-roam/v1/web/sign-in";
 import { type ReactNode, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { Avatar, ago, type Can, type Go, nameOf, type Task, titleOf, useWorkspaceId } from "./app.tsx";
@@ -689,7 +690,16 @@ function ThemeSetting() {
 	);
 }
 
-export function SettingsView({
+export function SettingsView() {
+	return (
+		<Page lede="How Rocket looks, and which version this Pi runs." title="General">
+			<ThemeSetting />
+			<VersionSetting />
+		</Page>
+	);
+}
+
+export function NotificationsView({
 	notify,
 	setNotify,
 }: {
@@ -716,9 +726,7 @@ export function SettingsView({
 		await test();
 	};
 	return (
-		<Page lede="How Rocket looks, and how it reaches you when a task needs you." title="General">
-			<ThemeSetting />
-			<VersionSetting />
+		<Page lede="How Rocket reaches you when a task needs you." title="Notifications">
 			<section aria-label="This browser" className={styles.settingsBlock}>
 				<h2 className={styles.heading}>This browser</h2>
 				<div className={styles.settingsRow}>
@@ -812,6 +820,17 @@ export function SettingsView({
 						<ErrorLine text={action.error} />
 					</div>
 				)}
+			</section>
+		</Page>
+	);
+}
+
+export function LoginView() {
+	return (
+		<Page lede="A one-time Pi Roam link signs one more browser or device in as you." title="Login">
+			<section aria-label="Sign in another device" className={styles.settingsBlock} data-rocket-device-link="">
+				<h2 className={styles.heading}>Sign in another device</h2>
+				<SignInAnotherDevice />
 			</section>
 		</Page>
 	);

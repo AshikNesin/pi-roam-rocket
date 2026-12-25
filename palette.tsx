@@ -24,6 +24,8 @@ const PAGES = [
 	["stats", "Stats"],
 	["api", "API"],
 	["projects", "Projects"],
+	["notifications", "Notifications"],
+	["login", "Login"],
 	["settings", "Settings"],
 ] as const;
 const STANDS: Record<string, string> = {

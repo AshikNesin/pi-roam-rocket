@@ -517,11 +517,23 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await chord("p", 80);
 		await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
 
-		// Settings: Pushover is set up from two keys, tested at once, and the keys are not shown again.
+		// Settings: General, Notifications and Login are sections of their own.
 		await browser.click(`[data-rocket-nav="settings"]`);
-		await browser.settled("[data-rocket-pushover-user]");
+		await browser.settled("[data-rocket-theme]");
+		await shows(`[data-rocket-nav="notifications"]`);
+		await shows(`[data-rocket-nav="login"]`);
+
+		// A Pi Roam sign-in link for another browser or device, made on Login.
+		await browser.click(`[data-rocket-nav="login"]`);
+		await shows("[data-rocket-device-link] [data-device-link-make]");
+		await browser.click("[data-device-link-make]");
+		await shows("[data-device-link-url]");
+		const deviceLink = await browser.evaluate<string>(`document.querySelector("[data-device-link-url]").value`);
+		assert.match(deviceLink, /\/_pi-roam\/sign-in\/link\/#/);
+		await browser.screenshot(join(SHOTS, "rocket-10c-device-link.png"));
 
 		// Light or dark: a press changes the page at once, and the choice is still there on a fresh load.
+		await browser.click(`[data-rocket-nav="settings-general"]`);
 		const looks = (theme: string) =>
 			browser.wait(
 				`document.documentElement.dataset.colorScheme === ${JSON.stringify(theme)} && document.querySelector('[data-rocket-theme="${theme}"]').getAttribute("aria-pressed") === "true"`,
@@ -529,6 +541,14 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.click(`[data-rocket-theme="dark"]`);
 		await looks("dark");
 		await browser.screenshot(join(SHOTS, "rocket-10b-dark.png"));
+		await browser.click(`[data-rocket-nav="notifications"]`);
+		await browser.settled("[data-rocket-pushover-user]");
+		await browser.screenshot(join(SHOTS, "rocket-10e-notifications-dark.png"));
+		await browser.click(`[data-rocket-nav="login"]`);
+		await shows("[data-rocket-device-link]");
+		await browser.screenshot(join(SHOTS, "rocket-10f-login-dark.png"));
+		await browser.click(`[data-rocket-nav="settings-general"]`);
+		await browser.settled("[data-rocket-theme]");
 		await browser.call("Page.reload", {});
 		await browser.settled("[data-rocket-theme]");
 		await looks("dark");
@@ -536,7 +556,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await looks("light");
 		await browser.click(`[data-rocket-theme="system"]`);
 		await browser.wait(`document.documentElement.dataset.colorScheme === undefined`);
-		await browser.settled("[data-rocket-pushover-user]");
+		await browser.settled("[data-rocket-theme]");
 
 		// A newer Rocket: Check for updates finds it, Settings says how this Pi gets it, and the status line says it is
 		// out, in a narrow window too.
@@ -549,9 +569,14 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.wait(`document.querySelector("[data-rocket-update]").innerText.includes("99.0.0")`);
 		await browser.screenshot(join(SHOTS, "rocket-10a-update.png"));
 		await new Promise((resolve) => releases.close(resolve));
+		await browser.screenshot(join(SHOTS, "rocket-10-settings.png"));
+
+		// Notifications: Pushover is set up from two keys, tested at once, and the keys are not shown again.
+		await browser.click(`[data-rocket-nav="notifications"]`);
+		await browser.settled("[data-rocket-pushover-user]");
 		await browser.type("[data-rocket-pushover-user]", "user-key");
 		await browser.type("[data-rocket-pushover-token]", "app-token");
-		await browser.screenshot(join(SHOTS, "rocket-10-settings.png"));
+		await browser.screenshot(join(SHOTS, "rocket-10d-notifications.png"));
 		await browser.click("[data-rocket-pushover-save]");
 		await shows(`[data-rocket-pushover="on"]`);
 		await shows("[data-rocket-pushover-tested]");
@@ -561,7 +586,13 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		// Settings on a phone: the sections stay reachable, and Back leaves them.
 		await browser.size(PHONE);
 		await shows(`[data-rocket-nav="settings-general"]`);
+		await shows(`[data-rocket-nav="notifications"]`);
+		await shows(`[data-rocket-nav="login"]`);
 		await shows(`[data-rocket-nav="automations"]`);
+		await browser.click(`[data-rocket-nav="login"]`);
+		await shows("[data-rocket-device-link] [data-device-link-make]");
+		await browser.evaluate(`document.querySelector("[data-rocket-device-link]").scrollIntoView({ block: "center" })`);
+		await browser.screenshot(join(SHOTS, "rocket-11b-device-link-phone.png"));
 		await browser.click(`[data-rocket-nav="stats"]`);
 		await shows("[data-rocket-stats]");
 		await browser.screenshot(join(SHOTS, "rocket-11a-settings-phone.png"));

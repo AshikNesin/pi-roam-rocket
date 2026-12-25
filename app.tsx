@@ -62,6 +62,8 @@ import { UpdateNotice } from "./update-notice.tsx";
 import {
 	ApiView,
 	Automations,
+	LoginView,
+	NotificationsView,
 	ProjectInstructions,
 	ProjectsView,
 	SettingsView,
@@ -70,7 +72,18 @@ import {
 } from "./views.tsx";
 import { plain } from "./words.ts";
 
-const VIEWS = ["home", "feed", "board", "projects", "automations", "stats", "api", "settings"] as const;
+const VIEWS = [
+	"home",
+	"feed",
+	"board",
+	"projects",
+	"automations",
+	"stats",
+	"api",
+	"settings",
+	"notifications",
+	"login",
+] as const;
 type View = (typeof VIEWS)[number];
 
 /** The app's piece of the address: nothing (Home), a view's name, or `t/<task>[/diff|/proof]`. */
@@ -176,6 +189,8 @@ const closes = (task: Task) => task.quick && standOf(task) === "waiting" && task
 /** The pages kept under Settings, each a section of its own. */
 const UNDER_SETTINGS = [
 	["settings", "General"],
+	["notifications", "Notifications"],
+	["login", "Login"],
 	["projects", "Projects"],
 	["automations", "Automations"],
 	["stats", "Stats"],
@@ -184,7 +199,7 @@ const UNDER_SETTINGS = [
 
 /** Settings sections, grouped as a column beside the page they open. */
 const SETTINGS_GROUPS: readonly { readonly label: string; readonly views: readonly View[] }[] = [
-	{ label: "You", views: ["settings"] },
+	{ label: "You", views: ["settings", "notifications", "login"] },
 	{ label: "Rocket", views: ["projects", "automations", "stats", "api"] },
 ];
 
@@ -491,7 +506,11 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 					) : screen.view === "api" ? (
 						<ApiView place={place} />
 					) : screen.view === "settings" ? (
-						<SettingsView notify={notify} setNotify={setNotify} />
+						<SettingsView />
+					) : screen.view === "notifications" ? (
+						<NotificationsView notify={notify} setNotify={setNotify} />
+					) : screen.view === "login" ? (
+						<LoginView />
 					) : (
 						<Home go={go} picked={picked} place={place} projects={projects} tasks={tasks} />
 					)}
@@ -812,7 +831,7 @@ function Sidebar({
 					className={styles.navIcon}
 					data-rocket-nav="settings"
 					onClick={() => go({ view: "settings", task: null })}
-					title="Settings: automations, stats, API"
+					title="Settings: notifications, login, automations, stats, API"
 					type="button"
 				>
 					<SettingsIcon />

@@ -1,3 +1,8 @@
+## [2.22.0]
+
+- Settings has a Notifications section for this browser and Pushover, and a Login section that can make a Pi Roam
+  sign-in link for another browser or device, as you. General keeps appearance and the version.
+
 ## [2.21.0]
 
 - Settings takes the page: Back and a column of sections, then the open page. On a phone the sections sit in a row
