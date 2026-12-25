@@ -183,6 +183,13 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-section="ready"] [data-rocket-task="ready"]`);
 		await shows(`[data-rocket-section="ready"] [data-rocket-task="working"]`);
 		await browser.wait(`document.querySelector('[data-rocket-section="merged"] [data-rocket-task]') === null`);
+		// The Projects tab holds the same tasks by repository.
+		await browser.click(`[data-rocket-tab="projects"]`);
+		await shows(`[data-rocket-tree="acme/shop"] [data-rocket-task]`);
+		await shows(`[data-rocket-tree="acme/docs"] [data-rocket-task="working"]`);
+		await browser.screenshot(join(SHOTS, "rocket-4a-projects-tab.png"));
+		await browser.click(`[role="tab"]:first-child`);
+		await shows(`[data-rocket-section="ready"] [data-rocket-quick="merge"]`);
 		await browser.click(`[data-rocket-nav="home"]`);
 		await shows(`[data-rocket-project="acme/docs"]`);
 		await shows(`[data-rocket-need="2"]`);

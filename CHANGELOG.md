@@ -1,3 +1,8 @@
+## [2.8.0]
+
+- The sidebar is an inbox: Threads and Projects tabs, two-line rows with the project's badge and pull request, Merge
+  or Stop under the pointer, merged work at its foot, and the pages as icons along the bottom.
+
 ## [2.7.0]
 
 - A command palette on ⌘P / Ctrl+P: tasks, pages and a new task per project. Registered as a Pi Roam command, so it
