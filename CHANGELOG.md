@@ -1,3 +1,7 @@
+## [2.8.8]
+
+- The composer's row under its box holds the project at the start and the model at the end.
+
 ## [2.8.7]
 
 - The composer's model selector no longer sits in its loading shape for good where the place gives no models or the
