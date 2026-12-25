@@ -48,6 +48,7 @@ import {
 import { GrowingTextarea } from "./growing-textarea.tsx";
 import { Palette } from "./palette.tsx";
 import { ProofPage } from "./proof.tsx";
+import { PullBadge, PullChip } from "./pull.tsx";
 import { RepoPicker } from "./repo-picker.tsx";
 import { Said } from "./said.tsx";
 import { costText, tokensText } from "./stats.ts";
@@ -450,9 +451,6 @@ export function RocketAppView({ root, path, route }: AppProps<Screen>) {
 	);
 }
 
-/** A pull request's number, from its address. */
-const pullOf = (pr: string) => /\/pull\/(\d+)/.exec(pr)?.[1];
-
 /**
  * A task in the sidebar, on two lines: what it is and how old, then how it stands and where. Under the pointer its age
  * gives way to the one thing to do with it: Merge a ready one, Stop a moving one.
@@ -471,7 +469,6 @@ function SideRow({
 }) {
 	const action = useAction();
 	const stand = standOf(task);
-	const pull = pullOf(task.pr);
 	const quick =
 		task.can.edit === undefined ? null : stand === "ready" || closes(task) ? "merge" : moves(task) ? "stop" : null;
 	return (
@@ -507,18 +504,7 @@ function SideRow({
 					{quick === "stop" ? "Stop" : task.quick ? "Done" : "Merge"}
 				</button>
 			) : null}
-			{pull !== undefined ? (
-				<a
-					className={styles.pull}
-					data-tone={task.status}
-					href={task.pr}
-					rel="noreferrer"
-					target="_blank"
-					title="Open the pull request"
-				>
-					#{pull}
-				</a>
-			) : null}
+			<PullBadge task={task} />
 		</div>
 	);
 }
@@ -1358,11 +1344,7 @@ function TaskView({
 					</span>
 					<Avatar repository={task.repository} />
 					<span>{task.repository}</span>
-					{task.pr !== "" ? (
-						<a href={task.pr} rel="noreferrer" target="_blank">
-							Pull request ↗
-						</a>
-					) : null}
+					<PullChip task={task} />
 					{task.tokens > 0 ? (
 						<span data-rocket-spent={task.tokens} title="Tokens and cost of this task's sessions">
 							{tokensText(task.tokens)} tokens{task.micros > 0 ? ` · ${costText(task.micros)}` : ""}

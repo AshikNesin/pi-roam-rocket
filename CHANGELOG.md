@@ -1,3 +1,13 @@
+## [2.17.0]
+
+- A task's pull request shows on its thread and in the sidebar: `#123 Waiting for review` (and the other GitHub
+  statuses) on the open thread, a press opening it on GitHub, and a small icon coloured by that status on the task's
+  row. Rocket's own Building, In review, Ready for you and Merged stay as they are.
+- The status is read with the Pi's `gh` when the task is shown and when its agent's turn ends, then while the page is
+  visible; faster while checks run; not once it is merged or closed. A failed read keeps the last status and does not
+  break the page. A quick task whose agent named a pull request of its repository shows it too.
+- `CREDITS.md` names the work Rocket builds on.
+
 ## [2.16.0]
 
 - Rocket finds its own updates, however it was installed. Before, one installed at a fixed version or from a folder was
