@@ -20,6 +20,7 @@ import { answered, defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1
 import { Checked, EVIDENCE_BYTES, EVIDENCE_FILES, PIECE_BYTES, RocketRemote, ToolAnswer } from "./contract.ts";
 import { doingOf } from "./domain/doing.ts";
 import { rocketPlugin } from "./plugin.ts";
+import { serveProjectPart } from "./project-worker.ts";
 
 const remoteOf = (ctx: Ctx<PiRoamPrincipal>) => ctx.get(RocketRemote, {});
 type Remote = Awaited<ReturnType<typeof remoteOf>>;
@@ -78,6 +79,7 @@ async function uploadFiles(
 }
 
 export default defineFacet((host) => {
+	serveProjectPart(host);
 	contribute(host, rocketPlugin.id("tools"), (self) => {
 		// Scoped per attempt so plugin applies leave no module-level Maps or promise chains behind.
 		const lastWords = new Map<string, string>();

@@ -1,0 +1,291 @@
+// A project's part in every session below it: the instructions and the session's role as prompt sections, the
+// coordinator's tools for its coordinator, `report` for its threads, and what each turn tells the server. Which of the
+// two a session is comes from the project's settings; the server checks it again at every call.
+
+import {
+	agentTool,
+	arr,
+	bool,
+	type Context,
+	type Ctx,
+	contribute,
+	type FacetHost,
+	obj,
+	opt,
+	type PiRoamPrincipal,
+	str,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import {
+	chord,
+	type ExecutionEnv,
+	GenerationTask,
+	hook,
+	section,
+	WorkerRuntime,
+} from "@earendil-works/pi-roam/v1/worker";
+import {
+	againAll,
+	againWhen,
+	answered,
+	defineTool,
+	type HarnessTool,
+	thingHarness,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { ToolAnswer } from "./contract.ts";
+import { doingOf } from "./domain/doing.ts";
+import { countChanges, fromPerson } from "./domain/project.ts";
+import { rocketPlugin } from "./plugin.ts";
+import {
+	type Changes,
+	PATCH_MAX,
+	PATCH_PIECE,
+	ProjectKind,
+	ProjectRemote,
+	START_THREAD,
+	SUGGESTIONS_MAX,
+	TELL_THREAD,
+	ThreadRow,
+	ThreadType,
+} from "./project-contract.ts";
+import { coordinatorRole, THREAD_ROLE } from "./server/project-prompts.ts";
+
+type Remote = Awaited<ReturnType<typeof remoteOf>>;
+const remoteOf = (ctx: Ctx<PiRoamPrincipal>) => ctx.get(ProjectRemote, {});
+const call = <T>(context: Context, fn: (remote: Remote, ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> =>
+	chord(async (ctx) => fn(await remoteOf(ctx), ctx), context);
+
+const tool = (verb: string) => agentTool(ProjectKind.name, verb);
+
+/** The longest `report` waits for git, in seconds. */
+const GIT_SECONDS = 60;
+
+export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
+	contribute(host, rocketPlugin.id("project-part"), (self) => {
+		const session = self.registry(WorkerRuntime).value.session;
+		// What the session said last, and its calls to the server in order: a turn's end never overtakes its report.
+		let last = "";
+		let told: Promise<unknown> = Promise.resolve();
+		const report = (context: Context, fn: (remote: Remote, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>) => {
+			told = told.then(() => call(context, fn)).catch(() => {});
+		};
+
+		const hooks = [
+			hook(GenerationTask, {
+				beforeRequest: ({ messages }, _api, context) => {
+					const newest = messages.findLast((one) => one.role !== "system");
+					if (newest?.role === "user") {
+						const text =
+							typeof newest.content === "string"
+								? newest.content
+								: newest.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+						report(context, (remote, ctx) => remote.heard({ person: fromPerson(text) }, ctx));
+					}
+					return undefined;
+				},
+				afterResponse: ({ content, usage }, _api, context) => {
+					const text = content
+						.map((part) => (part.type === "text" ? part.text : ""))
+						.join("")
+						.trim();
+					if (text !== "") last = text;
+					const tokens = usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+					const doing = doingOf(content).slice(0, 300);
+					report(context, (remote, ctx) =>
+						remote.spent(
+							{
+								tokens: Math.max(0, Math.round(tokens)),
+								micros: Math.max(0, Math.round(usage.cost.total * 1_000_000)),
+								...(doing !== "" ? { doing } : {}),
+							},
+							ctx,
+						),
+					);
+				},
+				onRunEnd: (end, _api, context) => {
+					const failed = end.kind === "unanswered";
+					const said = failed
+						? `The turn failed (${end.reason}${end.detail !== undefined ? `: ${end.detail}` : ""}).`
+						: last;
+					last = "";
+					report(context, (remote, ctx) => remote.ended({ said: said.slice(-40_000), failed }, ctx));
+				},
+			}),
+		];
+
+		thingHarness(self, ProjectKind, (things) => {
+			const read = things.map((one) => withTicks(one.ref, "read")).findLast((one) => one !== undefined);
+			if (read === undefined) return {};
+			const coordinates = read.coordinator.value === session;
+			const { value: instructions } = read.instructions;
+			const { value: repositories } = read.repositories;
+			return {
+				description: coordinates
+					? "Your project's threads: start, read, write to and stop them, and offer your person what to do next."
+					: "Your part in the project you are a thread of.",
+				prompt: [
+					section("project_role", () => (coordinates ? coordinatorRole(repositories) : THREAD_ROLE)),
+					section("project_instructions", () => (instructions === "" ? undefined : instructions)),
+				],
+				tools: coordinates ? COORDINATOR_TOOLS : [REPORT],
+				hooks,
+				again: againAll(
+					againWhen([read.coordinator], (id) => id === session),
+					againWhen([read.instructions], (text) => text),
+					againWhen([read.repositories], (list) => list.join("\n")),
+				),
+			};
+		});
+	});
+}
+
+const THREAD = str({ min: 1, max: 128 });
+
+const COORDINATOR_TOOLS: readonly HarnessTool[] = [
+	defineTool({
+		name: START_THREAD,
+		description:
+			'Starts a thread and answers its id at once: it works on its own and reports to you when its turn ends. `title`: a few words your person will recognise it by. `brief`: everything it needs, since it never sees this conversation. `type`: `work` (default) changes code; `research` changes nothing and ends with a written report. `repository`: `owner/name`, the project\'s primary one when left out, "" for none.',
+		parameters: obj({
+			title: str({ min: 1, max: 200 }),
+			brief: str({ min: 1, max: 40_000 }),
+			type: opt(ThreadType),
+			repository: opt(str({ max: 300 })),
+		}),
+		structuredOutputSchema: obj({ ok: bool(), message: str(), thread: str() }),
+		execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.start(input, ctx))),
+	}),
+	defineTool({
+		name: tool("threads"),
+		description:
+			"The project's threads, newest first: id, title, where each stands, the start of its last report, what it changed, its pull request.",
+		parameters: obj({}),
+		structuredOutputSchema: obj({ threads: arr(ThreadRow) }),
+		replay: "safe",
+		execute: async (_input, _api, context) =>
+			answered({ threads: await call(context, (remote, ctx) => remote.threads({}, ctx)) }),
+	}),
+	defineTool({
+		name: tool("read-thread"),
+		description: "One thread with its whole last report.",
+		parameters: obj({ thread: THREAD }),
+		structuredOutputSchema: obj({ ok: bool(), message: str(), found: arr(ThreadRow) }),
+		replay: "safe",
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.thread(input, ctx))),
+	}),
+	defineTool({
+		name: TELL_THREAD,
+		description:
+			"Writes to a thread: a follow-up, an answer it needs, or what to do with its changes (open a pull request, push, throw them away). It works behind a running turn and reports to you again.",
+		parameters: obj({ thread: THREAD, text: str({ min: 1, max: 40_000 }) }),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.tell(input, ctx))),
+	}),
+	defineTool({
+		name: tool("stop-thread"),
+		description: "Stops a working thread. It reports nothing; its changes so far stay in its copy.",
+		parameters: obj({ thread: THREAD }),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.stop(input, ctx))),
+	}),
+	defineTool({
+		name: tool("resolve-thread"),
+		description: "Puts away a thread nothing more is wanted of. Telling it something picks it up again.",
+		parameters: obj({ thread: THREAD }),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.resolve(input, ctx))),
+	}),
+	defineTool({
+		name: tool("suggest"),
+		description:
+			"Offers your person up to four prompts to press under your message, in place of the ones there now (none takes them away). `label`: what the button says, in a few words. `prompt`: what is sent to you as their message.",
+		parameters: obj({
+			suggestions: arr(obj({ label: str({ min: 1, max: 60 }), prompt: str({ min: 1, max: 2000 }) }), {
+				max: SUGGESTIONS_MAX,
+			}),
+		}),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.suggest(input, ctx))),
+	}),
+];
+
+/** How a thread hands its turn back: every turn ends with it. */
+const REPORT: HarnessTool = defineTool({
+	name: tool("report"),
+	description:
+		"Reports how your turn went, as its last step: your coordinator hears it when the turn ends. `summary` in Markdown. `folder`: the copy of the repository you changed (such as `repo`), so your changes can be shown; leave it out when you changed nothing. `pr`: the pull request's URL if there is one, else \"\". `needsAnswer`: true only when you can't go on without an answer.",
+	parameters: obj({
+		summary: str({ min: 1, max: 40_000 }),
+		needsAnswer: bool(),
+		pr: str({ max: 1000 }),
+		folder: opt(str({ min: 1, max: 4000 })),
+	}),
+	structuredOutputSchema: ToolAnswer,
+	execute: async ({ folder, ...given }, api, context) => {
+		let changes: Changes | undefined;
+		let note = "";
+		if (folder !== undefined) {
+			if (api.env === undefined)
+				return answered({ ok: false, message: "There is no machine to read the folder on." });
+			const seen = await changesIn(folder, api.env, context);
+			if (typeof seen === "string") return answered({ ok: false, message: seen });
+			changes = seen.changes;
+			if (seen.patch.length > PATCH_MAX) note = " Its changes are too large to show whole; the counts are right.";
+			else
+				for (let at = 0; at === 0 || at < seen.patch.length; at += PATCH_PIECE) {
+					const text = seen.patch.slice(at, at + PATCH_PIECE);
+					const kept = await call(context, (remote, ctx) => remote.patch({ at, text }, ctx));
+					if (!kept.ok) return answered(kept);
+				}
+		}
+		const answer = await call(context, (remote, ctx) =>
+			remote.report({ ...given, ...(changes !== undefined ? { changes } : {}) }, ctx),
+		);
+		return answered({ ...answer, message: `${answer.message}${note}` });
+	},
+});
+
+/**
+ * What the copy at `folder` changed since it left the remote's default branch: commits, edits and new files alike.
+ * Counted through a fresh index of its own: the thread's own staging is never touched, and every file is read again (a
+ * copied index would pass over a file edited in the second it was committed). Answers why not as a text.
+ */
+async function changesIn(
+	folder: string,
+	env: ExecutionEnv,
+	context: Context,
+): Promise<{ readonly changes: Changes; readonly patch: string } | string> {
+	const script = `set -e
+cd "$ROCKET_FOLDER"
+top=$(git rev-parse --show-toplevel); cd "$top"
+base=$(git merge-base HEAD origin/HEAD 2>/dev/null || git rev-parse HEAD 2>/dev/null || git hash-object -t tree /dev/null)
+index=$(mktemp -d); trap 'rm -rf "$index"' EXIT
+export GIT_INDEX_FILE="$index/index"
+git read-tree HEAD 2>/dev/null || true
+git add -A . >/dev/null 2>&1
+git -c core.quotepath=off diff --cached --no-ext-diff --no-color --numstat "$base"
+printf '\\0'
+git -c core.quotepath=off diff --cached --no-ext-diff --no-color "$base"`;
+	let out = "";
+	let err = "";
+	const ran = await env.exec(
+		["bash", "-c", script],
+		{
+			env: { ROCKET_FOLDER: folder },
+			inheritEnv: true,
+			timeout: GIT_SECONDS,
+			onOutput: (text, _context, info) => {
+				if (info.stream === "stderr") err += text;
+				else out += text;
+			},
+		},
+		context,
+	);
+	if (!ran.ok || ran.value.exitCode !== 0)
+		return `${folder} could not be read as a git repository: ${(ran.ok ? err : ran.error.message).trim().slice(0, 500)}`;
+	const cut = out.indexOf("\0");
+	return { changes: countChanges(out.slice(0, cut)), patch: out.slice(cut + 1) };
+}

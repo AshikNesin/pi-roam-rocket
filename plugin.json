@@ -5,5 +5,5 @@
 	"title": "Rocket",
 	"description": "Rocket: a minimal software factory. Say what to build; an agent builds it, a second one reviews it, you merge the pull request.",
 	"icon": "bolt",
-	"requires": ["pi.harness", "pi.sessions", "pi.prompt", "pi.coding"]
+	"requires": ["pi.harness", "pi.sessions", "pi.prompt", "pi.coding", "pi.preferences"]
 }

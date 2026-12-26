@@ -6,18 +6,21 @@
 //               └────────── findings ─────────────┘   (after REVIEW_ROUNDS the person decides)
 
 import { defineFacet, withTicks } from "@earendil-works/pi-roam/v1";
+import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { TaskKind } from "./contract.ts";
 import { rocketPlugin } from "./plugin.ts";
+import { PinnedProjects } from "./project-contract.ts";
 import { serveAdminRemote } from "./server/admin-remote.ts";
 import { serveDispatchRemote } from "./server/dispatch-remote.ts";
 import { serveHttpApi } from "./server/http-api.ts";
+import { serveProjects } from "./server/projects.ts";
 import { changesPrompt } from "./server/prompts.ts";
 import { serveRequests } from "./server/requests.ts";
 import { actOnTask, SessionTracker, tell, withTask } from "./server/sessions.ts";
 import { serveStore } from "./server/store.ts";
 import { serveTaskKind } from "./server/task-server.ts";
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
 	const tracker = new SessionTracker();
 	const apiBase = rocketPlugin.route("v1");
 
@@ -52,4 +55,6 @@ export default defineFacet((host) => {
 	serveDispatchRemote(host, tracker);
 	serveAdminRemote(host, apiBase);
 	serveHttpApi(host, apiBase);
+	serveProjects(host);
+	self.contribute(Preferences, [PinnedProjects]);
 });

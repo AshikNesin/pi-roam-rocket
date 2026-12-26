@@ -1,0 +1,361 @@
+// Projects end to end on a real Pi Roam test server with real session workers and scripted models: a coordinator
+// starts a thread, the thread reports, its changes are kept and drawn, the coordinator is woken, and prompts are offered.
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, before, beforeEach, it } from "node:test";
+import {
+	BACKGROUND_CONTEXT as context,
+	type SessionId,
+	ThingsList,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { callAnswer, ids, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
+import {
+	changesText,
+	countChanges,
+	fromPerson,
+	mergeSuggestions,
+	projectLine,
+	reportText,
+	suggestionsFor,
+	threadGroups,
+	threadLine,
+} from "../src/domain/project.ts";
+import {
+	type ProjectFields,
+	type ProjectInput,
+	ProjectKind,
+	ProjectRemote,
+	ProjectSpace,
+	type Suggestion,
+	type ThreadFields,
+	ThreadKind,
+} from "../src/project-contract.ts";
+import { cleanFixtures, type FixtureDirs, prepareFixtures, RocketHarness } from "./harness.ts";
+
+process.env.ROCKET_OFFLINE = "1";
+
+let fixtures: FixtureDirs;
+let h: RocketHarness;
+let work: string;
+
+before(async () => {
+	fixtures = await prepareFixtures();
+	work = await mkdtemp(join(tmpdir(), "rocket-projects-"));
+});
+after(async () => {
+	await cleanFixtures(fixtures);
+	await rm(work, { recursive: true, force: true });
+});
+beforeEach(async () => {
+	h = await RocketHarness.open(fixtures);
+});
+afterEach(() => h?.close());
+
+const start = (args: object) =>
+	callAnswer("codemode", { code: `return await tools.rocket__project__start_thread(${JSON.stringify(args)});` });
+const report = (args: object) =>
+	callAnswer("codemode", {
+		code: `return await tools.rocket__project__report(${JSON.stringify({ summary: "Done.", needsAnswer: false, pr: "", ...args })});`,
+	});
+
+async function model(name: string, script: readonly string[]): Promise<ModelChoice> {
+	const provider = await testModelProvider(h.server, { workspace: h.pi, by: h.owner, name, script }, context);
+	return { provider, model: ids.model("faux-1"), thinking: "medium" };
+}
+
+async function make(input: ProjectInput): Promise<WorkspaceId> {
+	return h.asServer(
+		async (ctx) =>
+			(
+				await makeWorkspace(
+					await ctx.get(Things, {}),
+					ProjectSpace,
+					{ workspace: h.pi, name: "Shop", input, by: { kind: "person", person: h.owner.person } },
+					ctx,
+				)
+			).workspace,
+	);
+}
+
+/** Every thing of `Kind` in `space`: its fields as they are now, and its `edit` calls as the owner. */
+async function every(space: WorkspaceId, Kind: typeof ProjectKind | typeof ThreadKind) {
+	return h.as(h.owner, async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: space, kind: Kind.name, from: "" });
+		const listed = await list.list.watch(ctx);
+		const found = [];
+		for (const { thing } of listed.value.rows) {
+			const ref = await ctx.get(Kind.contract as typeof ThreadKind.contract, {
+				workspace: space,
+				thing: thing as never,
+			});
+			const read = withTicks(ref, "read") as unknown as Record<string, { readonly value: unknown }>;
+			const keys = Kind === (ThreadKind as unknown) ? THREAD_KEYS : PROJECT_KEYS;
+			found.push({ id: thing as string, ...Object.fromEntries(keys.map((key) => [key, read[key]!.value])) });
+			ref.release();
+		}
+		await listed.stop();
+		list.release();
+		return found;
+	});
+}
+const PROJECT_KEYS = ["coordinator", "problem", "instructions", "repositories", "suggestions", "icon", "color"];
+const THREAD_KEYS = ["title", "brief", "status", "session", "report", "changes", "pr", "repository", "type", "tokens"];
+const project = async (space: WorkspaceId) =>
+	(await every(space, ProjectKind))[0] as unknown as ProjectFields & { id: string };
+const threads = async (space: WorkspaceId) =>
+	(await every(space, ThreadKind)) as unknown as (ThreadFields & { id: string })[];
+
+async function until<T>(what: string, read: () => Promise<T>, ok: (now: T) => boolean): Promise<T> {
+	for (let tries = 0; tries < 300; tries++) {
+		const now = await read();
+		if (ok(now)) return now;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+	throw new Error(`never got there: ${what}: ${JSON.stringify(await read())}`);
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: a test calls whichever method it names
+const edit = (space: WorkspaceId, Kind: any, thing: string, fn: (edit: any, read: any, ctx: any) => Promise<unknown>) =>
+	h.as(h.owner, async (ctx) => {
+		const ref = await ctx.get(Kind.contract, { workspace: space, thing });
+		try {
+			return await fn(withTicks(ref as never, "edit" as never), withTicks(ref as never, "read" as never), ctx);
+		} finally {
+			(ref as { release(): void }).release();
+		}
+	});
+
+const answers = (session: string) =>
+	h.asServer(async (ctx) => {
+		const control = await ctx.get(SessionControl, { session: session as SessionId });
+		try {
+			return (await control.answer({}, ctx)).answers;
+		} finally {
+			control.release();
+		}
+	});
+
+const ready = (space: WorkspaceId) =>
+	until(
+		"a coordinator",
+		() => project(space),
+		(now) => now.coordinator !== "" || now.problem !== "",
+	);
+
+it("makes a project with its coordinator, and changes its settings", async () => {
+	const space = await make({
+		color: "orange",
+		instructions: "  Ask before deleting.  ",
+		repositories: ["https://github.com/acme/shop.git", "acme/Shop", "acme/docs"],
+	});
+	const made = await ready(space);
+	assert.equal(made.problem, "");
+	assert.deepEqual([made.icon, made.color, made.instructions], ["box", "orange", "Ask before deleting."]);
+	assert.deepEqual(made.repositories, ["acme/shop", "acme/docs"], "each once, as owner/name");
+	await edit(space, ProjectKind, made.id, (now, _read, ctx) =>
+		now.configure({ icon: "orbit", instructions: "New." }, ctx),
+	);
+	const changed = await project(space);
+	assert.deepEqual([changed.icon, changed.instructions, changed.color], ["orbit", "New.", "orange"]);
+	await assert.rejects(
+		() => edit(space, ProjectKind, made.id, (now, _read, ctx) => now.configure({ repositories: ["not one"] }, ctx)),
+		/owner\/name/,
+	);
+	await assert.rejects(() => make({ repositories: ["nope"] }), /owner\/name/);
+});
+
+it("runs a thread, keeps its changes in its own copy, wakes the coordinator, and offers what to do next", async () => {
+	const repo = join(work, "repo");
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+	execFileSync("git", ["init", "-q", repo]);
+	await writeFile(join(repo, "a.txt"), "one\ntwo\n");
+	git("add", "-A");
+	git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first");
+	await writeFile(join(repo, "a.txt"), "one\nTWO\n");
+	await writeFile(join(repo, "new.txt"), "fresh\n");
+
+	const space = await make({
+		instructions: "RULE",
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", [
+			start({ title: "Fix login", brief: "Fix the login." }),
+			"On it.",
+			"The login is fixed.",
+			"Opening it.",
+			"It is open.",
+		]),
+		threadModel: await model("Hand", [
+			report({ summary: "Fixed the **login**.", folder: repo }),
+			"Reported.",
+			report({ summary: "Opened it.", pr: "https://github.com/acme/shop/pull/7" }),
+			"Reported again.",
+		]),
+	});
+	const { id, coordinator } = await ready(space);
+	await edit(space, ProjectKind, id, (now, _read, ctx) => now.say({ text: "please fix the login" }, ctx));
+
+	const [thread] = await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done",
+	);
+	assert.ok(thread !== undefined);
+	assert.deepEqual([thread.title, thread.repository, thread.type], ["Fix login", "acme/shop", "work"]);
+	assert.equal(thread.report, "Fixed the **login**.");
+	assert.deepEqual(thread.changes, { files: 2, added: 2, removed: 1 }, "an edit and a new file, uncommitted");
+	assert.equal(
+		execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: repo }).toString(),
+		"",
+		"its index is left alone",
+	);
+	const drawn = (await edit(space, ThreadKind, thread.id, (_now, read, ctx) => read.diff({}, ctx))) as {
+		name: string;
+	}[];
+	assert.deepEqual(drawn.map((file) => file.name).sort(), ["a.txt", "new.txt"]);
+
+	const offered = await until(
+		"suggestions",
+		() => project(space),
+		(now) => now.suggestions.length > 0,
+	);
+	assert.deepEqual(
+		offered.suggestions.map((one) => one.label),
+		["Open a pull request", "Push to the main branch", "Walk me through it"],
+	);
+	await until(
+		"the coordinator's word",
+		() => answers(coordinator),
+		(all) => all.at(-1)?.text === "The login is fixed.",
+	);
+	assert.equal((await project(space)).suggestions.length, 3, "the report's own turn leaves them");
+
+	// A pressed suggestion goes in as the person, and takes the offers away.
+	await edit(space, ProjectKind, id, (now, _read, ctx) => now.say({ text: offered.suggestions[0]!.prompt }, ctx));
+	assert.deepEqual((await project(space)).suggestions, []);
+	assert.equal((await answers(coordinator)).length > 0, true);
+
+	// Written to again, the thread works again and reports its pull request.
+	await edit(space, ThreadKind, thread.id, (now, _read, ctx) => now.reply({ text: "Open a pull request." }, ctx));
+	const [again] = await until(
+		"a pull request",
+		() => threads(space),
+		([one]) => one?.pr !== "" && one?.status === "done",
+	);
+	assert.equal(again?.pr, "https://github.com/acme/shop/pull/7");
+	const merge = await until(
+		"a merge offered",
+		() => project(space),
+		(now) => now.suggestions.length > 0,
+	);
+	assert.equal(merge.suggestions[0]?.label, "Merge #7");
+});
+
+it("takes a thread's last words when it reports nothing, and says when it could not answer", async () => {
+	const space = await make({
+		threadModel: await model("Quiet", ["Which database?"]),
+		coordinatorModel: await model("Boss", ["Ok."]),
+	});
+	const { id } = await ready(space);
+	assert.ok(id);
+	const boss = (await project(space)).coordinator as SessionId;
+	const remote = <T>(session: string, fn: (now: Awaited<ReturnType<typeof get>>, ctx: never) => Promise<T>) =>
+		h.as(h.agent(session), async (ctx) => fn(await get(ctx as never), ctx as never));
+	// biome-ignore lint/suspicious/noExplicitAny: the remote as whoever calls holds it
+	const get = async (ctx: any): Promise<any> => ctx.get(ProjectRemote, {});
+
+	const begun = await remote(boss, (now, ctx) =>
+		now.start({ title: "Look", brief: "Look into it.", type: "research" }, ctx),
+	);
+	assert.equal((begun as { ok: boolean }).ok, true);
+	const [thread] = await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done",
+	);
+	assert.equal(thread?.report, "Which database?");
+	assert.equal(thread?.repository, "");
+
+	// Each call is checked against the caller's part.
+	const no = (await remote(thread!.session, (now, ctx) => now.start({ title: "x", brief: "y" }, ctx))) as {
+		ok: boolean;
+	};
+	assert.equal(no.ok, false, "a thread starts no thread");
+	const bad = (await remote(boss, (now, ctx) => now.report({ needsAnswer: false, summary: "x", pr: "" }, ctx))) as {
+		ok: boolean;
+	};
+	assert.equal(bad.ok, false, "a coordinator reports nothing");
+	const lost = (await remote(boss, (now, ctx) => now.tell({ thread: "elsewhere", text: "x" }, ctx))) as {
+		message: string;
+	};
+	assert.match(lost.message, /no thread/);
+
+	// Put away, it stays so; written to, it works again.
+	await remote(boss, (now, ctx) => now.resolve({ thread: thread!.id }, ctx));
+	assert.equal((await threads(space))[0]?.status, "resolved");
+	await remote(thread!.session, (now, ctx) => now.ended({ said: "late", failed: false }, ctx));
+	assert.equal((await threads(space))[0]?.status, "resolved", "a late turn end changes nothing");
+	await remote(boss, (now, ctx) => now.tell({ thread: thread!.id, text: "Postgres." }, ctx));
+	await until(
+		"done again",
+		() => threads(space),
+		([one]) => one?.status === "done",
+	);
+	await remote(thread!.session, (now, ctx) => now.heard({ person: false }, ctx));
+	await remote(thread!.session, (now, ctx) => now.ended({ said: "The turn failed (x).", failed: true }, ctx));
+	assert.equal((await threads(space))[0]?.status, "needs");
+});
+
+it("words a report, what is offered, and a project's lines", () => {
+	const thread = {
+		id: "t1",
+		title: "Fix login",
+		type: "work" as const,
+		status: "done" as const,
+		report: "Done.",
+		changes: { files: 1, added: 2, removed: 0 },
+		pr: "",
+	};
+	assert.equal(changesText({ files: 3, added: 20, removed: 4 }), "3 files, +20 −4");
+	assert.equal(changesText({ files: 0, added: 0, removed: 0 }), "");
+	assert.deepEqual(countChanges("2\t1\ta.ts\n-\t-\tlogo.png\n\nnoise"), { files: 2, added: 2, removed: 1 });
+	assert.match(reportText(thread), /"Fix login" \(t1\) is done\.\nChanged 1 file, \+2 −0\. The changes are only in/);
+	assert.match(reportText({ ...thread, status: "needs", report: "" }), /needs something[\s\S]*said nothing/);
+	assert.deepEqual(suggestionsFor({ ...thread, status: "needs" }), []);
+	assert.deepEqual(suggestionsFor({ ...thread, changes: { files: 0, added: 0, removed: 0 } }), []);
+	assert.equal(suggestionsFor({ ...thread, type: "research" })[0]?.label, "Act on it");
+	const old = [
+		{ id: "a", label: "A", prompt: "a", thread: "t1", title: "" },
+		{ id: "b", label: "B", prompt: "b", thread: "t2", title: "" },
+	] satisfies Suggestion[];
+	assert.deepEqual(
+		mergeSuggestions([old[0]!], old, 4).map((one) => one.id),
+		["a", "b"],
+	);
+	assert.equal(mergeSuggestions(suggestionsFor(thread), old, 4).length, 4);
+	assert.equal(fromPerson('<sender kind="person" person="p" name="A"/>hi'), true);
+	assert.equal(fromPerson('<sender kind="plugin" name="Thread"/>hi'), false);
+	assert.deepEqual(
+		threadGroups([
+			{ status: "stopped" as const, updatedAt: 1 },
+			{ status: "needs" as const, updatedAt: 2 },
+			{ status: "done" as const, updatedAt: 3 },
+		]).map((group) => [group.name, group.threads.length]),
+		[
+			["needs", 1],
+			["done", 2],
+		],
+	);
+	assert.equal(threadLine({ status: "working", doing: "", report: "old" }), "Starting…");
+	assert.equal(threadLine({ status: "done", doing: "", report: "\n**Fixed** it.\nMore." }), "Fixed it.");
+	assert.equal(projectLine([{ status: "working" }, { status: "needs" }], 0), "1 working · 1 needs you");
+	assert.equal(projectLine([], 0, 3 * 3_600_000), "Active 3h ago");
+});

@@ -1,0 +1,150 @@
+// Pure project logic: what the coordinator is told when a thread reports, what is offered next, and how a thread's
+// place in the list is worded. No I/O, so the server, the worker and the page share it.
+
+import type { Changes, Suggestion, ThreadFields, ThreadStatus } from "../project-contract.ts";
+import { ago, pullOf } from "./task-view.ts";
+import { plain } from "./words.ts";
+
+export const NO_CHANGES: Changes = { files: 0, added: 0, removed: 0 };
+
+/** "3 files, +20 −4"; "" when nothing changed. */
+export function changesText({ files, added, removed }: Changes): string {
+	if (files === 0) return "";
+	return `${files} ${files === 1 ? "file" : "files"}, +${added} −${removed}`;
+}
+
+/** Counts a `git diff --numstat` output; binary files count as changed with no lines. */
+export function countChanges(numstat: string): Changes {
+	let files = 0;
+	let added = 0;
+	let removed = 0;
+	for (const line of numstat.split("\n")) {
+		const found = /^(\d+|-)\t(\d+|-)\t/.exec(line);
+		if (found === null) continue;
+		files++;
+		added += found[1] === "-" ? 0 : Number(found[1]);
+		removed += found[2] === "-" ? 0 : Number(found[2]);
+	}
+	return { files, added, removed };
+}
+
+type Reported = Pick<ThreadFields, "title" | "type" | "status" | "report" | "changes" | "pr"> & { readonly id: string };
+
+/** What the coordinator reads when a thread's turn ends. */
+export function reportText(thread: Reported): string {
+	const how =
+		thread.status === "needs"
+			? "needs something before it can go on"
+			: thread.type === "research"
+				? "finished its research"
+				: "is done";
+	const facts = [
+		thread.pr !== "" ? `Pull request: ${thread.pr}` : "",
+		thread.changes.files > 0
+			? `Changed ${changesText(thread.changes)}${thread.pr === "" ? ". The changes are only in the thread's own copy of the repository: nothing is pushed." : ""}`
+			: "",
+	].filter((line) => line !== "");
+	return [
+		`Thread "${thread.title}" (${thread.id}) ${how}.`,
+		...facts,
+		"",
+		"Its report:",
+		thread.report.trim() || "(it said nothing)",
+	].join("\n");
+}
+
+/** What a person is likely to want next of a thread that just reported; the coordinator may offer better. */
+export function suggestionsFor(thread: Reported): Suggestion[] {
+	if (thread.status !== "done") return [];
+	const about = { thread: thread.id, title: thread.title };
+	const make = (id: string, label: string, prompt: string): Suggestion => ({
+		id: `${thread.id}:${id}`,
+		label,
+		prompt,
+		...about,
+	});
+	const pull = pullOf(thread.pr);
+	if (pull !== undefined)
+		return [
+			make("merge", `Merge #${pull}`, `Merge pull request ${thread.pr} from the thread "${thread.title}".`),
+			make("explain", "Walk me through it", `Walk me through what pull request ${thread.pr} changes, and why.`),
+		];
+	if (thread.type === "work" && thread.changes.files > 0)
+		return [
+			make("pr", "Open a pull request", `Open a pull request with the changes from the thread "${thread.title}".`),
+			make(
+				"push",
+				"Push to the main branch",
+				`Commit the changes from the thread "${thread.title}" and push them straight to the main branch.`,
+			),
+			make("explain", "Walk me through it", `Walk me through what the thread "${thread.title}" changed, and why.`),
+		];
+	if (thread.type === "research")
+		return [make("act", "Act on it", `Start on what the research "${thread.title}" recommends.`)];
+	return [];
+}
+
+/** `fresh` first, then what is still offered about other threads; at most `max`. */
+export function mergeSuggestions(
+	fresh: readonly Suggestion[],
+	offered: readonly Suggestion[],
+	max: number,
+): Suggestion[] {
+	const about = new Set(fresh.map((one) => one.thread));
+	return [...fresh, ...offered.filter((one) => !about.has(one.thread))].slice(0, max);
+}
+
+/** Whether the newest message of a request is a person's own (Pi Roam puts the sender's block first). */
+export function fromPerson(text: string): boolean {
+	return /^\s*<sender kind="person"/.test(text);
+}
+
+export type ThreadGroupName = "needs" | "working" | "done" | "resolved";
+
+const GROUPS: readonly {
+	readonly name: ThreadGroupName;
+	readonly title: string;
+	readonly has: readonly ThreadStatus[];
+}[] = [
+	{ name: "needs", title: "Needs you", has: ["needs"] },
+	{ name: "working", title: "Working", has: ["working"] },
+	{ name: "done", title: "Done", has: ["done", "stopped"] },
+	{ name: "resolved", title: "Resolved", has: ["resolved"] },
+];
+
+/** A project's threads in their groups, newest first in each, empty groups left out. */
+export function threadGroups<T extends Pick<ThreadFields, "status" | "updatedAt">>(threads: readonly T[]) {
+	return GROUPS.map(({ name, title, has }) => ({
+		name,
+		title,
+		threads: threads.filter((one) => has.includes(one.status)).sort((a, b) => b.updatedAt - a.updatedAt),
+	})).filter((group) => group.threads.length > 0);
+}
+
+/** The one line under a thread's title: what it does now, else the start of its report. */
+export function threadLine(thread: Pick<ThreadFields, "status" | "doing" | "report">): string {
+	if (thread.status === "working") return thread.doing !== "" ? thread.doing : "Starting…";
+	const first = plain(thread.report)
+		.split("\n")
+		.map((line) => line.trim())
+		.find((line) => line !== "");
+	if (first !== undefined) return first;
+	return thread.status === "stopped" ? "Stopped" : "";
+}
+
+/** "2 working · 1 needs you", or when it was last active. */
+export function projectLine(
+	threads: readonly Pick<ThreadFields, "status">[],
+	activityAt: number,
+	now = Date.now(),
+): string {
+	const working = threads.filter((one) => one.status === "working").length;
+	const needs = threads.filter((one) => one.status === "needs").length;
+	const parts = [
+		working > 0 ? `${working} working` : "",
+		needs > 0 ? `${needs} ${needs === 1 ? "needs" : "need"} you` : "",
+	].filter((part) => part !== "");
+	if (parts.length > 0) return parts.join(" · ");
+	const age = ago(activityAt, now);
+	return age === "now" ? "Active now" : `Active ${age} ago`;
+}
