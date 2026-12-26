@@ -3,9 +3,11 @@
 import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
-import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { firstOffered, ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
 import type { Automation, AutomationInput, Every } from "../../contract.ts";
+import { MODEL_KEY, preferredModel, storedModel } from "../../domain/model-choice.ts";
 import { inWords, upcomingOf } from "../../domain/schedule.ts";
 import { ago, nameOf, titleOf } from "../../domain/task-view.ts";
 import styles from "../app.module.css";
@@ -33,12 +35,24 @@ const dateText = (at: number) =>
 		minute: "2-digit",
 	});
 
-export function AutomationsPage({
+export function AutomationsPage(props: {
+	readonly place: WorkspaceId;
+	readonly projects: readonly string[];
+	readonly go: Go;
+}) {
+	const workspace = useWorkspaceId(props.place);
+	// Session defaults are held by the place's real id (Global's by Pi's id, never its `""` alias).
+	return workspace === undefined ? null : <AutomationsAt {...props} workspace={workspace} />;
+}
+
+function AutomationsAt({
 	place,
+	workspace,
 	projects,
 	go,
 }: {
 	readonly place: WorkspaceId;
+	readonly workspace: WorkspaceId;
 	readonly projects: readonly string[];
 	readonly go: Go;
 }) {
@@ -50,8 +64,26 @@ export function AutomationsPage({
 	const [every, setEvery] = useState<Every>("day");
 	const [hours, setHours] = useState(6);
 	const [at, setAt] = useState("09:00");
-	const [model, setModel] = useState<ModelChoice | null>(null);
-	const offered = useSessionModels(useWorkspaceId(place), "new");
+	// Untouched (`undefined`), the model shown is the default (`preferredModel`, else the first offered); a pick here, or
+	// "No model", replaces it. Editing an automation starts from its saved model.
+	const [picked, setPicked] = useState<ModelChoice | null | undefined>(undefined);
+	// The model picked here last time, remembered on this device. Kept in state too, so a form reset to its untouched
+	// default (`picked` `undefined`) starts from the pick just made, not only the one read at mount.
+	const [last, setLast] = useState<ModelChoice | null>(() => storedModel(localStorage.getItem(MODEL_KEY)));
+	const choose = (choice: ModelChoice | null) => {
+		setPicked(choice);
+		if (choice !== null) {
+			setLast(choice);
+			localStorage.setItem(MODEL_KEY, JSON.stringify(choice));
+		}
+	};
+	const offered = useSessionModels(workspace, "new");
+	const models = offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : [];
+	const nearest = useNearestDefaults(workspace);
+	const defaultModel = nearest.kind === "ready" ? (nearest.defaults?.model ?? null) : null;
+	// What the picker shows and an automation saves: the default model, else the one picked last time, else the first
+	// offered.
+	const model = picked === undefined ? (preferredModel(models, defaultModel, last) ?? firstOffered(models)) : picked;
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const repository = typed ?? projects[0] ?? "";
 
@@ -72,7 +104,7 @@ export function AutomationsPage({
 		setEvery("day");
 		setHours(6);
 		setAt("09:00");
-		setModel(null);
+		setPicked(undefined);
 	};
 
 	const startEdit = (one: Automation) => {
@@ -82,7 +114,7 @@ export function AutomationsPage({
 		setEvery(one.every);
 		setHours(one.hours);
 		setAt(one.at);
-		setModel(one.model);
+		setPicked(one.model);
 	};
 
 	const submit = async () => {
@@ -234,9 +266,9 @@ export function AutomationsPage({
 					<div className={styles.bar}>
 						<ModelPicker
 							addProvidersAt={PI_WORKSPACE}
-							models={offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : []}
-							onChange={setModel}
-							onNone={() => setModel(null)}
+							models={models}
+							onChange={choose}
+							onNone={() => setPicked(null)}
 							value={model}
 							variant="ghost"
 						/>

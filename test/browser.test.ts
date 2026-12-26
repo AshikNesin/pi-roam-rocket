@@ -15,11 +15,17 @@ import {
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type SessionId,
+	type ThingId,
+	ThingsList,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { makeThing, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	BROWSER_SKIP,
 	DESKTOP,
+	ids,
 	owner as machineOwner,
 	openPage,
 	PHONE,
@@ -29,7 +35,8 @@ import {
 	TEST_PLACES,
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
-import { MergeRequest, QuestionRequest, RocketRemote } from "../src/contract.ts";
+import { MergeRequest, QuestionRequest, RocketRemote, TaskKind } from "../src/contract.ts";
+import { RocketStore } from "../src/server/store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PR = "https://github.com/acme/shop/pull/7";
@@ -1126,6 +1133,187 @@ it(
 			await browser.click(`[data-rocket-switch-app="pi.coding.app"]`);
 			await browser.wait(`new URLSearchParams(location.search).get("app") === "pi.coding.app"`);
 			await browser.wait(`document.querySelector("[data-rocket-app]") === null`);
+
+			const errors = browser.errors.filter((line) => !line.includes("reads "));
+			assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
+		} finally {
+			await page.close(context);
+		}
+	},
+);
+
+it(
+	"selects the default model in the composer's picker, else the model picked last time, else the first offered",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const page = await openPage(
+			{ plugins: [ROOT], shipped: [faux, places], builtIn, as: machineOwner, viewport: DESKTOP },
+			context,
+		);
+		try {
+			const { browser, server } = page;
+			const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+			const provider = await testModelProvider(server, { workspace: pi, by: page.as, script: ["Ok."] }, context);
+			const first: ModelChoice = { provider, model: ids.model("faux-1"), thinking: "medium" };
+			const chosen: ModelChoice = { provider, model: ids.model("faux-thinking"), thinking: "low" };
+			// A project in the place, so the automation form has a repository to save.
+			await server.host.root(async (ctx) => {
+				await makeThing(
+					await ctx.get(Things, {}),
+					TaskKind,
+					{
+						workspace: pi,
+						name: "Seed project",
+						input: { goal: "Seed a project.", repository: "acme/shop", model: chosen },
+						by: { kind: "person", person: page.as.person },
+					},
+					ctx,
+				);
+			}, context);
+			// Pi Roam's session defaults' model, changed in place on its one Session defaults thing (null clears it).
+			const setDefault = (model: ModelChoice | null) =>
+				server.host.root(async (ctx) => {
+					const one = await ctx.get(OneThing, { kind: SessionDefaultsKind.name });
+					const thing = one.thing.value as ThingId;
+					assert.notEqual(thing, "");
+					const ref = await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing });
+					try {
+						const edit = withTicks(ref, "edit");
+						assert.notEqual(edit, undefined);
+						await edit?.setFields({ model }, ctx);
+					} finally {
+						ref.release();
+					}
+				}, context);
+			// Every task of the place with the model it stored.
+			const tasks = () =>
+				server.host.root(async (ctx) => {
+					const listed = await ctx.get(ThingsList, { workspace: pi, kind: TaskKind.name, from: "" });
+					const list = await listed.list.watch(ctx);
+					try {
+						const found: { goal: string; model: ModelChoice | null }[] = [];
+						for (const row of list.value.rows) {
+							const ref = await ctx.get(TaskKind.contract, { workspace: pi, thing: row.thing });
+							try {
+								const state = withTicks(ref, "read");
+								if (state === undefined) continue;
+								found.push({
+									goal: state.goal.value as string,
+									model: state.model.value as ModelChoice | null,
+								});
+							} finally {
+								ref.release();
+							}
+						}
+						return found;
+					} finally {
+						await list.stop();
+					}
+				}, context);
+			const waitTask = async (goal: string) => {
+				for (let i = 0; i < 200; i++) {
+					const one = (await tasks()).find((each) => each.goal === goal);
+					if (one !== undefined) return one;
+					await new Promise((resolve) => setTimeout(resolve, 50));
+				}
+				throw new Error(`no task named ${goal}`);
+			};
+			const field = "[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea";
+			const composerOpens = () => browser.settled(field);
+			const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
+			const pickerShows = (text: string) =>
+				browser.wait(
+					`document.querySelector("[data-providers-model-trigger]").textContent.includes(${JSON.stringify(text)})`,
+				);
+			const quickTask = async (goal: string) => {
+				await composerOpens();
+				if (
+					await browser.evaluate<boolean>(
+						`document.querySelector("[data-rocket-quick-mode]").ariaPressed !== "true"`,
+					)
+				)
+					await browser.click("[data-rocket-quick-mode]");
+				await browser.type(field, goal);
+				await browser.enter();
+				await shows(`[data-rocket-open]:not([data-rocket-session=""])`);
+				return waitTask(goal);
+			};
+
+			// Neither a default nor a last pick: the picker shows the first offered model (faux-1), and sends it.
+			await page.open("/?app=rocket.app");
+			await composerOpens();
+			await pickerShows("faux-1");
+			await browser.screenshot(join(SHOTS, "rocket-model-first-offered.png"));
+			assert.deepEqual(await quickTask("First task."), { goal: "First task.", model: first });
+
+			// Pi Roam's session defaults' model is the default the picker shows, with its thinking level, and sends.
+			await setDefault(chosen);
+			await page.open("/?app=rocket.app");
+			await composerOpens();
+			await pickerShows("faux-thinking");
+			await browser.wait(`document.querySelector("[data-providers-thinking]").textContent.includes("low")`);
+			await browser.screenshot(join(SHOTS, "rocket-model-default.png"));
+			assert.deepEqual(await quickTask("Default task."), { goal: "Default task.", model: chosen });
+
+			// A pick in the picker is remembered on this device.
+			await browser.click("[data-rocket-nav='home']");
+			await composerOpens();
+			await browser.click("[data-providers-model-trigger]");
+			await shows(`[data-providers-model="faux-1"]`);
+			await browser.click(`[data-providers-model="faux-1"]`);
+			await pickerShows("faux-1");
+			await browser.wait(
+				`JSON.parse(localStorage.getItem("rocket.model")).provider === ${JSON.stringify(provider)} && JSON.parse(localStorage.getItem("rocket.model")).model === "faux-1"`,
+			);
+
+			// With no default, the picker shows the model picked last time (with its thinking level) and sends it.
+			await setDefault(null);
+			await page.open("/?app=rocket.app");
+			await composerOpens();
+			await pickerShows("faux-1");
+			await browser.wait(`document.querySelector("[data-providers-thinking]") === null`);
+			await browser.screenshot(join(SHOTS, "rocket-model-last-picked.png"));
+			assert.deepEqual(await quickTask("Last task."), {
+				goal: "Last task.",
+				model: { ...chosen, model: ids.model("faux-1") },
+			});
+
+			// The automation form: it starts on the last picked model (no default is set), and a pick followed by Add
+			// resets the form to that just-picked model, not to the one read when the page opened.
+			await browser.click(`[data-rocket-nav="settings"]`);
+			await browser.click(`[data-rocket-nav="automations"]`);
+			await browser.settled("[data-rocket-automation-goal]");
+			await pickerShows("faux-1");
+			await browser.click("[data-providers-model-trigger]");
+			await shows(`[data-providers-model="faux-thinking"]`);
+			await browser.click(`[data-providers-model="faux-thinking"]`);
+			await pickerShows("faux-thinking");
+			await browser.type("[data-rocket-automation-goal]", "Check deps.");
+			await browser.click("[data-rocket-automation-add]");
+			await shows(`[data-rocket-automations="1"]`);
+			await browser.wait(`document.querySelector("[data-rocket-automation-goal]").value === ""`);
+			await pickerShows("faux-thinking");
+			await browser.screenshot(join(SHOTS, "rocket-model-automation-after-add.png"));
+			assert.deepEqual(
+				await server.host.root(async (ctx) => {
+					const store = await ctx.get(RocketStore, {});
+					return store.automations.value.map((one) => ({ goal: one.goal, model: one.model }));
+				}, context),
+				[{ goal: "Check deps.", model: chosen }],
+			);
+			// Editing starts from the automation's model; a pick then Cancel resets to that pick too.
+			await browser.click("[data-rocket-automation-edit]");
+			await browser.wait(`document.querySelector("[data-rocket-automation-add]").textContent.trim() === "Save"`);
+			await pickerShows("faux-thinking");
+			await browser.click("[data-providers-model-trigger]");
+			await shows(`[data-providers-model="faux-1"]`);
+			await browser.click(`[data-providers-model="faux-1"]`);
+			await pickerShows("faux-1");
+			await browser.evaluate(
+				`[...document.querySelectorAll("button")].find((each) => each.textContent.trim() === "Cancel").click()`,
+			);
+			await browser.wait(`document.querySelector("[data-rocket-automation-add]").textContent.trim() === "Add"`);
+			await pickerShows("faux-1");
 
 			const errors = browser.errors.filter((line) => !line.includes("reads "));
 			assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);

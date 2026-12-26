@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-rocket",
-	"version": "2.24.1",
+	"version": "2.24.2",
 	"type": "module",
 	"exports": {
 		"./contract": "./src/contract.ts"

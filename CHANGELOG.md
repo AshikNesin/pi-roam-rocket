@@ -1,3 +1,9 @@
+## [2.24.2]
+
+- The composer's and the automation form's model picker start on Pi Roam's default model (Session defaults) when it is
+  offered, else on the model picked last on this device, else on the first offered model. They used to say "Choose a
+  model" while a task ran with the default. What the picker shows is what a task sends, and a pick is remembered.
+
 ## [2.24.1]
 
 - A place with no projects handles its first one: the add-project picker stays inside the window and opens a typed
