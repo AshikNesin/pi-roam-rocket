@@ -1,4 +1,4 @@
-// Command palette: jump to any page, task, or project composer via `/`, Cmd+K, or Ctrl+K.
+// Command palette: jump to any page, task, or repository composer via `/`, Cmd+K, or Ctrl+K.
 // Uses unified `standOf` and `labelOf` from `src/domain/task-view.ts` so labels and status match the rest of Rocket.
 
 import { type ComponentType, useMemo, useState } from "react";
@@ -29,7 +29,6 @@ const PAGES: readonly (readonly [View, string])[] = [
 	["stats", "Stats"],
 	["api", "API"],
 	["projects", "Projects"],
-	["repositories", "Repositories"],
 	["notifications", "Notifications"],
 	["login", "Login"],
 	["settings", "Settings"],
@@ -41,14 +40,14 @@ const MAX_SHOWN = 50;
 export function Palette({
 	apps,
 	tasks,
-	projects,
+	repositories,
 	go,
 	compose,
 	close,
 }: {
 	readonly apps: readonly SwitchableApp[];
 	readonly tasks: readonly Task[];
-	readonly projects: readonly string[];
+	readonly repositories: readonly string[];
 	readonly go: Go;
 	readonly compose: (repository: string | null) => void;
 	readonly close: () => void;
@@ -59,7 +58,7 @@ export function Palette({
 	const all = useMemo<readonly Command[]>(
 		() => [
 			{ id: "new", group: "New task", label: "New task", hint: "N", run: () => compose(null) },
-			...projects.map((repository) => ({
+			...repositories.map((repository) => ({
 				id: `new:${repository}`,
 				group: "New task" as const,
 				label: `New task in ${nameOf(repository)}`,
@@ -98,7 +97,7 @@ export function Palette({
 					run: () => go({ view: "home", task: task.id }),
 				})),
 		],
-		[apps, tasks, projects, go, compose],
+		[apps, tasks, repositories, go, compose],
 	);
 
 	const shown = useMemo(

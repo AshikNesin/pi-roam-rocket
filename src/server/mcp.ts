@@ -11,9 +11,7 @@ export type Operation =
 	| "tasks.stop"
 	| "stats"
 	| "automations.list"
-	| "automations.run"
-	| "projects.list"
-	| "projects.set";
+	| "automations.run";
 
 type Shape = Readonly<Record<string, { readonly type: "string" | "boolean"; readonly description: string }>>;
 type Tool = {
@@ -36,7 +34,7 @@ export const TOOLS: readonly Tool[] = [
 		description:
 			"Lists Rocket's tasks, newest first, with their status, pull request and what each last said. `waiting: true` means a task is waiting on a person's answer.",
 		properties: {
-			repository: { type: "string", description: 'Only this project\'s tasks (owner/name; "" for Scratch).' },
+			repository: { type: "string", description: 'Only this repository\'s tasks (owner/name; "" for none).' },
 		},
 		required: [],
 	},
@@ -94,26 +92,6 @@ export const TOOLS: readonly Tool[] = [
 		description: "What Rocket did and spent: tasks started and merged, how many passed review first time, cost.",
 		properties: {},
 		required: [],
-	},
-	{
-		name: "list_projects",
-		does: "projects.list",
-		scope: "read",
-		description: "Lists the projects (repositories worked in, and Scratch) with their standing instructions.",
-		properties: {},
-		required: [],
-	},
-	{
-		name: "set_project_instructions",
-		does: "projects.set",
-		scope: "write",
-		description:
-			"Sets the standing instructions every new task in a project is given besides its goal. Empty instructions remove them.",
-		properties: {
-			repository: { type: "string", description: 'The project, as owner/name ("" for Scratch).' },
-			instructions: { type: "string", description: "The instructions, at most 16,000 characters." },
-		},
-		required: ["repository", "instructions"],
 	},
 	{
 		name: "list_automations",

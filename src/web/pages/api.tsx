@@ -10,14 +10,12 @@ import { useAdmin } from "../hooks/use-admin.ts";
 import { SettingsPage } from "./settings-page.tsx";
 
 const ENDPOINTS = [
-	["GET", "/tasks", "The tasks, newest first; ?repository=owner/name for one project's"],
+	["GET", "/tasks", "The tasks, newest first; ?repository=owner/name for one repository's"],
 	["POST", "/tasks", "Start a task: { goal, repository, quick }"],
 	["GET", "/tasks/:id", "One task"],
 	["POST", "/tasks/:id/reply", "Answer a task, request changes, or resume: { text }"],
 	["POST", "/tasks/:id/merge", "Merge a ready task; close a quick one"],
 	["POST", "/tasks/:id/stop", "Stop a task"],
-	["GET", "/projects", "The projects and their instructions"],
-	["POST", "/projects", "Set a project's instructions: { repository, instructions }"],
 	["GET", "/stats", "What the factory did and spent"],
 	["GET", "/automations", "The automations"],
 	["POST", "/automations/:id/run", "Run an automation now"],

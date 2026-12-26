@@ -37,7 +37,7 @@ const dateText = (at: number) =>
 
 export function AutomationsPage(props: {
 	readonly place: WorkspaceId;
-	readonly projects: readonly string[];
+	readonly repositories: readonly string[];
 	readonly go: Go;
 }) {
 	const workspace = useWorkspaceId(props.place);
@@ -48,12 +48,12 @@ export function AutomationsPage(props: {
 function AutomationsAt({
 	place,
 	workspace,
-	projects,
+	repositories,
 	go,
 }: {
 	readonly place: WorkspaceId;
 	readonly workspace: WorkspaceId;
-	readonly projects: readonly string[];
+	readonly repositories: readonly string[];
 	readonly go: Go;
 }) {
 	const admin = useAdmin();
@@ -85,7 +85,7 @@ function AutomationsAt({
 	// offered.
 	const model = picked === undefined ? (preferredModel(models, defaultModel, last) ?? firstOffered(models)) : picked;
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-	const repository = typed ?? projects[0] ?? "";
+	const repository = typed ?? repositories[0] ?? "";
 
 	if (admin.data === undefined || admin.plain === undefined) {
 		return <SettingsPage lede={admin.wait ?? ""} title="Automations" />;
@@ -279,7 +279,7 @@ function AutomationsAt({
 						In
 						<RepoPicker
 							className={styles.field}
-							known={projects}
+							known={repositories}
 							name="automation-repo"
 							onChange={setTyped}
 							value={repository}

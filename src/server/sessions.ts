@@ -155,7 +155,6 @@ export async function withTask<T>(
 	fn: (
 		task: TaskFields & Mode,
 		set: (change: TaskChange) => Promise<null>,
-		brief: () => Promise<string>,
 		prove: (entry: Omit<ProofEntry, "at">) => Promise<null>,
 	) => Promise<T>,
 ): Promise<T> {
@@ -168,7 +167,6 @@ export async function withTask<T>(
 		return await fn(
 			{ ...task, quick: read.quick.value },
 			(change) => ops.set(change, root),
-			() => ops.brief({}, root),
 			(entry) => ops.prove({ ...entry, at: Date.now() }, root),
 		);
 	} finally {

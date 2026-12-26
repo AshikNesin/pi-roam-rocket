@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { TaskKind } from "../contract.ts";
 import { statsOf } from "../domain/stats.ts";
-import { repositoryOf, titleOf } from "../domain/task-view.ts";
+import { titleOf } from "../domain/task-view.ts";
 import { VERSION } from "../domain/update.ts";
 import { rocketPlugin } from "../plugin.ts";
 import { answerMcp, type Operation } from "./mcp.ts";
@@ -32,8 +32,6 @@ const ENDPOINTS = [
 	["POST", "/tasks/:id/merge", "write"],
 	["POST", "/tasks/:id/stop", "write"],
 	["POST", "/tasks/:id/reply", "write"],
-	["GET", "/projects", "read"],
-	["POST", "/projects", "write"],
 	["POST", "/mcp", "read"],
 	["GET", "/stats", "read"],
 	["GET", "/automations", "read"],
@@ -127,33 +125,6 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 						case "tasks.stop":
 							await actOnTask(root, workspace, task, does === "tasks.merge" ? "merge" : "stop");
 							return snapshot(root, workspace, task);
-						case "projects.list": {
-							const tasks = await snapshots(root, workspace);
-							const saved = store.projects.value;
-							const names = new Map<string, string>();
-							for (const name of [...tasks.map((one) => one.repository), ...saved.map((one) => one.repository)])
-								if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
-							return [...names].map(([lower, repository]) => {
-								const own = tasks.filter((one) => one.repository.toLowerCase() === lower);
-								return {
-									repository,
-									instructions:
-										saved.find((one) => one.repository.toLowerCase() === lower)?.instructions ?? "",
-									tasks: own.length,
-									waiting: own.filter((one) => one.waiting || one.status === "ready").length,
-								};
-							});
-						}
-						case "projects.set": {
-							if (typeof args.repository !== "string" || typeof args.instructions !== "string")
-								throw invalid("args", "rocket: give { repository, instructions }");
-							const repository = args.repository.trim() === "" ? "" : repositoryOf(args.repository);
-							if (repository === undefined) throw invalid("args", "rocket: name the repository as owner/name");
-							if (args.instructions.length > 16000)
-								throw invalid("args", "rocket: instructions are at most 16,000 characters");
-							await store.putProject({ repository, instructions: args.instructions }, root);
-							return { repository, instructions: args.instructions.trim() };
-						}
 						case "automations.list":
 							return store.automations.value.filter((one) => one.workspace === key.workspace);
 						case "automations.run": {
@@ -191,10 +162,6 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 						return jsonAnswer(200, { data: await run("tasks.stop", args) });
 					case "POST /tasks/:id/reply":
 						return jsonAnswer(200, { data: await run("tasks.reply", args) });
-					case "GET /projects":
-						return jsonAnswer(200, { data: await run("projects.list", {}) });
-					case "POST /projects":
-						return jsonAnswer(200, { data: await run("projects.set", args) });
 					case "GET /automations":
 						return jsonAnswer(200, { data: await run("automations.list", {}) });
 					default:

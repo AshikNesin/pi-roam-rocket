@@ -12,18 +12,11 @@ import { rank } from "../src/domain/rank.ts";
 import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/schedule.ts";
 import { statsOf } from "../src/domain/stats.ts";
 import { askAgain, countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../src/domain/status.ts";
-import {
-	hasActiveSession,
-	labelOf,
-	projectThreadGroups,
-	repositoryOf,
-	standOf,
-	type ThreadSummary,
-	threadSubtitle,
-} from "../src/domain/task-view.ts";
+import { labelOf, repositoryOf, standOf } from "../src/domain/task-view.ts";
 import { isNewer, rocketIn, VERSION, versionIn, wayOf } from "../src/domain/update.ts";
 import { plain } from "../src/domain/words.ts";
 import { checksOf, parsePr, sameCommit } from "../src/server/github.ts";
+import { rocketRoute } from "../src/web/route.ts";
 
 const PR = "https://github.com/acme/shop/pull/7";
 
@@ -320,7 +313,7 @@ it("knows its version from plugin.json, whether another is newer, and how each i
 	assert.equal(wayOf(rocketIn([])).kind, "command");
 });
 
-it("normalizes repositories, classifies stands consistently, and groups project threads", () => {
+it("normalizes repositories and classifies stands consistently", () => {
 	assert.equal(repositoryOf("https://github.com/acme/shop.git"), "acme/shop");
 	assert.equal(repositoryOf("acme/shop/"), "acme/shop");
 	assert.equal(repositoryOf("not-a-repo"), undefined);
@@ -332,71 +325,24 @@ it("normalizes repositories, classifies stands consistently, and groups project 
 	assert.equal(labelOf({ status: "working", waiting: true, quick: true }), "Your turn");
 	assert.equal(labelOf({ status: "merged", waiting: false, quick: true }), "Done");
 	assert.equal(labelOf({ status: "working", waiting: true, quick: false }), "Waiting on you");
+});
 
-	const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSummary & { readonly id: string } => ({
-		id,
-		status: "working",
-		waiting: false,
-		session: "sess-1",
-		reviewer: "",
-		doing: "",
-		note: "",
-		said: "",
-		round: 0,
-		quick: false,
-		proof: [],
-		...over,
+it("sends old /p/<owner>/<name> and /p/scratch links to Home or their task", () => {
+	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop"]), { value: { view: "home", task: null }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["p", "scratch"]), { value: { view: "home", task: null }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop", "t", "task-1"]), {
+		value: { view: "home", task: "task-1" },
+		inner: [],
 	});
-	const ready = thread("ready", {
-		status: "ready",
-		proof: [
-			{
-				by: "reviewer",
-				at: 1,
-				round: 1,
-				pass: true,
-				commit: "abc",
-				checked: [],
-				seen: [],
-				untested: "",
-				findings: "",
-				github: [{ name: "test", state: "SUCCESS", url: "" }],
-			},
-		],
+	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop", "t", "task-1", "diff"]), {
+		value: { view: "home", task: "task-1", tab: "diff" },
+		inner: [],
 	});
-	const working = thread("working", { status: "working", doing: "Running npm test" });
-	const reviewing = thread("reviewing", { status: "reviewing", reviewer: "rev-1", round: 2 });
-	const waiting = thread("waiting", { status: "working", waiting: true, said: "**Which** provider?\nMore details." });
-	const stopped = thread("stopped", { status: "stopped", session: "", note: "Stopped by person." });
-	const merged = thread("merged", { status: "merged", doing: "Old activity", note: "Old note" });
-
-	const groups = projectThreadGroups([merged, stopped, waiting, reviewing, working, ready]);
-	assert.deepEqual(
-		groups.map((group) => [group.key, group.title, group.tasks.map((task) => task.id)]),
-		[
-			["ready", "Ready for review", ["ready"]],
-			["working", "Working", ["reviewing", "working"]],
-			["idle", "Idle", ["stopped", "waiting"]],
-			["resolved", "Resolved", ["merged"]],
-		],
-	);
-	assert.deepEqual(
-		projectThreadGroups([working]).map((group) => group.key),
-		["working"],
-	);
-
-	assert.deepEqual(threadSubtitle(ready), { text: "Checks green · review passed", live: false });
-	assert.deepEqual(threadSubtitle(working), { text: "Running npm test", live: true });
-	assert.deepEqual(threadSubtitle(reviewing), { text: "In review · round 2", live: false });
-	assert.deepEqual(threadSubtitle(waiting), { text: "Which provider?", live: false });
-	assert.deepEqual(threadSubtitle(stopped), { text: "Stopped by person.", live: false });
-	assert.equal(threadSubtitle(merged), null);
-
-	assert.equal(hasActiveSession(working), true);
-	assert.equal(hasActiveSession(reviewing), true);
-	assert.equal(hasActiveSession(waiting), true);
-	assert.equal(hasActiveSession(ready), false);
-	assert.equal(hasActiveSession(stopped), false);
-	assert.equal(hasActiveSession(merged), false);
-	assert.equal(hasActiveSession(thread("no-session", { status: "working", session: "" })), false);
+	assert.deepEqual(rocketRoute.parse(["p", "scratch", "t", "task-2"]), {
+		value: { view: "home", task: "task-2" },
+		inner: [],
+	});
+	assert.equal(rocketRoute.parse(["repositories"]), undefined);
+	assert.deepEqual(rocketRoute.format({ view: "home", task: null }), []);
+	assert.deepEqual(rocketRoute.format({ view: "home", task: "task-1", tab: "proof" }), ["t", "task-1", "proof"]);
 });

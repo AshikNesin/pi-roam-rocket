@@ -236,7 +236,8 @@ export function serveTaskKind(host: FacetHost<PiRoamPrincipal>, tracker: Session
 					return null;
 				},
 
-				brief: (_args, ctx) => store.instructions({ repository: info.value.value.repository }, ctx),
+				// Kept for TaskKind v7–v9 contract compatibility now that per-repository instructions are gone.
+				brief: async () => "",
 
 				set: async (change, ctx) => {
 					const given = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
@@ -275,13 +276,10 @@ export function serveTaskKind(host: FacetHost<PiRoamPrincipal>, tracker: Session
 			await How.start(thing, { quick }, ctx);
 		},
 		made: async ({ thing, workspace }, ctx) => {
-			await withTask(ctx, workspace, thing, async (task, set, brief) => {
+			await withTask(ctx, workspace, thing, async (task, set) => {
 				if (task.session !== "") return;
 				try {
-					const standing = await brief().catch(() => "");
-					const prompt = `${task.quick ? quickPrompt(task) : builderPrompt(task)}${
-						standing === "" ? "" : `\n\nThis project's standing instructions, from its person:\n${standing}`
-					}`;
+					const prompt = task.quick ? quickPrompt(task) : builderPrompt(task);
 					await startSession(ctx, tracker, workspace, task, titleOf(task.goal), prompt, (session) =>
 						set({ session }),
 					);

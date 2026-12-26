@@ -65,16 +65,6 @@ optional.
 
 ![Quick task](docs/screenshots/quick-task.webp)
 
-## Projects
-
-A project is a repository you have tasks in. Its page has the composer or the open thread's chat, and beside it the
-project's threads, grouped as ready, working, idle and resolved.
-
-![Project](docs/screenshots/project.webp)
-
-**Instructions** are written once per project: how to run and test it, conventions, what to leave alone. Every new task
-in the project gets them. The agent still reads the repository's own `AGENTS.md` or `CLAUDE.md`.
-
 ## When a task needs you
 
 A task needs you when it is ready to merge, when it stopped, or when its agent asked something. Answer on the task or
@@ -95,7 +85,7 @@ You find out from:
 | --- | --- |
 | **Inbox** | What waits for you, and what is closed. The same requests as Pi Roam's own Inbox. |
 | **Board** | Every task in a column by state. |
-| **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any task, page or project. `N` starts a new task. |
+| **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any task or page. `N` starts a new task. |
 | **Automations** | Tasks that start on a schedule. |
 | **Stats** | Tasks, merges, time to merge, tokens and cost. |
 | **Appearance** | System, Light or Dark. |
@@ -114,8 +104,8 @@ Automations, Stats, Appearance, Notifications and Login are under **Settings**, 
     <td width="50%"><b>Stats</b><br><br><img src="docs/screenshots/stats.webp" alt="Stats"></td>
   </tr>
   <tr>
-    <td width="50%"><b>Project instructions</b><br><br><img src="docs/screenshots/instructions.webp" alt="Project instructions"></td>
     <td width="50%"><b>Command palette</b><br><br><img src="docs/screenshots/palette.webp" alt="Command palette"></td>
+    <td width="50%"></td>
   </tr>
 </table>
 
@@ -132,9 +122,8 @@ Rocket has an HTTP API and an MCP server, so scripts and other agents can start 
 ## Limits
 
 - GitHub only, through `gh`.
-- A project is one repository.
-- Each task is its own conversation. Only the project's instructions carry over, and only to new tasks.
-- Only the Pi's owner can edit instructions, automations, API keys and Pushover, and install updates.
+- Each task is its own conversation.
+- Only the Pi's owner can edit automations, API keys and Pushover, and install updates.
 
 ## More
 
