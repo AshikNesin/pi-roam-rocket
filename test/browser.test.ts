@@ -177,13 +177,13 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
 		await browser.screenshot(join(SHOTS, "rocket-2-working.png"));
 
-		// The builder is told its goal once, in its prompt: on the page it stands there and in the two titles.
+		// The builder is told its goal once, in its prompt: on the page it stands there and in the task's title.
 		await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("How to work")`);
 		await new Promise((resolve) => setTimeout(resolve, 1500));
 		const told = await browser.evaluate<number>(
 			`document.querySelector("[data-rocket-open]").innerText.split("A retried webhook never charges twice.").length - 1`,
 		);
-		assert.equal(told, 3);
+		assert.equal(told, 2);
 
 		const builder = (await sessionOf("session")).result.value;
 		// What the builder's model spent shows on the task.

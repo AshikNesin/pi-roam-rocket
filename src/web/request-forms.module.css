@@ -53,7 +53,7 @@
 
 .checkHow {
 	font-family: var(--semantic-font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-	font-size: 0.75rem;
+	font-size: 0.8125rem;
 	color: var(--semantic-color-text-secondary);
 	word-break: break-word;
 }

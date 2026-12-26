@@ -1,4 +1,4 @@
-// Open task page: header with PR chip, usage, tabs (Chat, Reviewer when active, Diff, Proof), inline Request changes
+// Open task page: header with what the agent is doing, PR chip, usage, tabs (Chat, Reviewer when active, Diff, Proof), inline Request changes
 // on ready tasks, inline Reply on both waiting and stopped tasks, and Merge / Done / Stop actions.
 
 import type { SessionId } from "@earendil-works/pi-roam/v1";
@@ -6,7 +6,7 @@ import { ArrowUpwardIcon, ErrorLine, useComponent } from "@earendil-works/pi-roa
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { useState } from "react";
 import { costText, tokensText } from "../../domain/stats.ts";
-import { isMoving, labelOf, standOf, titleOf } from "../../domain/task-view.ts";
+import { labelOf, standOf, titleOf } from "../../domain/task-view.ts";
 import styles from "../app.module.css";
 import { Avatar } from "../components/avatar.tsx";
 import { Doing } from "../components/doing.tsx";
@@ -110,6 +110,7 @@ export function TaskPage({
 						{labelOf(task)}
 						{task.status === "working" && task.round > 0 ? ` · fixing review round ${task.round}` : ""}
 					</span>
+					<Doing task={task} />
 					<Avatar repository={task.repository} />
 					<span className={styles.repoName}>{task.repository}</span>
 					<PullChip task={task} />
@@ -205,12 +206,6 @@ export function TaskPage({
 					</button>
 				) : null}
 			</header>
-
-			{isMoving(task) && task.doing !== "" ? (
-				<p className={styles.now}>
-					<Doing task={task} />
-				</p>
-			) : null}
 
 			{askingChanges && task.status === "ready" && canEdit ? (
 				<div className={styles.note} data-rocket-task-changes-box="">

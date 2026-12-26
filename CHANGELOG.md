@@ -1,3 +1,15 @@
+## [2.25.0]
+
+- A darker, calmer look in dark mode, after a cloud agent's console: neutral greys a step apart, the sidebar and stage
+  flush with a hairline between them, text dimmed by opacity instead of tint, and the system typeface throughout.
+- Easier to read: nothing below 12px, 14px for most text and 13px for what is secondary.
+- A task's conversation is cleaner: one title (Pi Roam's second one over it is gone), no separate tab row, the prompt
+  in a soft rounded bubble, notices as quiet tinted cards, a rounded composer with a filled send, and what the agent
+  is doing shown in the task's header.
+- A task's header wraps its actions below the title when room is short, instead of hiding the title.
+- The pull request chip in a task's header is one pill in its status's colour; its number no longer took the link
+  colour.
+
 ## [2.24.2]
 
 - The composer's and the automation form's model picker start on Pi Roam's default model (Session defaults) when it is
