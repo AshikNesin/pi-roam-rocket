@@ -425,6 +425,7 @@ it("reviews a thread, shows its proof, and merges it from its view", OPTIONS, as
 	await browser.wait(`location.pathname.endsWith("/diff")`);
 	await browser.click(`[data-rocket-thread-tab="proof"]`);
 	await shows("[data-rocket-proofs]");
+	await browser.wait(`location.pathname.endsWith("/proof")`);
 
 	// Its reviewer objects: merging takes a second word.
 	await shows(`${PANE} [data-rocket-pull-status="open"]`);
@@ -445,7 +446,6 @@ it("reviews a thread, shows its proof, and merges it from its view", OPTIONS, as
 	await browser.click(`[data-rocket-thread-tab="proof"]`);
 	await shows(`[data-rocket-proof="reviewer"][data-rocket-proof-pass="true"]`);
 	assert.equal(await entries(), "reviewertrue,threadtrue,reviewerfalse,threadtrue");
-	// The coordinator hears of it when the reviewer's turn ends; merged in the moment before, it would hear nothing.
 	await says(CHAT, "merge it when you like");
 	await browser.click("[data-rocket-thread-merge]");
 	await shows(`${PANE} [data-rocket-thread-open="resolved"][data-rocket-thread-stand="merged"]`);
@@ -567,9 +567,9 @@ it("draws what the coordinator merged, and never a refusal as a merge", OPTIONS,
 	await browser.enter();
 	await shows(`${CHAT} [data-rocket-chip="merged"]`);
 	await says(CHAT, "Merged.");
-	// The first call was refused, and no line claims it merged anything: the thread's own state says that.
+	// Each call says what came of it: the first was refused, and stays so.
 	await browser.wait(
-		`[...document.querySelectorAll("${CHAT} [data-rocket-chip]")].filter((one) => one.innerText.startsWith("Asked to merge")).length === 2`,
+		`[...document.querySelectorAll("${CHAT} [data-rocket-chip]")].map((one) => one.innerText.split(/[:\\s]/)[0]).filter((one) => one === "Not" || one === "Merged").slice(-2).join() === "Not,Merged"`,
 	);
 	await shot("23-merged-in-chat");
 	assert.equal(browser.errors.join("\n"), "");

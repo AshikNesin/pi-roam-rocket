@@ -40,6 +40,7 @@ import {
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { PullRead, ToolAnswer } from "../contract.ts";
 import {
+	mergedText,
 	mergeSuggestions,
 	NO_CHANGES,
 	reportText,
@@ -576,6 +577,14 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 				await how.update((now) => ({ ...now, merged: true }), ctx);
 				if (state.value.value.status !== "working") await change({ status: "resolved", doing: "" }, ctx);
 			};
+			/**
+			 * Tells the coordinator of a merge it did not make itself. On the server's own time, and never in the way of
+			 * the merge: that is done, whether or not the coordinator can be told.
+			 */
+			const tellMerged = () =>
+				void runtime.value.host
+					.root((root) => sayMerged(root, workspace, thing), BACKGROUND_CONTEXT)
+					.catch(() => {});
 			return {
 				...members(EMPTY_THREAD, self as never, state.value),
 				...members(EMPTY_THREAD_HOW, self as never, how.value),
@@ -586,7 +595,10 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 					try {
 						const view = await prView(pr.repository, pr.number);
 						// Merged on GitHub itself: known here the first time anyone looks.
-						if (view.status === "merged" && !how.value.value.merged) await isMerged(ctx);
+						if (view.status === "merged" && !how.value.value.merged) {
+							await isMerged(ctx);
+							tellMerged();
+						}
 						const { number, title, url, status, checks } = view;
 						return { kind: "read", number, title, url, status, ...checks };
 					} catch {
@@ -599,6 +611,7 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 						throw invalid("args", "rocket: the thread is still working on it");
 					await mergeThread({ ...state.value.value, ...how.value.value });
 					await isMerged(ctx);
+					if (ctx.principal?.kind === "person") tellMerged();
 					return null;
 				},
 				track: ({ proof, ...given }, ctx) =>
@@ -746,9 +759,9 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 		const settleNow = async (thread: string, words: string, failed: boolean) => {
 			const one = owed.get(thread);
 			if (one === undefined) return;
-			const { space, since } = one;
+			const { space, since, begun = since } = one;
 			const told = await runtime.value.host.root(
-				(root) => handOver(root, space as WorkspaceId, thread, words, failed, since),
+				(root) => handOver(root, space as WorkspaceId, thread, words, failed, since, begun),
 				BACKGROUND_CONTEXT,
 			);
 			// Set to work again meanwhile, or in review now: that owes a report of its own.
@@ -799,7 +812,9 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 				return "";
 			},
 			owe: async ({ thread, space }, ctx) => {
-				const data = { thread, space, since: Math.max(Date.now(), (owed.get(thread)?.since ?? 0) + 1) };
+				const before = owed.get(thread);
+				const since = Math.max(Date.now(), (before?.since ?? 0) + 1);
+				const data = { thread, space, since, begun: before === undefined ? since : (before.begun ?? before.since) };
 				await self.tx((tx) => tx.put(table, { id: thread, data }), ctx);
 				owed.set(thread, data);
 				return null;
@@ -867,6 +882,7 @@ async function handOver(
 	words: string,
 	failed: boolean,
 	since: number,
+	begun: number,
 ): Promise<boolean> {
 	const project = (await thingsOf(root, space, ProjectKind.name))[0];
 	if (project === undefined) return true;
@@ -902,7 +918,7 @@ async function handOver(
 	const thread = { ...(await within(root, ThreadKind, space, id, async (held) => held.fields())), id };
 	return within(root, ProjectKind, space, project, async (held) => {
 		const { coordinator, suggestions, notes } = held.fields();
-		const learned = notes.filter((one) => one.from === id && one.at >= since).map((one) => one.title);
+		const learned = notes.filter((one) => one.from === id && one.at >= begun).map((one) => one.title);
 		// Offered before the coordinator is told: they are there even when its model fails.
 		await held.ops.set(
 			{
@@ -934,6 +950,34 @@ async function handOver(
 			},
 		});
 		return true;
+	});
+}
+
+/** Tells the coordinator that a thread's pull request was merged by its person, or on GitHub; placed once. */
+async function sayMerged(root: Root, space: WorkspaceId, id: string): Promise<void> {
+	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	if (project === undefined) return;
+	const thread = await within(root, ThreadKind, space, id, async (held) => held.fields());
+	await within(root, ProjectKind, space, project, async (held) => {
+		const { coordinator, suggestions } = held.fields();
+		await held.ops.set({ activityAt: Date.now(), suggestions: suggestions.filter((one) => one.thread !== id) }, root);
+		if (coordinator === "") return;
+		await send(root, coordinator, mergedText({ ...thread, id }), {
+			from: { as: "Thread" },
+			requestId: `rocket:merged:${id}:${thread.pr}`,
+			entry: {
+				kind: ReportEntry.kind,
+				data: {
+					thread: id,
+					title: thread.title,
+					status: thread.status,
+					summary: "",
+					changes: NO_CHANGES,
+					pr: thread.pr,
+					merged: true,
+				},
+			},
+		});
 	});
 }
 

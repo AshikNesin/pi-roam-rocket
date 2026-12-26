@@ -187,6 +187,16 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 
 const THREAD = str({ min: 1, max: 128 });
 
+/** Whether a call was taken, kept with it: a settled script drops the answer, and the chat must not claim more. */
+const takenOf = (input: object, outcome: { readonly structuredOutput?: unknown } | undefined): JsonObject => {
+	const ok = (outcome?.structuredOutput as { readonly ok?: unknown } | undefined)?.ok;
+	const thread = (input as { readonly thread?: unknown }).thread;
+	return {
+		...(typeof ok === "boolean" ? { ok } : {}),
+		...(typeof thread === "string" ? { thread } : {}),
+	};
+};
+
 /** Keeps and drops notes; given while the project's agents may write them. */
 const WRITE_NOTES: readonly HarnessTool[] = [
 	defineTool({
@@ -195,6 +205,7 @@ const WRITE_NOTES: readonly HarnessTool[] = [
 			"Keeps a note for every later session of the project. One fact a note; `title` is the fact itself, short, since titles are all the others see at first; `body` holds the rest, or is empty. Not for what the code or the instructions already say, nor for how one piece of work went. No secrets.",
 		parameters: obj({ title: str({ min: 1, max: NOTE_TITLE }), body: str({ max: NOTE_BODY }) }),
 		structuredOutputSchema: obj({ ok: bool(), message: str(), note: str() }),
+		subject: takenOf,
 		execute: async (input, _api, context) =>
 			answered(await call(context, (remote, ctx) => remote.remember(input, ctx))),
 	}),
@@ -279,6 +290,7 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 			"Merges a thread's pull request and puts the thread away. Refused, with the reason, while it is worked on or its review has not passed, and, unless the project merges by itself, in any turn your person did not start.",
 		parameters: obj({ thread: THREAD }),
 		structuredOutputSchema: ToolAnswer,
+		subject: takenOf,
 		execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.merge(input, ctx))),
 	}),
 	defineTool({

@@ -11,6 +11,7 @@ import { plain } from "../../domain/words.ts";
 import styles from "../app.module.css";
 import { type ShownPull, usePull } from "../hooks/use-pull.ts";
 import { DiffView } from "../pages/diff.tsx";
+import type { TaskTab } from "../route.ts";
 import type { Task } from "../types.ts";
 import { Conversation } from "./project-conversation.tsx";
 import { Refused } from "./refused.tsx";
@@ -84,27 +85,23 @@ const checksOf = ({ title, failing, running, passed }: ShownPull): string =>
 		.filter((part) => part !== "")
 		.join(" · ");
 
-/** What shows of a thread besides its changes, which have an address of their own. */
-type Shown = "chat" | "proof" | "reviewer";
-
 export function ThreadView({
 	thread,
 	primary,
-	diff,
-	setDiff,
+	shown,
+	show,
 	back,
 }: {
 	readonly thread: Thread;
 	/** The project's primary repository: a thread names its own only where it is another. */
 	readonly primary: string | undefined;
-	/** Whether its changes show, in place of its conversation. */
-	readonly diff: boolean;
-	readonly setDiff: (diff: boolean) => void;
+	/** What shows in place of its conversation, as the address has it. */
+	readonly shown: TaskTab | undefined;
+	readonly show: (tab: TaskTab | undefined) => void;
 	readonly back: () => void;
 }) {
 	const action = useActionOn(thread.held);
 	const { edit, status, changes, pr, tokens, micros, proof, reviewer, merged, workflow } = thread;
-	const [picked, setPicked] = useState<Shown>("chat");
 	const [asking, setAsking] = useState(false);
 	const [merging, setMerging] = useState(false);
 	const pull = useThreadPull(thread);
@@ -117,12 +114,8 @@ export function ThreadView({
 			["reviewer", "Reviewer", reviewer !== ""],
 		] as const
 	).filter(([, , there]) => there);
-	const wanted = diff ? "diff" : picked;
-	const tab = tabs.some(([one]) => one === wanted) ? wanted : "chat";
-	const show = (next: typeof tab) => {
-		if (next !== "diff") setPicked(next);
-		if ((next === "diff") !== diff) setDiff(next === "diff");
-	};
+	// An address naming what the thread hasn't (yet) shows its conversation.
+	const tab = tabs.find(([one]) => one === shown)?.[0] ?? "chat";
 
 	const mayMerge = edit !== undefined && pr !== "" && !merged && status !== "working";
 	// As the server tells it: a review counts for what was handed over last, and not for what came after it.
@@ -231,7 +224,7 @@ export function ThreadView({
 							aria-pressed={tab === one}
 							data-rocket-thread-tab={one}
 							key={one}
-							onClick={() => show(one)}
+							onClick={() => show(one === "chat" ? undefined : one)}
 							type="button"
 							{...{ [`data-rocket-thread-${one}`]: "" }}
 						>

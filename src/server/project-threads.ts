@@ -1,11 +1,14 @@
 // The server's own store of threads (`rocket.project-threads`): their patches and the reports they still owe. Its
 // contract alone, so a test can hold it; `projects.ts` serves it.
 
-import { bool, int, method, nul, obj, type Static, str } from "@earendil-works/pi-roam/v1";
+import { bool, int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { rocketPlugin } from "../plugin.ts";
 
-/** A thread that owes its coordinator a report: from the message that set it to work until the coordinator is told. */
-export const Owed = obj({ thread: str(), space: str(), since: int() });
+/**
+ * A thread that owes its coordinator a report: `since` it was last set to work, by a message or for a review, and
+ * `begun` when it first was since the coordinator last heard of it.
+ */
+export const Owed = obj({ thread: str(), space: str(), since: int(), begun: opt(int()) });
 /** A thread that owes a report (see `Owed`). */
 export type Owed = Static<typeof Owed>;
 

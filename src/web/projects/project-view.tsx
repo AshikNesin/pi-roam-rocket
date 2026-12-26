@@ -5,7 +5,7 @@ import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CloseIcon, DockToRightIcon, ErrorLine, OpenInFullIcon } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "../app.module.css";
-import type { Go, Screen } from "../route.ts";
+import type { Go, Screen, TaskTab } from "../route.ts";
 import { ProjectChatContext } from "./project-chat.tsx";
 import { ProjectContext } from "./project-context.tsx";
 import { Conversation } from "./project-conversation.tsx";
@@ -158,12 +158,12 @@ function Opened({
 	const shown = threadId !== undefined || (narrow ? over : beside);
 
 	const at = useCallback(
-		(thread?: string, diff?: boolean) =>
+		(thread?: string, tab?: TaskTab) =>
 			go({
 				view: "projects",
 				task: null,
 				space,
-				...(thread !== undefined ? { thread, ...(diff === true ? { tab: "diff" as const } : {}) } : {}),
+				...(thread !== undefined ? { thread, ...(tab !== undefined ? { tab } : {}) } : {}),
 			}),
 		[go, space],
 	);
@@ -305,10 +305,10 @@ function Opened({
 							thread !== undefined ? (
 								<ThreadView
 									back={() => at()}
-									diff={screen.tab === "diff"}
 									key={thread.id}
 									primary={project.repositories[0]}
-									setDiff={(diff) => at(thread.id, diff)}
+									show={(next) => at(thread.id, next)}
+									shown={screen.tab}
 									thread={thread}
 								/>
 							) : (

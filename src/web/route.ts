@@ -30,7 +30,7 @@ export type Screen = {
 	/** Repository (`owner/name`) or `""` for Scratch when viewing a project page. */
 	readonly project?: string | null;
 	readonly tab?: TaskTab;
-	/** A project's place (`space/<id>`): its coordinator, and the thread open beside it (`/t/<thread>[/diff]`). */
+	/** A project's place (`space/<id>`): its coordinator, and the thread open beside it (`/t/<thread>[/diff|/proof|/reviewer]`). */
 	readonly space?: string;
 	readonly thread?: string;
 };
@@ -55,8 +55,9 @@ export const rocketRoute: RouteShape<Screen> = {
 			if (segments.length === 2) return { value: at, inner: [] };
 			const thread = segments[2] === "t" ? segments[3] : undefined;
 			if (thread !== undefined && segments.length === 4) return { value: { ...at, thread }, inner: [] };
-			if (thread !== undefined && segments.length === 5 && segments[4] === "diff")
-				return { value: { ...at, thread, tab: "diff" }, inner: [] };
+			const tab = tabOf(segments[4]);
+			if (thread !== undefined && segments.length === 5 && tab !== undefined)
+				return { value: { ...at, thread, tab }, inner: [] };
 		}
 		if (segments[0] === "p") {
 			const names = segments[1] === "scratch" ? 2 : 3;
@@ -76,7 +77,7 @@ export const rocketRoute: RouteShape<Screen> = {
 			return [
 				"space",
 				value.space,
-				...(value.thread !== undefined ? ["t", value.thread, ...(value.tab === "diff" ? ["diff"] : [])] : []),
+				...(value.thread !== undefined ? ["t", value.thread, ...(value.tab !== undefined ? [value.tab] : [])] : []),
 			];
 		const task = value.task === null ? [] : ["t", value.task, ...(value.tab !== undefined ? [value.tab] : [])];
 		if (value.project !== undefined && value.project !== null) return [...projectPath(value.project), ...task];

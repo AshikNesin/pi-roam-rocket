@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
@@ -182,6 +182,16 @@ const answers = (session: string) =>
 			control.release();
 		}
 	});
+
+/** Whether `text` is in anything the server keeps: here, in a session's transcript. */
+async function kept(text: string): Promise<boolean> {
+	for (const entry of await readdir(h.server.dataDir, { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile()) continue;
+		const found = await readFile(join(entry.parentPath, entry.name)).catch(() => undefined);
+		if (found?.includes(text)) return true;
+	}
+	return false;
+}
 
 const ready = (space: WorkspaceId) =>
 	until(
@@ -567,6 +577,42 @@ it("lets the coordinator merge only in a turn its person started, unless the pro
 	const [one] = await threads(space);
 	assert.deepEqual([one?.merged, one?.status], [true, "resolved"]);
 	assert.match((await merge()).message, /merged already/);
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	assert.equal((await answers(coordinator)).length, 1, "it is not told of what it did itself");
+});
+
+it("tells the coordinator what a reviewed thread noted before its review, and of a merge its person makes", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Ready to merge.", "Merged, I see."]),
+		threadModel: await model("Hand", [
+			callAnswer("codemode", {
+				code: `await tools.rocket__project__remember({ title: "Tests need Postgres", body: "" }); return await tools.rocket__project__report(${JSON.stringify({ summary: "Opened it.", needsAnswer: false, pr: PULL, checked: CHECKED })});`,
+			}),
+			"Reported.",
+		]),
+	});
+	const { id, coordinator } = await ready(space);
+	const kind = await model("Kind", [verdict({ pass: true }), "Passed it."]);
+	await edit(space, ProjectKind, id, (now, _read, ctx) => now.tune({ reviewerModel: kind }, ctx));
+	const made = await thread(space, { title: "Careful", brief: "Change it.", workflow: "reviewed" });
+	await until(
+		"told of the review",
+		() => answers(coordinator),
+		(all) => all.length === 1,
+	);
+	assert.ok(await kept("Noted for the project: Tests need Postgres"), "noted before the review began");
+
+	await edit(space, ThreadKind, made, (now, _read, ctx) => now.merge({}, ctx));
+	await until(
+		"told of the merge",
+		() => answers(coordinator),
+		(all) => all.length === 2,
+	);
+	assert.ok(await kept(`was merged by your person: ${PULL}`));
+	const [one] = await threads(space);
+	assert.deepEqual([one?.merged, one?.status], [true, "resolved"]);
+	assert.deepEqual((await project(space)).suggestions, []);
 });
 
 it("remembers: its person's notes and its agents', told to every session, and kept from agents when switched off", async () => {

@@ -106,6 +106,19 @@ export function reportText(thread: Reported): string {
 	].join("\n");
 }
 
+/**
+ * What the coordinator reads when a thread's pull request was merged by its person, or on GitHub. With the start of its
+ * report: merged right after a review, the thread had not reported yet, and does not any more.
+ */
+export function mergedText(thread: Pick<ThreadFields, "title" | "pr" | "report"> & { readonly id: string }): string {
+	const report = thread.report.trim();
+	return [
+		`The pull request of thread "${thread.title}" (${thread.id}) was merged by your person: ${thread.pr}`,
+		"The thread is put away. Say something only if this leaves something to do.",
+		...(report === "" ? [] : ["", "Its last report:", report.length > 600 ? `${report.slice(0, 600)}…` : report]),
+	].join("\n");
+}
+
 /** What a person is likely to want next of a thread that just reported; the coordinator may offer better. */
 export function suggestionsFor(thread: Reported): Suggestion[] {
 	if (thread.status !== "done" || thread.merged === true) return [];
