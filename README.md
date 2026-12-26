@@ -37,7 +37,7 @@ the project to follow the answer.
 1. Open **Projects** (or press `N`) and create a project with a name, icon, colour, repositories, instructions, and
    models. Pin the ones you use most to the sidebar.
 2. Talk to the coordinator. Threads appear as live lines in the chat; click any line to open the thread in the side pane
-   with its **Chat**, **Diff**, **Proof**, and **Reviewer** tabs.
+   with its **Chat**, **Diff**, **Verification**, and **Reviewer** tabs.
 3. When a thread finishes, one-tap suggestions appear above the composer (open a pull request, push to main, walk
    through the changes, or merge).
 

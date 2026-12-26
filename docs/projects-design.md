@@ -215,7 +215,7 @@ was). Three extras sit inside it:
   - Groups: **Needs you**, **Working**, **Ready** (PR waiting to merge), **Idle**, **Resolved** (folded).
   - A row shows the title, its latest one-line report or what it is doing, PR chips, and its age.
   - Clicking a row opens the thread *in the pane*. The thread view has:
-    - Back and the thread's title, with tabs Chat · Diff · Proof;
+    - Back and the thread's title, with tabs Chat · Diff · Verification;
     - its builder conversation;
     - a "Reply in thread" composer, which steers the builder directly;
     - when merged, "Resolved · Reopen".

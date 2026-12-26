@@ -97,7 +97,7 @@ export function ThreadView({
 		[
 			["chat", "Chat", true],
 			["diff", "Diff", changes.files > 0 || pr !== ""],
-			["proof", "Proof", proof.length > 0],
+			["proof", "Verification", proof.length > 0],
 			["reviewer", "Reviewer", reviewer !== ""],
 		] as const
 	).filter(([, , there]) => there);
@@ -260,7 +260,7 @@ export function ThreadView({
 				<div className={css.reviewer} data-rocket-thread-reviewer-chat="">
 					<Conversation
 						area={area}
-						closed="This review's chat is private to whoever started the thread. Its verdict is under Proof."
+						closed="This review's chat is private to whoever started the thread. Its verdict is under Verification."
 						key={reviewer}
 						onCloseSide={onCloseSide}
 						onOpenSide={onOpenSide}
