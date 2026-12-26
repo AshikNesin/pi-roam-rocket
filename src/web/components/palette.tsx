@@ -29,6 +29,7 @@ const PAGES: readonly (readonly [View, string])[] = [
 	["stats", "Stats"],
 	["api", "API"],
 	["projects", "Projects"],
+	["repositories", "Repositories"],
 	["notifications", "Notifications"],
 	["login", "Login"],
 	["settings", "Settings"],

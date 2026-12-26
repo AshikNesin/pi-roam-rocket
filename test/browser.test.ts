@@ -694,7 +694,7 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 
 		// Projects: a project's standing instructions are written once and saved.
 		await browser.click(`[data-rocket-nav="settings"]`);
-		await browser.click(`[data-rocket-nav="projects"]`);
+		await browser.click(`[data-rocket-nav="repositories"]`);
 		await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
 		await browser.type(`[data-rocket-instructions="acme/shop"] textarea`, "Run npm test before a pull request.");
 		await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
@@ -913,7 +913,7 @@ it(
 			await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
 			await browser.click(`[data-rocket-tab="projects"]`);
 			await browser.wait(`document.querySelector("[data-rocket-projects]").dataset.rocketProjects === "0"`);
-			await browser.wait(`document.querySelector("nav").innerText.includes("No projects yet.")`);
+			await browser.wait(`document.querySelector("nav").innerText.includes("No repositories yet.")`);
 			await browser.screenshot(join(SHOTS, "rocket-0a-no-projects.png"));
 
 			// With no projects, adding one still shows its whole list inside the window.
@@ -945,7 +945,7 @@ it(
 			await shows(`[data-rocket-project-page="acme/new-project"]`);
 			await browser.wait(`document.querySelector("[data-rocket-options]") === null`);
 			await shows(`[data-rocket-tree="acme/new-project"]`);
-			await browser.wait(`!document.querySelector("nav").innerText.includes("No projects yet.")`);
+			await browser.wait(`!document.querySelector("nav").innerText.includes("No repositories yet.")`);
 			await browser.screenshot(join(SHOTS, "rocket-0c-new-project-page.png"));
 
 			// Its instructions keep it listed after leaving its page, with no threads yet.

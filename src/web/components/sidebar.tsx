@@ -1,12 +1,14 @@
 // Primary sidebar (Home, Inbox, Board, Threads/Projects tabs, quick task actions with error feedback) and Settings
 // navigation sidebar.
 
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArrowBackIcon,
 	ChevronRightIcon,
 	ErrorLine,
 	ExpandMoreIcon,
+	FolderIcon,
 	HomeIcon,
 	InboxIcon,
 	SearchIcon,
@@ -19,6 +21,7 @@ import { ago, isMoving, labelOf, nameOf, needsPerson, type Stand, standOf, title
 import styles from "../app.module.css";
 import type { SwitchableApp } from "../hooks/use-apps.ts";
 import { useTaskActions } from "../hooks/use-task-actions.ts";
+import { SidebarProjects } from "../projects/sidebar-projects.tsx";
 import { type Go, type Screen, SETTINGS_GROUPS, settingsLabel } from "../route.ts";
 import { canCloseQuick, type Task } from "../types.ts";
 import { AppSwitcher } from "./app-switcher.tsx";
@@ -121,7 +124,11 @@ export function Sidebar({
 	compose,
 	search,
 	searchKeys,
+	place,
+	makeProject,
 }: {
+	readonly place: WorkspaceId;
+	readonly makeProject: () => void;
 	readonly apps: readonly SwitchableApp[];
 	readonly waiting: number;
 	readonly tasks: readonly Task[];
@@ -204,11 +211,15 @@ export function Sidebar({
 				{[
 					["home", "Home", <HomeIcon key="home" />, 0] as const,
 					["feed", "Inbox", <InboxIcon key="feed" />, waiting] as const,
+					["projects", "Projects", <FolderIcon key="projects" />, 0] as const,
 					["board", "Board", <ViewAgendaIcon key="board" />, 0] as const,
 				].map(([view, label, icon, badge]) => (
 					<button
 						className={
-							screen.task === null && (screen.project ?? null) === null && screen.view === view
+							screen.space === undefined &&
+							screen.task === null &&
+							(screen.project ?? null) === null &&
+							screen.view === view
 								? `${styles.nav} ${styles.navOpen}`
 								: styles.nav
 						}
@@ -224,6 +235,8 @@ export function Sidebar({
 				))}
 			</div>
 
+			<SidebarProjects go={go} make={makeProject} place={place} screen={screen} />
+
 			<div className={styles.sideTabs} role="tablist">
 				<button aria-selected={tab === "threads"} onClick={() => setTab("threads")} role="tab" type="button">
 					Threads
@@ -235,7 +248,7 @@ export function Sidebar({
 					role="tab"
 					type="button"
 				>
-					Projects
+					Repositories
 				</button>
 			</div>
 
@@ -305,7 +318,7 @@ export function Sidebar({
 								</section>
 							);
 						})}
-						{projects.length === 0 ? <p className={styles.none}>No projects yet.</p> : null}
+						{projects.length === 0 ? <p className={styles.none}>No repositories yet.</p> : null}
 					</div>
 					<div className={styles.addProject} title="Open a repository's project page">
 						<AddIcon />
@@ -328,7 +341,7 @@ export function Sidebar({
 								setAdding("");
 								go({ view: "home", task: null, project: repository });
 							}}
-							placeholder="Add a project…"
+							placeholder="Add a repository…"
 							value={adding}
 						/>
 					</div>

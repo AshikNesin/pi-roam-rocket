@@ -22,10 +22,13 @@ import { BoardPage } from "./pages/board.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { RocketInboxPage, useRocketInbox } from "./pages/inbox.tsx";
 import { ProjectPage } from "./pages/project.tsx";
-import { ProjectsPage } from "./pages/projects.tsx";
+import { ProjectsPage as RepositoriesPage } from "./pages/projects.tsx";
 import { GeneralSettingsPage, LoginPage, NotificationsPage } from "./pages/settings.tsx";
 import { StatsPage } from "./pages/stats.tsx";
 import { TaskPage } from "./pages/task.tsx";
+import { NewProject } from "./projects/new-project.tsx";
+import { ProjectView } from "./projects/project-view.tsx";
+import { ProjectsPage } from "./projects/projects-page.tsx";
 import { isUnderSettings, type Screen } from "./route.ts";
 import type { Task } from "./types.ts";
 
@@ -119,6 +122,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 	useChrome(false);
 
 	const [palette, setPalette] = useState(false);
+	const [making, setMaking] = useState(false);
 	useCommand(RocketSearch, () => setPalette((isOpen) => !isOpen));
 	useCommand(RocketNewTask, () => go({ view: "home", task: null }));
 	const paletteKeys = useCommandKeys(RocketSearch);
@@ -177,6 +181,8 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 							/>
 						) : null}
 
+						{making ? <NewProject close={() => setMaking(false)} go={go} place={place} /> : null}
+
 						{settingsOpen ? (
 							<SettingsNav go={go} leave={() => go(leftFrom.current)} screen={screen} />
 						) : (
@@ -184,6 +190,8 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								apps={apps}
 								compose={compose}
 								go={go}
+								makeProject={() => setMaking(true)}
+								place={place}
 								projects={projects}
 								screen={screen}
 								search={() => setPalette(true)}
@@ -195,7 +203,9 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 
 						<div className={styles.stage}>
 							<main className={settingsOpen ? `${styles.main} ${styles.settingsMain}` : styles.main}>
-								{inProject !== null ? (
+								{screen.space !== undefined ? (
+									<ProjectView go={go} key={screen.space} place={place} screen={screen} space={screen.space} />
+								) : inProject !== null ? (
 									<ProjectPage
 										go={go}
 										key={inProject}
@@ -217,7 +227,9 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								) : screen.view === "board" ? (
 									<BoardPage go={go} tasks={tasks} />
 								) : screen.view === "projects" ? (
-									<ProjectsPage projects={projects} />
+									<ProjectsPage go={go} make={() => setMaking(true)} place={place} />
+								) : screen.view === "repositories" ? (
+									<RepositoriesPage projects={projects} />
 								) : screen.view === "automations" ? (
 									<AutomationsPage go={go} place={place} projects={projects} />
 								) : screen.view === "stats" ? (

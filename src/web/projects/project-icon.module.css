@@ -1,0 +1,54 @@
+/* A project's mark. `--tone` is its colour, at one lightness per scheme so every colour reads equally strong. */
+
+.mark {
+	--tone: oklch(from var(--fg) l c h / 70%);
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+	border-radius: 5px;
+	background: color-mix(in oklab, var(--tone) 16%, transparent);
+	color: var(--tone);
+}
+
+.mark[data-size="large"] {
+	inline-size: 2rem;
+	block-size: 2rem;
+	border-radius: 8px;
+}
+
+.mark svg {
+	inline-size: 70%;
+	block-size: 70%;
+	fill: none;
+	stroke: currentcolor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.mark[data-color="red"] {
+	--tone: light-dark(oklch(0.55 0.2 25), oklch(0.74 0.16 25));
+}
+.mark[data-color="orange"] {
+	--tone: light-dark(oklch(0.58 0.16 50), oklch(0.77 0.14 55));
+}
+.mark[data-color="yellow"] {
+	--tone: light-dark(oklch(0.58 0.12 85), oklch(0.82 0.13 88));
+}
+.mark[data-color="green"] {
+	--tone: light-dark(oklch(0.53 0.14 150), oklch(0.77 0.14 150));
+}
+.mark[data-color="teal"] {
+	--tone: light-dark(oklch(0.53 0.1 195), oklch(0.78 0.1 190));
+}
+.mark[data-color="blue"] {
+	--tone: light-dark(oklch(0.53 0.17 255), oklch(0.75 0.13 250));
+}
+.mark[data-color="purple"] {
+	--tone: light-dark(oklch(0.52 0.2 300), oklch(0.77 0.14 300));
+}
+.mark[data-color="pink"] {
+	--tone: light-dark(oklch(0.56 0.2 355), oklch(0.78 0.14 355));
+}

@@ -7,6 +7,7 @@ export const VIEWS = [
 	"feed",
 	"board",
 	"projects",
+	"repositories",
 	"automations",
 	"stats",
 	"api",
@@ -29,6 +30,9 @@ export type Screen = {
 	/** Repository (`owner/name`) or `""` for Scratch when viewing a project page. */
 	readonly project?: string | null;
 	readonly tab?: TaskTab;
+	/** A project's place (`space/<id>`): its coordinator, and the thread open beside it (`/t/<thread>[/diff]`). */
+	readonly space?: string;
+	readonly thread?: string;
 };
 
 export type Go = (screen: Screen) => void;
@@ -46,6 +50,14 @@ export const rocketRoute: RouteShape<Screen> = {
 			if (segments.length === 3 && tab !== undefined)
 				return { value: { view: "home", task: segments[1], tab }, inner: [] };
 		}
+		if (segments[0] === "space" && segments[1] !== undefined) {
+			const at = { view: "projects", task: null, space: segments[1] } as const;
+			if (segments.length === 2) return { value: at, inner: [] };
+			const thread = segments[2] === "t" ? segments[3] : undefined;
+			if (thread !== undefined && segments.length === 4) return { value: { ...at, thread }, inner: [] };
+			if (thread !== undefined && segments.length === 5 && segments[4] === "diff")
+				return { value: { ...at, thread, tab: "diff" }, inner: [] };
+		}
 		if (segments[0] === "p") {
 			const names = segments[1] === "scratch" ? 2 : 3;
 			const project = names === 2 ? "" : `${segments[1]}/${segments[2]}`;
@@ -60,6 +72,12 @@ export const rocketRoute: RouteShape<Screen> = {
 		return undefined;
 	},
 	format: (value) => {
+		if (value.space !== undefined)
+			return [
+				"space",
+				value.space,
+				...(value.thread !== undefined ? ["t", value.thread, ...(value.tab === "diff" ? ["diff"] : [])] : []),
+			];
 		const task = value.task === null ? [] : ["t", value.task, ...(value.tab !== undefined ? [value.tab] : [])];
 		if (value.project !== undefined && value.project !== null) return [...projectPath(value.project), ...task];
 		return value.task !== null ? task : value.view === "home" ? [] : [value.view];
@@ -70,7 +88,7 @@ export const UNDER_SETTINGS = [
 	["settings", "General"],
 	["notifications", "Notifications"],
 	["login", "Login"],
-	["projects", "Projects"],
+	["repositories", "Repositories"],
 	["automations", "Automations"],
 	["stats", "Stats"],
 	["api", "API"],
@@ -78,10 +96,13 @@ export const UNDER_SETTINGS = [
 
 export const SETTINGS_GROUPS: readonly { readonly label: string; readonly views: readonly View[] }[] = [
 	{ label: "You", views: ["settings", "notifications", "login"] },
-	{ label: "Rocket", views: ["projects", "automations", "stats", "api"] },
+	{ label: "Rocket", views: ["repositories", "automations", "stats", "api"] },
 ];
 
 export const settingsLabel = (view: View): string => UNDER_SETTINGS.find(([one]) => one === view)?.[1] ?? view;
 
 export const isUnderSettings = (screen: Screen): boolean =>
-	(screen.project ?? null) === null && screen.task === null && UNDER_SETTINGS.some(([view]) => view === screen.view);
+	screen.space === undefined &&
+	(screen.project ?? null) === null &&
+	screen.task === null &&
+	UNDER_SETTINGS.some(([view]) => view === screen.view);
