@@ -5,15 +5,18 @@ import type { ChildRow, Context, ThingId, WorkspaceId } from "@earendil-works/pi
 import { useAction, useHeld, useHeldEach, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useCallback, useMemo } from "react";
-import type { FileDiff } from "../../contract.ts";
+import type { FileDiff, PullRead } from "../../contract.ts";
 import {
 	PinnedProjects,
 	type ProjectFields,
+	type ProjectHow,
 	type ProjectId,
 	type ProjectInput,
 	ProjectKind,
+	type ProjectMemory,
 	ProjectSpace,
 	type ThreadFields,
+	type ThreadHow,
 	type ThreadId,
 	ThreadKind,
 } from "../../project-contract.ts";
@@ -51,7 +54,11 @@ const PROJECT_READ = [
 	"createdAt",
 	"activityAt",
 	"suggestions",
-] as const satisfies readonly (keyof ProjectFields)[];
+	"workflow",
+	"reviewerModel",
+	"autoMemory",
+	"notes",
+] as const satisfies readonly (keyof ProjectFields | keyof ProjectHow | keyof ProjectMemory)[];
 
 type ProjectEdit = {
 	configure(
@@ -60,15 +67,26 @@ type ProjectEdit = {
 	): Promise<null>;
 	say(args: { readonly text: string }, ctx: Context): Promise<null>;
 	dismiss(args: Record<string, never>, ctx: Context): Promise<null>;
+	/** How its threads work and with which models; the coordinator's counts from its next answer. */
+	tune(
+		change: Partial<Pick<ProjectHow, "workflow" | "reviewerModel" | "autoMemory">> &
+			Partial<Pick<ProjectFields, "coordinatorModel">>,
+		ctx: Context,
+	): Promise<null>;
+	/** Writes a note, or `id`'s over. */
+	remember(note: { readonly id?: string; readonly title: string; readonly body: string }, ctx: Context): Promise<null>;
+	forget(args: { readonly id: string }, ctx: Context): Promise<null>;
 };
 
-export type Project = ProjectFields & {
-	readonly space: WorkspaceId;
-	/** What the reader may do; undefined for one who may only read. */
-	readonly edit: ProjectEdit | undefined;
-	/** The hold, for `useAction`. */
-	readonly held: unknown;
-};
+export type Project = ProjectFields &
+	Pick<ProjectHow, "workflow" | "reviewerModel" | "autoMemory"> &
+	ProjectMemory & {
+		readonly space: WorkspaceId;
+		/** What the reader may do; undefined for one who may only read. */
+		readonly edit: ProjectEdit | undefined;
+		/** The hold, for `useAction`. */
+		readonly held: unknown;
+	};
 
 /** The project at `space`: `loading`, `missing` (gone, archived, or not the reader's), or itself, live. */
 export function useProject(space: WorkspaceId): Project | "loading" | "missing" {
@@ -128,20 +146,31 @@ const THREAD_READ = [
 	"micros",
 	"startedAt",
 	"updatedAt",
-] as const satisfies readonly (keyof ThreadFields)[];
+	"workflow",
+	"stage",
+	"reviewer",
+	"round",
+	"merged",
+	"proof",
+] as const satisfies readonly (keyof ThreadFields | keyof ThreadHow)[];
 
 type ThreadEdit = {
 	reply(args: { readonly text: string }, ctx: Context): Promise<null>;
 	stop(args: Record<string, never>, ctx: Context): Promise<null>;
 	resolve(args: Record<string, never>, ctx: Context): Promise<null>;
+	/** Merges its pull request, and puts the thread away. */
+	merge(args: Record<string, never>, ctx: Context): Promise<null>;
 };
 
-export type Thread = ThreadFields & {
-	readonly id: ThreadId;
-	readonly diff: ((args: Record<string, never>, ctx: Context) => Promise<readonly FileDiff[]>) | undefined;
-	readonly edit: ThreadEdit | undefined;
-	readonly held: unknown;
-};
+export type Thread = ThreadFields &
+	ThreadHow & {
+		readonly id: ThreadId;
+		readonly diff: ((args: Record<string, never>, ctx: Context) => Promise<readonly FileDiff[]>) | undefined;
+		/** Its pull request as GitHub has it now. */
+		readonly pull: ((args: Record<string, never>, ctx: Context) => Promise<PullRead>) | undefined;
+		readonly edit: ThreadEdit | undefined;
+		readonly held: unknown;
+	};
 
 /** The threads of the project at `space`, the last to change first; `undefined` while they load. */
 export function useThreads(space: WorkspaceId): readonly Thread[] | undefined {
@@ -162,6 +191,7 @@ export function useThreads(space: WorkspaceId): readonly Thread[] | undefined {
 				...hold.held.data,
 				id: rows[at]!.thing as ThingId as ThreadId,
 				diff: (hold.held.can.read as { diff?: Thread["diff"] } | undefined)?.diff,
+				pull: (hold.held.can.read as { pull?: Thread["pull"] } | undefined)?.pull,
 				edit: hold.held.can.edit as ThreadEdit | undefined,
 				held: hold.held,
 			} as unknown as Thread);
@@ -201,6 +231,11 @@ export function useProjectsAt(place: WorkspaceId) {
 				move === undefined
 					? undefined
 					: (space: WorkspaceId, ctx: Context) => move.archiveWorkspace({ workspace: space, archived: true }, ctx),
+			/** Deletes a project with everything in it, for good. */
+			remove:
+				move === undefined
+					? undefined
+					: (space: WorkspaceId, ctx: Context) => move.removeWorkspace({ workspace: space }, ctx),
 		};
 	}, [held]);
 }

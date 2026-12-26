@@ -22,7 +22,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
-import { FileDiff, ToolAnswer } from "./contract.ts";
+import { Checked, FileDiff, PullRead, ToolAnswer } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { rocketPlugin } from "./plugin.ts";
 
@@ -57,6 +57,37 @@ export type ProjectIcon = Static<typeof ProjectIcon>;
 export const PROJECT_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
 export const ProjectColor = oneOf(...PROJECT_COLORS);
 export type ProjectColor = Static<typeof ProjectColor>;
+
+/**
+ * What a thread does besides the work itself. `pullRequest`: every change is handed over as one, its checks green.
+ * `review`: a second agent reads the pull request first, and its findings go back to the thread. `proof`: a report says
+ * what was checked. `merge`: `auto` merges once all that passed; `ask` leaves it to a person.
+ */
+export const Workflow = obj({ pullRequest: bool(), review: bool(), proof: bool(), merge: oneOf("ask", "auto") });
+/** What a thread does besides the work itself (see `Workflow`). */
+export type Workflow = Static<typeof Workflow>;
+/** The workflows by name: what a coordinator picks for one thread, and what the page offers. */
+export const Preset = oneOf("direct", "pull-request", "reviewed");
+export type Preset = Static<typeof Preset>;
+
+/** The most notes a project keeps, and the longest a note's parts are. */
+export const NOTES_MAX = 200;
+export const NOTE_TITLE = 160;
+export const NOTE_BODY = 8_000;
+/** How many times a reviewer sends a thread back before its person decides. */
+export const THREAD_REVIEW_ROUNDS = 3;
+
+/** One thing a project remembers: who wrote it, and the thread it came from ("" for none). */
+export const Note = obj({
+	id: str({ max: 64 }),
+	title: str({ min: 1, max: NOTE_TITLE }),
+	body: str({ max: NOTE_BODY }),
+	by: oneOf("person", "coordinator", "thread"),
+	from: str({ max: 128 }),
+	at: int(),
+});
+/** One thing a project remembers (see `Note`). */
+export type Note = Static<typeof Note>;
 
 /** A prompt offered above the coordinator's composer: one press sends `prompt` as the person. */
 export const Suggestion = obj({
@@ -114,8 +145,40 @@ export const ProjectFields = obj(ProjectState);
 /** A project's stored fields (see `ProjectFields`). */
 export type ProjectFields = Static<typeof ProjectFields>;
 
-/** A project's one fixed thing: what it is told, what it works on, and what it offers next. */
-export const ProjectKind = rocketPlugin.thing("project", {
+/** How a project's threads work and with which models; what the first version did not keep. */
+const ProjectHowState = {
+	workflow: Workflow,
+	/** The model reviewers start with; null for the thread's own. */
+	reviewerModel: ModelChoiceOrNull,
+	/** Whether the project's agents write notes themselves; people always may. */
+	autoMemory: bool(),
+	/** The sessions that review, newest last: their part in the project is another. */
+	reviewers: arr(str()),
+};
+/** How a project's threads work (see `ProjectHowState`). */
+export const ProjectHow = obj(ProjectHowState);
+export type ProjectHow = Static<typeof ProjectHow>;
+/** What a project remembers, the oldest first. */
+export const ProjectMemory = obj({ notes: arr(Note) });
+export type ProjectMemory = Static<typeof ProjectMemory>;
+
+const PROJECT_READ_V1 = [
+	"icon",
+	"color",
+	"instructions",
+	"repositories",
+	"coordinator",
+	"problem",
+	"coordinatorModel",
+	"threadModel",
+	"owner",
+	"createdAt",
+	"activityAt",
+	"suggestions",
+] as const;
+
+/** Version 1: the project as it shipped. Kept as the base its later versions are made from. */
+const ProjectKindV1 = rocketPlugin.thing("project", {
 	version: 1,
 	make: { atLeast: admin, for: "people" },
 	state: ProjectState,
@@ -149,20 +212,7 @@ export const ProjectKind = rocketPlugin.thing("project", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: [
-				"icon",
-				"color",
-				"instructions",
-				"repositories",
-				"coordinator",
-				"problem",
-				"coordinatorModel",
-				"threadModel",
-				"owner",
-				"createdAt",
-				"activityAt",
-				"suggestions",
-			],
+			gives: [...PROJECT_READ_V1],
 			atLeast: viewer,
 		},
 		edit: {
@@ -175,6 +225,47 @@ export const ProjectKind = rocketPlugin.thing("project", {
 	},
 	input: ProjectFields,
 });
+/**
+ * A project's one fixed thing: what it is told, what it works on, what it offers next. Version 2 adds how its threads
+ * work, and what it remembers.
+ */
+export const ProjectKind = ProjectKindV1.evolve((e) =>
+	e
+		.addState("workflow", Workflow)
+		.addState("reviewerModel", ModelChoiceOrNull)
+		.addState("autoMemory", bool())
+		.addState("reviewers", arr(str()))
+		.addState("notes", arr(Note))
+		/** Changes how threads work and with which models. The coordinator's takes effect at its next answer. */
+		.addMethod(
+			"tune",
+			obj({
+				workflow: opt(Workflow),
+				coordinatorModel: opt(ModelChoiceOrNull),
+				reviewerModel: opt(ModelChoiceOrNull),
+				autoMemory: opt(bool()),
+			}),
+			nul(),
+		)
+		/** Writes a note as the calling person: a new one, or `id`'s over. */
+		.addMethod(
+			"remember",
+			obj({
+				id: opt(str({ max: 64 })),
+				title: str({ min: 1, max: NOTE_TITLE }),
+				body: str({ max: NOTE_BODY }),
+			}),
+			nul(),
+		)
+		.addMethod("forget", obj({ id: str({ max: 64 }) }), nul())
+		/** Rocket's own writes: a note an agent keeps, and the sessions that review. */
+		.addMethod("track", obj({ note: opt(Note), reviewer: opt(str()) }), nul())
+		.changeTick("read", {
+			gives: [...PROJECT_READ_V1, "workflow", "reviewerModel", "autoMemory", "reviewers", "notes"],
+		})
+		.changeTick("edit", { gives: ["read", "configure", "say", "dismiss", "tune", "remember", "forget"] })
+		.changeTick("ops", { gives: ["set", "track", "forget"] }),
+);
 /** A project's settings thing. */
 export type ProjectId = IdOf<typeof ProjectKind>;
 
@@ -229,12 +320,68 @@ export const ThreadInput = obj({
 	/** `owner/name`; left out for the project's primary repository, "" for none. */
 	repository: opt(str({ max: 300 })),
 	model: opt(ModelChoiceOrNull),
+	/** Left out for the project's own workflow. */
+	workflow: opt(Preset),
 });
 /** What starts a thread (see `ThreadInput`). */
 export type ThreadInput = Static<typeof ThreadInput>;
 
-/** A thread: one piece of a project's work, in a session of its own. */
-export const ThreadKind = rocketPlugin.thing("thread", {
+/** What a thread, or the reviewer of its pull request, says it checked. */
+export const ThreadProof = obj({
+	by: oneOf("thread", "reviewer"),
+	at: int(),
+	round: int(),
+	/** A reviewer's verdict; true for a thread. */
+	pass: bool(),
+	/** The commit a reviewer read; "" for a thread. */
+	commit: str(),
+	checked: arr(Checked),
+	/** What a thread did not check, or what a reviewer wants changed; "" for nothing. */
+	note: str(),
+});
+/** What a thread or its reviewer checked (see `ThreadProof`). */
+export type ThreadProof = Static<typeof ThreadProof>;
+
+/** How a thread's work is handed over; what the first version did not keep. */
+const ThreadHowState = {
+	/** The workflow it started with: a later change of the project's does not reach it. */
+	workflow: Workflow,
+	/** `reviewing` while a reviewer reads its pull request (its status is `working` then); "" otherwise. */
+	stage: oneOf("", "reviewing"),
+	/** The reviewer's session, the last one's once it ended; "" before the first. */
+	reviewer: str(),
+	/** How many reviews it had since a person or the coordinator last wrote to it. */
+	round: int(),
+	/** Whether its pull request is merged. */
+	merged: bool(),
+	proof: arr(ThreadProof),
+};
+/** How a thread's work is handed over (see `ThreadHowState`). */
+export const ThreadHow = obj(ThreadHowState);
+export type ThreadHow = Static<typeof ThreadHow>;
+
+const THREAD_READ_V1 = [
+	"title",
+	"brief",
+	"type",
+	"repository",
+	"model",
+	"owner",
+	"session",
+	"status",
+	"doing",
+	"report",
+	"changes",
+	"pr",
+	"tokens",
+	"micros",
+	"startedAt",
+	"updatedAt",
+	"diff",
+] as const;
+
+/** Version 1: the thread as it shipped. Kept as the base its later versions are made from. */
+const ThreadKindV1 = rocketPlugin.thing("thread", {
 	version: 1,
 	make: { atLeast: editor, for: "people" },
 	state: ThreadState,
@@ -263,25 +410,7 @@ export const ThreadKind = rocketPlugin.thing("thread", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: [
-				"title",
-				"brief",
-				"type",
-				"repository",
-				"model",
-				"owner",
-				"session",
-				"status",
-				"doing",
-				"report",
-				"changes",
-				"pr",
-				"tokens",
-				"micros",
-				"startedAt",
-				"updatedAt",
-				"diff",
-			],
+			gives: [...THREAD_READ_V1],
 			atLeast: viewer,
 		},
 		edit: {
@@ -294,6 +423,40 @@ export const ThreadKind = rocketPlugin.thing("thread", {
 	},
 	input: ThreadInput,
 });
+/**
+ * A thread: one piece of a project's work, in a session of its own. Version 2 adds the workflow: its review, its proof,
+ * its pull request's live status, and merging it.
+ */
+export const ThreadKind = ThreadKindV1.evolve((e) =>
+	e
+		.addState("workflow", Workflow)
+		.addState("stage", oneOf("", "reviewing"))
+		.addState("reviewer", str())
+		.addState("round", int())
+		.addState("merged", bool())
+		.addState("proof", arr(ThreadProof))
+		/** Its pull request as GitHub has it now. */
+		.addMethod("pull", obj({}), PullRead)
+		/** Merges its pull request, as the calling person, and puts the thread away. */
+		.addMethod("merge", obj({}), nul())
+		/** Rocket's own writes. */
+		.addMethod(
+			"track",
+			obj({
+				stage: opt(oneOf("", "reviewing")),
+				reviewer: opt(str()),
+				round: opt(int()),
+				merged: opt(bool()),
+				proof: opt(ThreadProof),
+			}),
+			nul(),
+		)
+		.changeTick("read", {
+			gives: [...THREAD_READ_V1, "workflow", "stage", "reviewer", "round", "merged", "proof", "pull"],
+		})
+		.changeTick("edit", { gives: ["read", "reply", "stop", "resolve", "merge"] })
+		.changeTick("ops", { gives: ["set", "spend", "track"] }),
+);
 /** A thread's id. */
 export type ThreadId = IdOf<typeof ThreadKind>;
 
@@ -307,6 +470,9 @@ export const ThreadRow = obj({
 	report: str(),
 	changes: Changes,
 	pr: str(),
+	merged: bool(),
+	/** Whether a reviewer reads its pull request now. */
+	reviewing: bool(),
 	updatedAt: int(),
 });
 /** A thread as the coordinator's tools answer it (see `ThreadRow`). */
@@ -314,7 +480,7 @@ export type ThreadRow = Static<typeof ThreadRow>;
 
 /** What a project's sessions say to the server, each call checked against the calling session's role. */
 export const ProjectRemote = rocketPlugin.remote("project-dispatch", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -329,6 +495,24 @@ export const ProjectRemote = rocketPlugin.remote("project-dispatch", {
 		tell: method(obj({ thread: str(), text: str({ min: 1, max: 40_000 }) }), ToolAnswer),
 		stop: method(obj({ thread: str() }), ToolAnswer),
 		resolve: method(obj({ thread: str() }), ToolAnswer),
+		/** Coordinator: merges a thread's pull request, where its workflow or its person's own words allow it. */
+		merge: method(obj({ thread: str() }), ToolAnswer),
+		/** Any, while the project's agents may write notes: keeps one, or drops one. */
+		remember: method(
+			obj({ title: str({ min: 1, max: NOTE_TITLE }), body: str({ max: NOTE_BODY }) }),
+			obj({ ok: bool(), message: str(), note: str() }),
+		),
+		forget: method(obj({ note: str() }), ToolAnswer),
+		/** Reviewer: the verdict on `commit` of the pull request, what it checked, and the findings when it fails. */
+		review: method(
+			obj({
+				pass: bool(),
+				commit: str({ max: 64 }),
+				checked: arr(Checked, { max: 40 }),
+				findings: str({ max: 20_000 }),
+			}),
+			ToolAnswer,
+		),
 		/** Coordinator: what to offer its person next, in place of what is offered now. */
 		suggest: method(
 			obj({
@@ -352,6 +536,8 @@ export const ProjectRemote = rocketPlugin.remote("project-dispatch", {
 				summary: str({ min: 1, max: 40_000 }),
 				pr: str({ max: 1000 }),
 				changes: opt(Changes),
+				checked: arr(Checked, { max: 40 }),
+				untested: str({ max: 4000 }),
 			}),
 			ToolAnswer,
 		),
@@ -370,10 +556,15 @@ export const ReportEntry = rocketPlugin.entry<{
 	readonly summary: string;
 	readonly changes: Changes;
 	readonly pr: string;
+	/** Whether the pull request is merged, and what the thread noted for the project; missing from older reports. */
+	readonly merged?: boolean;
+	readonly learned?: string[];
 }>("thread-report");
 
 /** The coordinator's tools that a card is drawn for in its chat. */
 export const START_THREAD = agentTool(ProjectKind.name, "start-thread");
+export const MERGE_THREAD = agentTool(ProjectKind.name, "merge-thread");
+export const REMEMBER = agentTool(ProjectKind.name, "remember");
 export const TELL_THREAD = agentTool(ProjectKind.name, "tell-thread");
 
 /** The projects a person pinned, by their place's id, in the person's own order. */

@@ -1,6 +1,6 @@
 # Projects, rebuilt: a coordinator per project
 
-Status: **decisions settled (§10), approved; phase 1 in progress** on the branch `projects`.
+Status: **decisions settled (§10), approved; phase 1 is in 2.26.0, phase 2 in progress**.
 
 ## 1. What we want
 
@@ -299,6 +299,14 @@ merge steps come over from it in phase 2.) Each thread:
   files since the default branch) and sends the patch, which the Diff tab draws. When the turn ends the server tells the
   coordinator. With no report, the turn's last words stand in for one.
 
+#### Review and merging
+
+Where the workflow says so, the server holds a thread to it rather than trusting the brief: a report of a change is
+refused without a pull request whose checks are green, or without proof. A reviewer, in a session of its own, then
+reads the pull request. What it finds goes back to the thread, at most three times before a person decides. The
+coordinator hears of the thread only when that is over. With "merge by itself" the server merges exactly the commit the
+reviewer passed.
+
 A thread **owes** a report from the message that set it to work until its coordinator is told. That is kept in the
 store: a session's worker can go away the moment its turn ends, and the server may restart, so a sweep every 10 s
 settles any thread whose session went idle unheard. A report is placed once, however often it is sent. At most 8
@@ -324,9 +332,8 @@ A press sends the prompt to the coordinator as the person. The coordinator can p
 | `read_thread({ id })` | Its last reports, proof, and PR state. Not the full transcript. |
 | `tell_thread({ id, text, steer? })` | A message to the builder, queued, or steering a running turn. |
 | `stop_thread({ id })`, `reopen_thread({ id, text })` | Stop work, or reopen a resolved thread with new work. |
-| `merge({ id })` | Merges when the project allows it. Otherwise it raises the merge request (a card) and answers "asked". |
-| `suggest({ suggestions })` | Up to four prompts to press, in place of those offered now. |
-| `ask({ question, choices? })` *(phase 2)* | A question card for the person, in the chat and Inbox. |
+| `merge_thread({ thread })` | Merges a thread's pull request. The server refuses while its review has not passed and, unless the project merges by itself, in any turn a person did not start: a thread's report can never lead to a merge nobody asked for. |
+| `suggest({ suggestions })` | Up to four prompts to press, in place of those offered now. Also how it asks a question with choices. |
 | `schedule({ brief, kind, when })`, `schedules()`, `unschedule({ id })` | Project automations. |
 | `projects()`, `message_project({ project, text })` | Other projects it may reach (§5.6). |
 
@@ -336,10 +343,11 @@ A press sends the prompt to the coordinator as the person. The coordinator can p
   written from the notes' titles; its first 2,000 characters are what gets injected.
 - **Injected** as a prompt section in every session of the project: the instructions, then "Project memory (index):
   …", plus a hint to `read` a note before relying on it.
-- **Tools:** `remember({ title, body })`, `read({ id })`, `forget({ id })`, `notes()`. Threads may `remember` too:
-  their notes are marked with the thread.
+- **Tools:** `remember({ title, body })`, `read_note({ note })`, `forget({ note })`. A thread's notes are marked with the
+  thread. A reviewer only reads. An agent can't drop a note its person wrote.
 - **Auto memory off** removes `remember` and `forget` from the agents. You still edit notes in Context.
-- **Every save** posts "Updated project memory" into the coordinator's chat, so nothing is learned silently.
+- **Nothing is learned silently:** the coordinator's own note shows as a line in its chat, and a thread's report names
+  what it noted.
 
 ### 5.5 Things the coordinator does *not* do
 
@@ -391,16 +399,11 @@ The coordinator chat is Pi Roam's `SessionFrame`, restyled. Thread chips and car
 from message parts Rocket adds. Whether Pi Roam lets a plugin render custom parts inside a transcript is checked in
 the spike (§8).
 
-## 7. Moving from today
+## 7. What goes
 
-For each repository that has instructions or threads, a project is made:
-- named after the repository, with that one repository and its instructions;
-- with an empty memory;
-- with a new coordinator.
-
-Existing tasks stay where they are and show in that project's Threads under **Earlier** (matched by repository). New
-threads are made inside the project. Automations get the project whose repository they name. Scratch becomes a
-project with no repository.
+Nothing is migrated (decided 26 December 2026). The old per-repository view, once called Projects and then
+Repositories, is removed with its saved instructions and their API. Rocket's own tasks (`rocket.task`) stay until Home,
+schedules and the API start threads in projects; then they go too.
 
 ## 8. Spike results
 
@@ -431,7 +434,7 @@ Not proven yet, to check in phase 1:
 | 0. Spike | §8 answered | **Done.** |
 | 1. Core | Project kind, coordinator, start/threads/read/tell tools, reports, projects page, project page with Threads pane, sidebar pins | You can create a project, ask for a change, watch a Direct thread do it, and hear back in the chat. |
 | 2. Context | Instructions and memory (tools, Context tab, settings), models, workflow settings, research reports | Corrections persist across threads; models are per project. |
-| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging, migration | Today's data appears as projects; two projects can talk. |
+| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging; Home, schedules and the API start threads in projects, and `rocket.task` goes | Everything starts in a project; two projects can talk. |
 | 4. Polish | Thread pane animations, Board inside projects, empty states, phone layout, light mode pass | Feels as slick as claude.ai/code on desktop and phone. |
 
 Each phase ends with browser tests (the existing suite extended) and screenshots in light and dark.

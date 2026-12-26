@@ -14,6 +14,7 @@ import {
 	constant,
 	deny,
 	type FacetHost,
+	type IdOf,
 	invalid,
 	json,
 	type PersonId,
@@ -36,28 +37,42 @@ import {
 	thingServer,
 	workspaceServer,
 } from "@earendil-works/pi-roam/v1/server";
-import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { ToolAnswer } from "../contract.ts";
-import { mergeSuggestions, NO_CHANGES, reportText, suggestionsFor } from "../domain/project.ts";
+import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { PullRead, ToolAnswer } from "../contract.ts";
+import {
+	mergeSuggestions,
+	NO_CHANGES,
+	reportText,
+	soundWorkflow,
+	suggestionsFor,
+	WORKFLOWS,
+} from "../domain/project.ts";
 import { repositoryOf } from "../domain/task-view.ts";
 import { rocketPlugin } from "../plugin.ts";
 import {
+	NOTES_MAX,
+	type Note,
 	PATCH_MAX,
 	ProjectFields,
+	ProjectHow,
 	type ProjectId,
 	ProjectKind,
+	ProjectMemory,
 	ProjectRemote,
 	ProjectSpace,
 	ReportEntry,
 	RUNNING_MAX,
 	SUGGESTIONS_MAX,
+	THREAD_REVIEW_ROUNDS,
 	ThreadFields,
+	ThreadHow,
 	ThreadKind,
+	type ThreadProof,
 	type ThreadRow,
 } from "../project-contract.ts";
 import { drawDiff } from "./draw-diff.ts";
-import { parsePr, prDiff } from "./github.ts";
-import { threadOpening } from "./project-prompts.ts";
+import { mergePr, parsePr, prChecks, prDiff, prView, sameCommit } from "./github.ts";
+import { findingsText, reviewOpening, threadOpening } from "./project-prompts.ts";
 import { Owed, ProjectThreads } from "./project-threads.ts";
 import { halt, type Root } from "./sessions.ts";
 
@@ -94,6 +109,27 @@ const EMPTY_THREAD: ThreadFields = {
 	startedAt: 0,
 	updatedAt: 0,
 };
+
+const EMPTY_HOW: ProjectHow = { workflow: WORKFLOWS.direct, reviewerModel: null, autoMemory: true, reviewers: [] };
+const EMPTY_MEMORY: ProjectMemory = { notes: [] };
+const EMPTY_THREAD_HOW: ThreadHow = {
+	workflow: WORKFLOWS.direct,
+	stage: "",
+	reviewer: "",
+	round: 0,
+	merged: false,
+	proof: [],
+};
+
+/** Everything a project's or a thread's thing holds, whichever of its values keeps it. */
+type ProjectWhole = ProjectFields & ProjectHow & ProjectMemory;
+type ThreadWhole = ThreadFields & ThreadHow;
+const PROJECT_KEYS = Object.keys({ ...EMPTY_PROJECT, ...EMPTY_HOW, ...EMPTY_MEMORY });
+const THREAD_KEYS = Object.keys({ ...EMPTY_THREAD, ...EMPTY_THREAD_HOW });
+
+/** The most hand-overs a thread keeps, and the most reviewers a project knows by their session. */
+const PROOFS_KEPT = 20;
+const REVIEWERS_KEPT = 200;
 
 const said = (change: Record<string, unknown>) =>
 	Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
@@ -179,8 +215,8 @@ async function hold<K extends typeof ProjectKind | typeof ThreadKind>(
 		ref.release();
 		throw invalid("args", "rocket: the project can't be opened");
 	}
-	type Fields = K extends typeof ProjectKind ? ProjectFields : ThreadFields;
-	const keys = Object.keys((Kind as unknown) === ThreadKind ? EMPTY_THREAD : EMPTY_PROJECT);
+	type Fields = K extends typeof ProjectKind ? ProjectWhole : ThreadWhole;
+	const keys = (Kind as unknown) === ThreadKind ? THREAD_KEYS : PROJECT_KEYS;
 	return {
 		fields: () =>
 			Object.fromEntries(
@@ -190,10 +226,18 @@ async function hold<K extends typeof ProjectKind | typeof ThreadKind>(
 			reply(args: { text: string }, ctx: Root): Promise<null>;
 			stop(args: object, ctx: Root): Promise<null>;
 			resolve(args: object, ctx: Root): Promise<null>;
+			merge(args: object, ctx: Root): Promise<null>;
 		},
 		ops: ops as unknown as {
 			set(change: Partial<Fields>, ctx: Root): Promise<null>;
 			spend(args: { tokens: number; micros: number; doing?: string }, ctx: Root): Promise<null>;
+			track(
+				args: K extends typeof ProjectKind
+					? { note?: Note; reviewer?: string }
+					: Partial<Pick<ThreadHow, "stage" | "reviewer" | "round" | "merged">> & { proof?: ThreadProof },
+				ctx: Root,
+			): Promise<null>;
+			forget(args: { id: string }, ctx: Root): Promise<null>;
 		},
 		release: () => ref.release(),
 	};
@@ -238,7 +282,7 @@ async function threadsOf(root: Root, space: WorkspaceId): Promise<ThreadRow[]> {
 	return rows.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-const rowOf = (id: string, thread: ThreadFields): ThreadRow => ({
+const rowOf = (id: string, thread: ThreadWhole): ThreadRow => ({
 	id,
 	title: thread.title,
 	type: thread.type,
@@ -247,12 +291,15 @@ const rowOf = (id: string, thread: ThreadFields): ThreadRow => ({
 	report: thread.report,
 	changes: thread.changes,
 	pr: thread.pr,
+	merged: thread.merged,
+	reviewing: thread.stage === "reviewing",
 	updatedAt: thread.updatedAt,
 });
 
 /** Which part a session has in its project. */
 type Part =
 	| { readonly role: "coordinator"; readonly space: WorkspaceId; readonly project: string }
+	| { readonly role: "reviewer"; readonly space: WorkspaceId; readonly project: string; readonly thread: string }
 	| { readonly role: "thread"; readonly space: WorkspaceId; readonly project: string; readonly thread: string };
 
 /** The part of `session` in the project it is in; undefined for any other session. */
@@ -270,9 +317,11 @@ async function partOf(root: Root, session: SessionId): Promise<Part | undefined>
 	if (project === undefined) return undefined;
 	const boss = await within(root, ProjectKind, space, project, async (held) => held.fields().coordinator);
 	if (boss === session) return { role: "coordinator", space, project };
-	for (const thread of await thingsOf(root, space, ThreadKind.name))
-		if (await within(root, ThreadKind, space, thread, async (held) => held.fields().session === session))
-			return { role: "thread", space, project, thread };
+	for (const thread of await thingsOf(root, space, ThreadKind.name)) {
+		const own = await within(root, ThreadKind, space, thread, async (held) => held.fields());
+		if (own.session === session) return { role: "thread", space, project, thread };
+		if (own.reviewer === session) return { role: "reviewer", space, project, thread };
+	}
 	return undefined;
 }
 
@@ -298,11 +347,69 @@ async function makeSession(
 	return sessionOf(made.workspace);
 }
 
+const noteId = () => randomUUID().slice(0, 8);
+
+/** Puts `session` on `model`: its main conversation now, and what it starts later. */
+async function setSessionModel(root: Root, session: string, model: ProjectFields["coordinatorModel"]): Promise<void> {
+	const workspace = session as unknown as WorkspaceId;
+	const agent = (await thingsOf(root, workspace, AgentKind.name))[0];
+	if (agent === undefined) throw invalid("args", "rocket: the coordinator's session can't be reached");
+	const ref = await root.get(AgentKind.contract, { workspace, thing: agent as IdOf<typeof AgentKind> });
+	try {
+		const configure = withTicks(ref, "configure");
+		if (configure === undefined) throw invalid("args", "rocket: the coordinator's model can't be changed");
+		await configure.setModel({ model }, root);
+		const main = configure.main.value;
+		if (main !== null) await configure.setModel({ conversation: main, model }, root);
+	} finally {
+		ref.release();
+	}
+}
+
+/** The last word on a thread's pull request: whether a reviewer passed it since the thread last handed it over. */
+const passedReview = ({ proof }: ThreadHow): boolean => {
+	const last = proof.at(-1);
+	return last?.by === "reviewer" && last.pass;
+};
+
+/** Merges a thread's pull request on GitHub: exactly the commit its reviewer passed, where one did. */
+async function mergeThread(thread: ThreadWhole): Promise<void> {
+	const pr = parsePr(thread.pr);
+	if (pr === undefined) throw invalid("args", "rocket: the thread has no pull request to merge");
+	const reviewed = passedReview(thread) ? (thread.proof.at(-1)?.commit ?? "") : "";
+	try {
+		await mergePr(pr.repository, pr.number, reviewed);
+	} catch (error) {
+		const why = String((error as Error).message);
+		throw invalid(
+			"args",
+			/head (branch|commit|sha)[^\n]*(modified|match|expected)/i.test(why)
+				? "rocket: the pull request changed after its review: it has to be reviewed again"
+				: `rocket: GitHub refused the merge: ${why}`,
+		);
+	}
+}
+
 export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	const Settings = rocketPlugin.thingValue(ProjectKind, "project-state", {
 		version: 1,
 		schema: ProjectFields,
 		empty: EMPTY_PROJECT,
+	});
+	const How = rocketPlugin.thingValue(ProjectKind, "project-how", {
+		version: 1,
+		schema: ProjectHow,
+		empty: EMPTY_HOW,
+	});
+	const Memory = rocketPlugin.thingValue(ProjectKind, "project-memory", {
+		version: 1,
+		schema: ProjectMemory,
+		empty: EMPTY_MEMORY,
+	});
+	const ThreadsHow = rocketPlugin.thingValue(ThreadKind, "thread-how", {
+		version: 1,
+		schema: ThreadHow,
+		empty: EMPTY_THREAD_HOW,
 	});
 	const State = rocketPlugin.thingValue(ThreadKind, "thread-state", {
 		version: 1,
@@ -341,12 +448,64 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	});
 
 	thingServer(host, ProjectKind, {
-		values: [Settings],
+		values: [Settings, How, Memory],
+		accepts: { 1: {} },
 		implement: ({ thing, self }) => {
 			const state = Settings.at(self, thing);
+			const how = How.at(self, thing);
+			const memory = Memory.at(self, thing);
 			const runtime = self.registry(ServerRuntime);
 			return {
 				...members(EMPTY_PROJECT, self as never, state.value),
+				...members(EMPTY_HOW, self as never, how.value),
+				...members(EMPTY_MEMORY, self as never, memory.value),
+				tune: async ({ workflow, coordinatorModel, reviewerModel, autoMemory }, ctx) => {
+					const { coordinator } = state.value.value;
+					// The session first: a model it can't have is refused, and nothing is kept of it.
+					if (coordinatorModel !== undefined && coordinator !== "")
+						await runtime.value.host.root((root) => setSessionModel(root, coordinator, coordinatorModel), ctx);
+					if (coordinatorModel !== undefined) await state.update((now) => ({ ...now, coordinatorModel }), ctx);
+					const given = said({
+						reviewerModel,
+						autoMemory,
+						workflow: workflow === undefined ? undefined : soundWorkflow(workflow),
+					});
+					if (Object.keys(given).length > 0) await how.update((now) => ({ ...now, ...given }), ctx);
+					return null;
+				},
+				remember: async ({ id, title, body }, ctx) => {
+					const { notes } = memory.value.value;
+					if (title.trim() === "") throw invalid("args", "rocket: give the note a title");
+					if (id !== undefined && !notes.some((one) => one.id === id))
+						throw invalid("args", "rocket: that note is gone");
+					if (id === undefined && notes.length >= NOTES_MAX)
+						throw invalid("args", `rocket: a project keeps ${NOTES_MAX} notes; delete one first`);
+					const note: Note = {
+						id: id ?? noteId(),
+						title: title.trim(),
+						body: body.trim(),
+						by: "person",
+						from: "",
+						at: Date.now(),
+					};
+					return memory.update(
+						(now) => ({
+							notes:
+								id === undefined ? [...now.notes, note] : now.notes.map((one) => (one.id === id ? note : one)),
+						}),
+						ctx,
+					);
+				},
+				forget: ({ id }, ctx) => memory.update((now) => ({ notes: now.notes.filter((one) => one.id !== id) }), ctx),
+				track: async ({ note, reviewer }, ctx) => {
+					if (note !== undefined) await memory.update((now) => ({ notes: [...now.notes, note] }), ctx);
+					if (reviewer !== undefined)
+						await how.update(
+							(now) => ({ ...now, reviewers: [...now.reviewers, reviewer].slice(-REVIEWERS_KEPT) }),
+							ctx,
+						);
+					return null;
+				},
 				configure: ({ repositories, instructions, ...change }, ctx) => {
 					const given = {
 						...said(change),
@@ -392,9 +551,11 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	});
 
 	thingServer(host, ThreadKind, {
-		values: [State],
+		values: [State, ThreadsHow],
+		accepts: { 1: {} },
 		implement: ({ thing, workspace, self }) => {
 			const state = State.at(self, thing);
+			const how = ThreadsHow.at(self, thing);
 			const runtime = self.registry(ServerRuntime);
 			const threads = self.get(ProjectThreads, {});
 			const change = async (given: Partial<ThreadFields>, ctx: Root) => {
@@ -404,8 +565,51 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 					await threads.forgive({ thread: thing, patch: false }, ctx);
 				return null;
 			};
+			/** Ends a review under way: what it would say is out of date. */
+			const endReview = async (ctx: Root) => {
+				const { stage, reviewer } = how.value.value;
+				if (stage !== "reviewing") return;
+				await how.update((now) => ({ ...now, stage: "" as const }), ctx);
+				await runtime.value.host.root((root) => halt(root, reviewer), ctx);
+			};
+			const isMerged = async (ctx: Root) => {
+				await how.update((now) => ({ ...now, merged: true }), ctx);
+				if (state.value.value.status !== "working") await change({ status: "resolved", doing: "" }, ctx);
+			};
 			return {
 				...members(EMPTY_THREAD, self as never, state.value),
+				...members(EMPTY_THREAD_HOW, self as never, how.value),
+				pull: async (_args, ctx): Promise<PullRead> => {
+					// Only this thread's own: the caller never names one, so Read can't become a way into GitHub.
+					const pr = parsePr(state.value.value.pr);
+					if (pr === undefined) return { kind: "none" };
+					try {
+						const view = await prView(pr.repository, pr.number);
+						// Merged on GitHub itself: known here the first time anyone looks.
+						if (view.status === "merged" && !how.value.value.merged) await isMerged(ctx);
+						const { number, title, url, status, checks } = view;
+						return { kind: "read", number, title, url, status, ...checks };
+					} catch {
+						return { kind: "unavailable" };
+					}
+				},
+				merge: async (_args, ctx) => {
+					if (how.value.value.merged) return null;
+					if (state.value.value.status === "working")
+						throw invalid("args", "rocket: the thread is still working on it");
+					await mergeThread({ ...state.value.value, ...how.value.value });
+					await isMerged(ctx);
+					return null;
+				},
+				track: ({ proof, ...given }, ctx) =>
+					how.update(
+						(now) => ({
+							...now,
+							...said(given),
+							...(proof === undefined ? {} : { proof: [...now.proof, proof].slice(-PROOFS_KEPT) }),
+						}),
+						ctx,
+					),
 				diff: async () => {
 					const pr = parsePr(state.value.value.pr);
 					if (pr !== undefined) return drawDiff(await prDiff(pr.repository, pr.number));
@@ -415,6 +619,8 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 				reply: async ({ text }, ctx) => {
 					const { session } = state.value.value;
 					if (session === "") throw invalid("args", "rocket: the thread is still being set up");
+					await endReview(ctx);
+					await how.update((now) => ({ ...now, round: 0 }), ctx);
 					// Marked first: a quick answer must find the report owed.
 					await change({ status: "working", doing: "" }, ctx);
 					await runtime.value.host.root(
@@ -427,12 +633,14 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 					if (state.value.value.status !== "working") return null;
 					// Marked first, so the turn ending because of this isn't told to the coordinator as a report.
 					await change({ status: "stopped", doing: "" }, ctx);
+					await endReview(ctx);
 					await runtime.value.host.root((root) => halt(root, state.value.value.session), ctx);
 					return null;
 				},
 				resolve: async (_args, ctx) => {
 					const working = state.value.value.status === "working";
 					await change({ status: "resolved", doing: "" }, ctx);
+					await endReview(ctx);
 					if (working) await runtime.value.host.root((root) => halt(root, state.value.value.session), ctx);
 					return null;
 				},
@@ -479,6 +687,14 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				ctx,
 			);
+			// Research changes nothing, so there is nothing to hand over but its report.
+			const workflow =
+				input.type === "research"
+					? WORKFLOWS.direct
+					: input.workflow === undefined
+						? settings.workflow
+						: soundWorkflow({ ...WORKFLOWS[input.workflow], merge: settings.workflow.merge });
+			await ThreadsHow.start(thing, { ...EMPTY_THREAD_HOW, workflow }, ctx);
 		},
 		made: async ({ thing, workspace }, ctx) => {
 			await within(ctx, ThreadKind, workspace, thing, async (held) => {
@@ -521,26 +737,33 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 		const runtime = self.registry(ServerRuntime);
 		const table = self.table(OwedTable);
 		const owed = new Map<string, Owed>();
-		const settling = new Set<string>();
+		/** Each thread's hand-over under way: the next waits for it. */
+		const settling = new Map<string, Promise<unknown>>();
+		/** The coordinators whose turn now a person started. */
+		const asked = new Set<string>();
 		let clock: ReturnType<typeof setInterval> | undefined;
 
-		const settle = async ({ thread, space, since }: Owed, words: string, failed: boolean) => {
-			if (settling.has(thread)) return;
-			settling.add(thread);
-			try {
-				const told = await runtime.value.host.root(
-					(root) =>
-						handOver(root, space as WorkspaceId, thread, words, failed, `rocket:report:${thread}:${since}`),
-					BACKGROUND_CONTEXT,
-				);
-				// Set to work again meanwhile: that turn owes its own report.
-				if (told && owed.get(thread)?.since === since) {
-					owed.delete(thread);
-					await self.tx((tx) => tx.delete(table, { id: thread }), BACKGROUND_CONTEXT);
-				}
-			} finally {
-				settling.delete(thread);
+		const settleNow = async (thread: string, words: string, failed: boolean) => {
+			const one = owed.get(thread);
+			if (one === undefined) return;
+			const { space, since } = one;
+			const told = await runtime.value.host.root(
+				(root) => handOver(root, space as WorkspaceId, thread, words, failed, since),
+				BACKGROUND_CONTEXT,
+			);
+			// Set to work again meanwhile, or in review now: that owes a report of its own.
+			if (told && owed.get(thread)?.since === since) {
+				owed.delete(thread);
+				await self.tx((tx) => tx.delete(table, { id: thread }), BACKGROUND_CONTEXT);
 			}
+		};
+		const settle = (thread: string, words: string, failed: boolean): Promise<void> => {
+			const before = settling.get(thread) ?? Promise.resolve();
+			const mine = before.catch(() => {}).then(() => settleNow(thread, words, failed));
+			settling.set(thread, mine);
+			return mine.finally(() => {
+				if (settling.get(thread) === mine) settling.delete(thread);
+			});
 		};
 
 		const sweep = async (grace: number) => {
@@ -548,7 +771,7 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 				if (Date.now() - one.since < grace || settling.has(one.thread)) continue;
 				try {
 					const ended = await runtime.value.host.root((root) => endOf(root, one), BACKGROUND_CONTEXT);
-					if (ended !== undefined) await settle(one, ended.said, ended.failed);
+					if (ended !== undefined) await settle(one.thread, ended.said, ended.failed);
 				} catch {
 					// Its session can't be asked now (its place is archived, its machine away): asked again next time.
 				}
@@ -582,10 +805,15 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 				return null;
 			},
 			settle: async ({ thread, said: words, failed }) => {
-				const one = owed.get(thread);
-				if (one !== undefined) await settle(one, words, failed);
+				await settle(thread, words, failed);
 				return null;
 			},
+			turn: async ({ session, person }) => {
+				if (person) asked.add(session);
+				else asked.delete(session);
+				return null;
+			},
+			asked: async ({ session }) => asked.has(session),
 			forgive: async ({ thread, patch }, ctx) => {
 				if (owed.delete(thread)) await self.tx((tx) => tx.delete(table, { id: thread }), ctx);
 				if (patch) await rm(patchFile(runtime.value.dataDir, thread), { force: true });
@@ -604,12 +832,20 @@ async function endOf(
 	root: Root,
 	{ thread, space, since }: Owed,
 ): Promise<{ said: string; failed: boolean } | undefined> {
-	const { session } = await within(root, ThreadKind, space as WorkspaceId, thread, async (held) => held.fields());
+	const {
+		session: own,
+		reviewer,
+		stage,
+		status,
+	} = await within(root, ThreadKind, space as WorkspaceId, thread, async (held) => held.fields());
+	const session = stage === "reviewing" ? reviewer : own;
 	if (session === "") return undefined;
 	const control = await root.get(SessionControl, { session: session as SessionId });
 	try {
 		const { state, answers } = await control.answer({ entries: 20 }, root);
 		if (state === "working") return undefined;
+		// It reported before its turn ended: only the telling is missing.
+		if (status !== "working") return { said: "", failed: false };
 		const last = answers.at(-1);
 		return last !== undefined && last.at >= since
 			? { said: last.text, failed: false }
@@ -620,8 +856,9 @@ async function endOf(
 }
 
 /**
- * Hands a thread's turn over: its last words stand in when it reported nothing, what may come next is offered, and the
- * coordinator is told. Answers whether nothing is owed any more.
+ * Hands a thread's turn over: its last words stand in when it reported nothing; its pull request goes to a reviewer, or
+ * is merged, where its workflow says so; what may come next is offered; and the coordinator is told. Answers whether
+ * nothing is owed any more: a review that starts here owes the report instead.
  */
 async function handOver(
 	root: Root,
@@ -629,20 +866,43 @@ async function handOver(
 	id: string,
 	words: string,
 	failed: boolean,
-	requestId: string,
+	since: number,
 ): Promise<boolean> {
-	const thread = await within(root, ThreadKind, space, id, async (held) => {
-		const now = held.fields();
-		if (now.status === "stopped" || now.status === "resolved") return undefined;
-		if (now.status === "working" || failed)
-			await held.ops.set({ status: failed ? "needs" : "done", doing: "", report: words.trim() }, root);
-		return { ...held.fields(), id };
-	});
-	if (thread === undefined) return true;
 	const project = (await thingsOf(root, space, ProjectKind.name))[0];
 	if (project === undefined) return true;
+	const next = await within(root, ThreadKind, space, id, async (held) => {
+		const now = held.fields();
+		if (now.status === "stopped" || now.status === "resolved") return "nothing";
+		if (now.stage === "reviewing") {
+			// Its reviewer's turn ended, and there is no verdict: a person decides.
+			await held.ops.track({ stage: "" }, root);
+			const why = `The reviewer stopped without a verdict${words.trim() === "" ? "." : `:\n${words.trim()}`}`;
+			await held.ops.set({ status: "needs", doing: "", report: `${now.report}\n\n${why}`.trim() }, root);
+			return "tell";
+		}
+		if (now.status === "working" || failed) {
+			await held.ops.set({ status: failed ? "needs" : "done", doing: "", report: words.trim() }, root);
+			return "tell";
+		}
+		if (now.status !== "done" || now.pr === "" || now.merged) return "tell";
+		if (now.workflow.review && !passedReview(now)) return "review";
+		if (now.workflow.merge !== "auto") return "tell";
+		try {
+			await mergeThread(now);
+			await held.ops.track({ merged: true }, root);
+			await held.ops.set({ status: "resolved" }, root);
+		} catch (error) {
+			const why = String((error as Error).message).replace(/^rocket: /, "");
+			await held.ops.set({ status: "needs", report: `${now.report}\n\nIt could not be merged: ${why}` }, root);
+		}
+		return "tell";
+	});
+	if (next === "nothing") return true;
+	if (next === "review" && (await startReview(root, space, project, id))) return false;
+	const thread = { ...(await within(root, ThreadKind, space, id, async (held) => held.fields())), id };
 	return within(root, ProjectKind, space, project, async (held) => {
-		const { coordinator, suggestions } = held.fields();
+		const { coordinator, suggestions, notes } = held.fields();
+		const learned = notes.filter((one) => one.from === id && one.at >= since).map((one) => one.title);
 		// Offered before the coordinator is told: they are there even when its model fails.
 		await held.ops.set(
 			{
@@ -656,9 +916,9 @@ async function handOver(
 			root,
 		);
 		if (coordinator === "") return false;
-		await send(root, coordinator, reportText(thread), {
+		await send(root, coordinator, reportText({ ...thread, learned }), {
 			from: { as: "Thread" },
-			requestId,
+			requestId: `rocket:report:${id}:${since}`,
 			entry: {
 				kind: ReportEntry.kind,
 				data: {
@@ -668,11 +928,52 @@ async function handOver(
 					summary: thread.report.slice(0, 4000),
 					changes: thread.changes,
 					pr: thread.pr,
+					merged: thread.merged,
+					learned,
 				},
 			},
 		});
 		return true;
 	});
+}
+
+/** Has a fresh session read the thread's pull request. False when it could not start: the thread then needs its person. */
+async function startReview(root: Root, space: WorkspaceId, project: string, id: string): Promise<boolean> {
+	const thread = await within(root, ThreadKind, space, id, async (held) => held.fields());
+	const { owner, reviewerModel } = await within(root, ProjectKind, space, project, async (held) => held.fields());
+	return within(root, ThreadKind, space, id, async (held) => {
+		try {
+			const model = reviewerModel ?? thread.model;
+			const reviewer = await makeSession(root, space, `Review: ${thread.title}`, owner, model);
+			// Known as a reviewer before its first turn: its role and its tool come from that.
+			await within(root, ProjectKind, space, project, (own) => own.ops.track({ reviewer }, root));
+			await held.ops.track({ stage: "reviewing", reviewer, round: thread.round + 1 }, root);
+			await held.ops.set({ status: "working", doing: "" }, root);
+			await send(root, reviewer, reviewOpening(thread), { from: { as: "Project" } });
+			return true;
+		} catch (error) {
+			const why = `The review could not start: ${String((error as Error).message)}`;
+			await held.ops.track({ stage: "" }, root);
+			await held.ops.set({ status: "needs", doing: "", report: `${thread.report}\n\n${why}`.trim() }, root);
+			return false;
+		}
+	});
+}
+
+/** Why a pull request can't be handed over yet; undefined when it is open with its checks green. */
+async function handable(pull: { readonly repository: string; readonly number: number }, url: string) {
+	let seen: Awaited<ReturnType<typeof prChecks>>;
+	try {
+		seen = await prChecks(pull.repository, pull.number);
+	} catch (error) {
+		return `The pull request could not be read: ${String((error as Error).message)}`;
+	}
+	if (!seen.open) return "That pull request is not open.";
+	if (seen.checks === "failed")
+		return "Its checks are failing. Read them with `gh pr checks`, fix, push, then report again.";
+	if (seen.checks === "pending")
+		return `Its checks are still running. Wait with \`gh pr checks ${url} --watch\`, then report again.`;
+	return undefined;
 }
 
 const refused = (message: string): ToolAnswer => ({ ok: false, message });
@@ -775,6 +1076,133 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 						return taken("Put away. Telling it something picks it up again.");
 					}),
 
+				merge: ({ thread }, ctx) =>
+					onThread(ctx, thread, async (held, root) => {
+						const now = held.fields();
+						if (now.merged) return refused("It is merged already.");
+						if (now.pr === "") return refused("It has no pull request. Tell the thread to open one first.");
+						if (now.status === "working") return refused("It is still being worked on.");
+						if (now.workflow.review && !passedReview(now))
+							return refused(
+								"Its review has not passed. Your person can still merge it from the thread itself.",
+							);
+						// Not the model's to decide: only a turn its person started may merge.
+						const asked = await (await root.get(ProjectThreads, {})).asked({ session }, root);
+						if (now.workflow.merge === "ask" && !asked)
+							return refused("Your person decides when to merge. Tell them it is ready, and end your turn.");
+						try {
+							await held.edit.merge({}, root);
+						} catch (error) {
+							return refused(String((error as Error).message).replace(/^rocket: /, ""));
+						}
+						return taken("Merged, and the thread is put away.");
+					}),
+
+				remember: ({ title, body }, ctx) =>
+					asServer(ctx, async (root) => {
+						const no = (message: string) => ({ ok: false, message, note: "" });
+						const part = await partOf(root, session);
+						if (part === undefined) return no("Only a project's sessions keep notes.");
+						return within(root, ProjectKind, part.space, part.project, async (held) => {
+							const { autoMemory, notes } = held.fields();
+							if (!autoMemory) return no("Your person keeps this project's notes themselves.");
+							if (title.trim() === "") return no("Give the note a title.");
+							if (notes.length >= NOTES_MAX)
+								return no("The project's memory is full: forget what no longer holds.");
+							const id = noteId();
+							await held.ops.track(
+								{
+									note: {
+										id,
+										title: title.trim(),
+										body: body.trim(),
+										by: part.role === "coordinator" ? "coordinator" : "thread",
+										from: part.role === "coordinator" ? "" : part.thread,
+										at: Date.now(),
+									},
+								},
+								root,
+							);
+							return { ok: true, message: "Kept.", note: id };
+						});
+					}),
+
+				forget: ({ note }, ctx) =>
+					asServer(ctx, async (root) => {
+						const part = await partOf(root, session);
+						if (part === undefined) return refused("Only a project's sessions keep notes.");
+						return within(root, ProjectKind, part.space, part.project, async (held) => {
+							const { autoMemory, notes } = held.fields();
+							const found = notes.find((one) => one.id === note);
+							if (!autoMemory) return refused("Your person keeps this project's notes themselves.");
+							if (found === undefined) return refused(`There is no note ${note}.`);
+							if (found.by === "person")
+								return refused("Your person wrote that note. If it no longer holds, tell them.");
+							await held.ops.forget({ id: note }, root);
+							return taken("Forgotten.");
+						});
+					}),
+
+				review: ({ pass, commit, checked, findings }, ctx) =>
+					asServer(ctx, async (root) => {
+						const part = await partOf(root, session);
+						if (part?.role !== "reviewer") return refused("Only a thread's reviewer gives a verdict.");
+						return within(root, ThreadKind, part.space, part.thread, async (held) => {
+							const now = held.fields();
+							const pr = parsePr(now.pr);
+							if (now.stage !== "reviewing" || pr === undefined)
+								return refused("This review is over: nothing waits for a verdict. End your turn.");
+							if (!pass && findings.trim() === "") return refused("Say what must change, or pass it.");
+							if (pass && checked.length === 0) return refused("Say what you checked, how, and what you saw.");
+							let seen: Awaited<ReturnType<typeof prChecks>>;
+							try {
+								seen = await prChecks(pr.repository, pr.number);
+							} catch (error) {
+								return refused(`The pull request could not be read: ${String((error as Error).message)}`);
+							}
+							if (seen.commit !== "" && !sameCommit(commit, seen.commit))
+								return refused(
+									`The pull request is at ${seen.commit} now, not ${commit}. Check that commit out, read what changed, and report on it.`,
+								);
+							if (pass && seen.checks !== "passed")
+								return refused(
+									seen.checks === "failed"
+										? "Its checks are failing on GitHub: that is a finding, not a pass."
+										: `Its checks are still running. Wait with \`gh pr checks ${now.pr} --watch\`, then report again.`,
+								);
+							await held.ops.track(
+								{
+									stage: "",
+									proof: {
+										by: "reviewer",
+										at: Date.now(),
+										round: now.round,
+										pass,
+										commit: seen.commit,
+										checked,
+										note: pass ? "" : findings.trim(),
+									},
+								},
+								root,
+							);
+							if (pass) {
+								await held.ops.set({ status: "done", doing: "" }, root);
+								return taken("Recorded: passed. End your turn.");
+							}
+							if (now.round >= THREAD_REVIEW_ROUNDS) {
+								const why = `The reviewer still objects after ${now.round} rounds:\n${findings.trim()}`;
+								await held.ops.set(
+									{ status: "needs", doing: "", report: `${now.report}\n\n${why}`.trim() },
+									root,
+								);
+								return taken("Recorded: a person decides now. End your turn.");
+							}
+							await held.ops.set({ status: "working", doing: "" }, root);
+							await send(root, now.session, findingsText(findings.trim()), { from: { as: "Reviewer" } });
+							return taken("Recorded: sent back. End your turn.");
+						});
+					}),
+
 				suggest: ({ suggestions }, ctx) =>
 					asServer(ctx, async (root) => {
 						const part = await partOf(root, session);
@@ -803,7 +1231,9 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 								if (held.fields().status !== "working")
 									await held.ops.set({ status: "working", doing: "" }, root);
 							});
-						else if (part?.role === "coordinator" && person)
+						else if (part?.role === "coordinator")
+							await (await root.get(ProjectThreads, {})).turn({ session, person }, root);
+						if (part?.role === "coordinator" && person)
 							await within(root, ProjectKind, part.space, part.project, (held) =>
 								held.ops.set({ suggestions: [], activityAt: Date.now() }, root),
 							);
@@ -821,19 +1251,54 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 						return why === "" ? taken() : refused(why);
 					}),
 
-				report: ({ needsAnswer, summary, pr, changes }, ctx) =>
+				report: ({ needsAnswer, summary, pr, changes, checked, untested }, ctx) =>
 					asServer(ctx, async (root) => {
 						const part = await partOf(root, session);
 						if (part?.role !== "thread") return refused("Only a project's thread reports.");
-						const url = pr.trim();
-						if (url !== "" && parsePr(url) === undefined)
-							return refused(
-								"Give the pull request's URL (https://github.com/owner/name/pull/1), or leave it empty.",
-							);
 						return within(root, ThreadKind, part.space, part.thread, async (held) => {
-							const { status } = held.fields();
-							if (status === "stopped" || status === "resolved")
+							const now = held.fields();
+							if (now.status === "stopped" || now.status === "resolved")
 								return refused("This thread was stopped. End your turn.");
+							const url = pr.trim();
+							const pull = parsePr(url);
+							if (url !== "" && pull === undefined)
+								return refused(
+									"Give the pull request's URL (https://github.com/owner/name/pull/1), or leave it empty.",
+								);
+							const { workflow } = now;
+							// What the project wants of a change is held to here, and not left to the brief.
+							if (!needsAnswer && now.type === "work") {
+								const changed = (changes ?? NO_CHANGES).files > 0 || pull !== undefined;
+								if (workflow.pullRequest && changed && pull === undefined)
+									return refused(
+										"This project wants its changes as a pull request: commit them on a branch, push, open one with `gh pr create`, wait for its checks, then report again with its URL.",
+									);
+								if (workflow.proof && changed && checked.length === 0)
+									return refused(
+										"This project wants proof: say in `checked` what you made sure of, how (the command or the steps) and what you saw.",
+									);
+								if (workflow.pullRequest && pull !== undefined) {
+									const why = await handable(pull, url);
+									if (why !== undefined) return refused(why);
+								}
+							}
+							// Another pull request than the one it had: that one's merge says nothing of it.
+							if (url !== "" && url !== now.pr) await held.ops.track({ merged: false }, root);
+							if (checked.length > 0 || pull !== undefined)
+								await held.ops.track(
+									{
+										proof: {
+											by: "thread",
+											at: Date.now(),
+											round: now.round + 1,
+											pass: true,
+											commit: "",
+											checked,
+											note: untested.trim(),
+										},
+									},
+									root,
+								);
 							await held.ops.set(
 								{
 									status: needsAnswer ? "needs" : "done",
@@ -844,14 +1309,18 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 								},
 								root,
 							);
-							return taken("Recorded. End your turn now: the coordinator hears it then.");
+							return taken(
+								workflow.review && pull !== undefined && !needsAnswer
+									? "Recorded. End your turn now: a reviewer reads the pull request next, and findings come to you as a message."
+									: "Recorded. End your turn now: the coordinator hears it then.",
+							);
 						});
 					}),
 
 				spent: (used, ctx) =>
 					asServer(ctx, async (root) => {
 						const part = await partOf(root, session);
-						if (part?.role === "thread")
+						if (part?.role === "thread" || part?.role === "reviewer")
 							await within(root, ThreadKind, part.space, part.thread, (held) => held.ops.spend(used, root));
 						return null;
 					}),
@@ -859,9 +1328,15 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 				ended: ({ said: words, failed }, ctx) =>
 					asServer(ctx, async (root) => {
 						const part = await partOf(root, session);
-						if (part?.role !== "thread") return null;
+						if (part?.role !== "thread" && part?.role !== "reviewer") return null;
+						const now = await within(root, ThreadKind, part.space, part.thread, async (held) => held.fields());
+						// Only whoever has the thread in hand ends its turn: a reviewer that sent it back does not, and
+						// neither does the thread while its pull request is read.
+						const reviewing = now.stage === "reviewing";
+						if (part.role === "reviewer" ? !reviewing && now.status === "working" : reviewing) return null;
+						const verdict = part.role === "reviewer" && !reviewing;
 						return (await root.get(ProjectThreads, {})).settle(
-							{ thread: part.thread, said: words, failed },
+							{ thread: part.thread, said: verdict ? "" : words, failed: failed && part.role === "thread" },
 							root,
 						);
 					}),

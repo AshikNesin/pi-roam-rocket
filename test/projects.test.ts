@@ -22,21 +22,28 @@ import {
 	changesText,
 	countChanges,
 	fromPerson,
+	memoryIndex,
 	mergeSuggestions,
+	presetOf,
 	projectLine,
 	reportText,
 	suggestionsFor,
 	threadGroups,
 	threadLine,
+	WORKFLOWS,
 } from "../src/domain/project.ts";
 import {
 	type ProjectFields,
+	type ProjectHow,
 	type ProjectInput,
 	ProjectKind,
+	type ProjectMemory,
 	ProjectRemote,
 	ProjectSpace,
 	type Suggestion,
 	type ThreadFields,
+	type ThreadHow,
+	type ThreadInput,
 	ThreadKind,
 } from "../src/project-contract.ts";
 import { ProjectThreads } from "../src/server/project-threads.ts";
@@ -108,12 +115,43 @@ async function every(space: WorkspaceId, Kind: typeof ProjectKind | typeof Threa
 		return found;
 	});
 }
-const PROJECT_KEYS = ["coordinator", "problem", "instructions", "repositories", "suggestions", "icon", "color"];
-const THREAD_KEYS = ["title", "brief", "status", "session", "report", "changes", "pr", "repository", "type", "tokens"];
+const PROJECT_KEYS = [
+	"workflow",
+	"reviewerModel",
+	"coordinatorModel",
+	"autoMemory",
+	"reviewers",
+	"notes",
+	"coordinator",
+	"problem",
+	"instructions",
+	"repositories",
+	"suggestions",
+	"icon",
+	"color",
+];
+const THREAD_KEYS = [
+	"workflow",
+	"stage",
+	"reviewer",
+	"round",
+	"merged",
+	"proof",
+	"title",
+	"brief",
+	"status",
+	"session",
+	"report",
+	"changes",
+	"pr",
+	"repository",
+	"type",
+	"tokens",
+];
 const project = async (space: WorkspaceId) =>
-	(await every(space, ProjectKind))[0] as unknown as ProjectFields & { id: string };
+	(await every(space, ProjectKind))[0] as unknown as ProjectFields & ProjectHow & ProjectMemory & { id: string };
 const threads = async (space: WorkspaceId) =>
-	(await every(space, ThreadKind)) as unknown as (ThreadFields & { id: string })[];
+	(await every(space, ThreadKind)) as unknown as (ThreadFields & ThreadHow & { id: string })[];
 
 async function until<T>(what: string, read: () => Promise<T>, ok: (now: T) => boolean): Promise<T> {
 	for (let tries = 0; tries < 300; tries++) {
@@ -295,7 +333,9 @@ it("takes a thread's last words when it reports nothing, and says when it could 
 		ok: boolean;
 	};
 	assert.equal(no.ok, false, "a thread starts no thread");
-	const bad = (await remote(boss, (now, ctx) => now.report({ needsAnswer: false, summary: "x", pr: "" }, ctx))) as {
+	const bad = (await remote(boss, (now, ctx) =>
+		now.report({ needsAnswer: false, summary: "x", pr: "", checked: [], untested: "" }, ctx),
+	)) as {
 		ok: boolean;
 	};
 	assert.equal(bad.ok, false, "a coordinator reports nothing");
@@ -370,6 +410,264 @@ it("finds a turn's end nobody heard, also after a restart, and tells the coordin
 	);
 });
 
+const CHECKED = [{ what: "The tests pass.", how: "npm test", saw: "48 passed" }];
+const PULL = "https://github.com/acme/shop/pull/7";
+const verdict = (args: object) =>
+	callAnswer("codemode", {
+		code: `return await tools.rocket__project__review(${JSON.stringify({ commit: "0123456789", checked: CHECKED, findings: "", ...args })});`,
+	});
+
+/** Calls the project's remote as `session`. */
+const as = <T>(session: string, fn: (now: never, ctx: never) => Promise<T>) =>
+	h.as(h.agent(session), async (ctx) => fn((await ctx.get(ProjectRemote, {})) as never, ctx as never));
+// biome-ignore lint/suspicious/noExplicitAny: a test calls whichever method it names
+type Any = any;
+
+const thread = (space: WorkspaceId, input: ThreadInput) =>
+	h.asServer(
+		async (ctx) =>
+			(
+				await makeThing(
+					await ctx.get(Things, {}),
+					ThreadKind,
+					{ workspace: space, name: input.title, input, by: { kind: "person", person: h.owner.person } },
+					ctx,
+				)
+			).thing,
+	);
+
+it("holds a thread to its workflow: a pull request, proof, a review that sends it back, and a merge", async () => {
+	const repo = join(work, "flow");
+	execFileSync("git", ["init", "-q", repo]);
+	await writeFile(join(repo, "a.txt"), "one\n");
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [
+			// Refused: a change without a pull request, then one without proof. Then handed over.
+			report({ summary: "Changed it.", folder: repo }),
+			report({ summary: "Opened it.", pr: PULL }),
+			report({ summary: "Proved it.", pr: PULL, checked: CHECKED, untested: "Windows." }),
+			"Reported.",
+			// Sent back by the reviewer, it asks; answered, it hands over again.
+			report({ summary: "Which one?", needsAnswer: true }),
+			"Asked.",
+			report({ summary: "Fixed it.", pr: PULL, checked: CHECKED }),
+			"Reported again.",
+		]),
+	});
+	const { id, coordinator } = await ready(space);
+	const strict = await model("Strict", [
+		verdict({ pass: false, findings: "a.txt:1 says one, not two" }),
+		"Failed it.",
+	]);
+	const kind = await model("Kind", [verdict({ pass: true }), "Passed it."]);
+	const reviewed = { pullRequest: true, review: true, proof: true, merge: "auto" } as const;
+	await edit(space, ProjectKind, id, (now, _read, ctx) =>
+		now.tune({ workflow: reviewed, reviewerModel: strict }, ctx),
+	);
+	await thread(space, { title: "Count to two", brief: "Say two." });
+
+	const [asked] = await until(
+		"its question",
+		() => threads(space),
+		([one]) => one?.report === "Which one?",
+	);
+	assert.ok(asked !== undefined);
+	assert.deepEqual([asked.status, asked.stage, asked.round, asked.pr], ["needs", "", 1, PULL]);
+	assert.deepEqual(
+		asked.proof.map((one) => [one.by, one.round, one.pass, one.note]),
+		[
+			["thread", 1, true, "Windows."],
+			["reviewer", 1, false, "a.txt:1 says one, not two"],
+		],
+		"the two refused reports left nothing",
+	);
+	assert.ok((await project(space)).reviewers.includes(asked.reviewer));
+	await until(
+		"told of the question",
+		() => answers(coordinator),
+		(all) => all.length === 1,
+	);
+
+	// Later changes of the project's workflow don't reach a thread under way; its reviewer's model does.
+	await edit(space, ProjectKind, id, (now, _read, ctx) =>
+		now.tune({ workflow: { ...reviewed, review: false, merge: "ask" }, reviewerModel: kind }, ctx),
+	);
+	await edit(space, ThreadKind, asked.id, (now, _read, ctx) => now.reply({ text: "Two." }, ctx));
+	const [merged] = await until(
+		"the merge",
+		() => threads(space),
+		([one]) => one?.merged === true && one.status !== "working",
+	);
+	assert.deepEqual([merged?.status, merged?.stage, merged?.report], ["resolved", "", "Fixed it."]);
+	assert.deepEqual(
+		merged?.proof.slice(-2).map((one) => [one.by, one.pass]),
+		[
+			["thread", true],
+			["reviewer", true],
+		],
+	);
+	await until(
+		"told of the merge",
+		() => answers(coordinator),
+		(all) => all.length === 2,
+	);
+	assert.deepEqual((await project(space)).suggestions, [], "a merged pull request asks for nothing");
+});
+
+it("asks a person when a reviewer gives no verdict", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL, checked: CHECKED }), "Reported."]),
+	});
+	const { id } = await ready(space);
+	const mute = await model("Mute", ["Looks fine to me."]);
+	await edit(space, ProjectKind, id, (now, _read, ctx) => now.tune({ reviewerModel: mute }, ctx));
+	// The project itself is direct: this one thread is asked for with a review.
+	await thread(space, { title: "Careful", brief: "Change it.", workflow: "reviewed" });
+	const [one] = await until(
+		"a person's turn",
+		() => threads(space),
+		([now]) => now?.status === "needs",
+	);
+	assert.match(one!.report, /^Opened it\.\n\nThe reviewer stopped without a verdict:\nLooks fine to me\.$/);
+	assert.equal(one!.stage, "");
+});
+
+it("lets the coordinator merge only in a turn its person started, unless the project merges by itself", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL }), "Reported."]),
+	});
+	const { coordinator } = await ready(space);
+	const id = await thread(space, { title: "Small", brief: "Change it.", workflow: "pull-request" });
+	await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done",
+	);
+	await until(
+		"the coordinator's word",
+		() => answers(coordinator),
+		(all) => all.length === 1,
+	);
+	const merge = () =>
+		as(coordinator, (now: Any, ctx) => now.merge({ thread: id }, ctx) as Promise<{ ok: boolean; message: string }>);
+
+	const refused = await merge();
+	assert.equal(refused.ok, false, "a thread's report woke it, and no person asked");
+	assert.match(refused.message, /Your person decides/);
+	assert.equal((await threads(space))[0]?.merged, false);
+
+	await as(coordinator, (now: Any, ctx) => now.heard({ person: true }, ctx));
+	assert.equal((await merge()).ok, true);
+	const [one] = await threads(space);
+	assert.deepEqual([one?.merged, one?.status], [true, "resolved"]);
+	assert.match((await merge()).message, /merged already/);
+});
+
+it("remembers: its person's notes and its agents', told to every session, and kept from agents when switched off", async () => {
+	const space = await make({
+		coordinatorModel: await model("Boss", [
+			callAnswer("codemode", {
+				code: 'return await tools.rocket__project__remember({ title: "Deploys are on Fridays", body: "Never on Monday." });',
+			}),
+			"Kept.",
+			"Noted.",
+		]),
+		threadModel: await model("Hand", [
+			callAnswer("codemode", {
+				code: 'const kept = await tools.rocket__project__remember({ title: "Tests need Postgres", body: "" }); return kept;',
+			}),
+			"Learned something.",
+		]),
+	});
+	const { id, coordinator } = await ready(space);
+	const change = (fn: (now: Any, ctx: Any) => Promise<unknown>) =>
+		edit(space, ProjectKind, id, (now, _read, ctx) => fn(now, ctx));
+	await change((now, ctx) => now.remember({ title: " Use pnpm ", body: "Not npm." }, ctx));
+	await change((now, ctx) => now.say({ text: "Remember that we deploy on Fridays." }, ctx));
+	const { notes } = await until(
+		"two notes",
+		() => project(space),
+		(now) => now.notes.length === 2,
+	);
+	assert.deepEqual(
+		notes.map(({ title, body, by, from }) => [title, body, by, from]),
+		[
+			["Use pnpm", "Not npm.", "person", ""],
+			["Deploys are on Fridays", "Never on Monday.", "coordinator", ""],
+		],
+	);
+
+	const made = await thread(space, { title: "Look", brief: "Look." });
+	const learned = await until(
+		"a third",
+		() => project(space),
+		(now) => now.notes.length === 3,
+	);
+	assert.deepEqual([learned.notes[2]?.by, learned.notes[2]?.from], ["thread", made]);
+	const [one] = await until(
+		"a done thread",
+		() => threads(space),
+		([now]) => now?.status === "done",
+	);
+
+	// A person's note is a person's to drop; an agent's own is not.
+	const forget = (note: string) =>
+		as(coordinator, (now: Any, ctx) => now.forget({ note }, ctx) as Promise<{ ok: boolean; message: string }>);
+	assert.match((await forget(notes[0]!.id)).message, /Your person wrote/);
+	assert.equal((await forget(notes[1]!.id)).ok, true);
+
+	// Rewritten in place, and every agent kept out once their notes are switched off.
+	await change((now, ctx) => now.remember({ id: notes[0]!.id, title: "Use pnpm 12", body: "" }, ctx));
+	await change((now, ctx) => now.tune({ autoMemory: false }, ctx));
+	const no = await as(
+		one!.session,
+		(now: Any, ctx) => now.remember({ title: "x", body: "" }, ctx) as Promise<{ ok: boolean }>,
+	);
+	assert.equal(no.ok, false);
+	assert.equal((await forget(made)).ok, false);
+	await change((now, ctx) => now.forget({ id: learned.notes[2]!.id }, ctx));
+	const left = await project(space);
+	assert.deepEqual(
+		left.notes.map((note) => [note.id, note.title, note.by]),
+		[[notes[0]!.id, "Use pnpm 12", "person"]],
+	);
+	await assert.rejects(() => change((now, ctx) => now.remember({ id: "gone", title: "x", body: "" }, ctx)), /gone/);
+});
+
+it("puts the coordinator on another model, and keeps an unsound workflow sound", async () => {
+	const space = await make({ coordinatorModel: await model("First", ["From the first."]) });
+	const { id, coordinator } = await ready(space);
+	const change = (fn: (now: Any, ctx: Any) => Promise<unknown>) =>
+		edit(space, ProjectKind, id, (now, _read, ctx) => fn(now, ctx));
+	await change((now, ctx) => now.say({ text: "Hello" }, ctx));
+	await until(
+		"the first model",
+		() => answers(coordinator),
+		(all) => all.at(-1)?.text === "From the first.",
+	);
+	// Scripts answer by how many answers there were: the second model's second is its first here.
+	const second = await model("Second", ["", "From the second."]);
+	await change((now, ctx) => now.tune({ coordinatorModel: second }, ctx));
+	assert.deepEqual((await project(space)).coordinatorModel, second);
+	await change((now, ctx) => now.say({ text: "And now?" }, ctx));
+	await until(
+		"the second model",
+		() => answers(coordinator),
+		(all) => all.at(-1)?.text === "From the second.",
+	);
+
+	await change((now, ctx) =>
+		now.tune({ workflow: { pullRequest: false, review: true, proof: true, merge: "auto" } }, ctx),
+	);
+	assert.deepEqual((await project(space)).workflow, { pullRequest: false, review: false, proof: true, merge: "ask" });
+});
+
 it("words a report, what is offered, and a project's lines", () => {
 	const thread = {
 		id: "t1",
@@ -397,6 +695,26 @@ it("words a report, what is offered, and a project's lines", () => {
 		["a", "b"],
 	);
 	assert.equal(mergeSuggestions(suggestionsFor(thread), old, 4).length, 4);
+	assert.match(
+		reportText({ ...thread, pr: PULL, merged: true, learned: ["Use pnpm"] }),
+		/Pull request \(merged\): .*\n.*\nNoted for the project: Use pnpm\n/,
+	);
+	assert.deepEqual(suggestionsFor({ ...thread, pr: PULL, merged: true }), []);
+	assert.deepEqual(
+		[presetOf(WORKFLOWS.reviewed), presetOf({ ...WORKFLOWS.reviewed, merge: "auto" })],
+		["reviewed", "reviewed"],
+	);
+	assert.equal(presetOf({ ...WORKFLOWS.direct, proof: true }), undefined);
+	const notes = ["a", "b", "c"].map((name) => ({
+		id: name,
+		title: `Note ${name}`,
+		body: "",
+		by: "person" as const,
+		from: "",
+		at: 0,
+	}));
+	assert.equal(memoryIndex(notes), "- Note c (c)\n- Note b (b)\n- Note a (a)");
+	assert.equal(memoryIndex(notes, 24), "- Note c (c)\n- and 2 older");
 	assert.equal(fromPerson('<sender kind="person" person="p" name="A"/>hi'), true);
 	assert.equal(fromPerson('<sender kind="plugin" name="Thread"/>hi'), false);
 	assert.deepEqual(
@@ -411,6 +729,10 @@ it("words a report, what is offered, and a project's lines", () => {
 		],
 	);
 	assert.equal(threadLine({ status: "working", doing: "", report: "old" }), "Starting…");
+	assert.equal(
+		threadLine({ status: "working", doing: "Reading", report: "", stage: "reviewing", round: 2 }),
+		"In review · round 2",
+	);
 	assert.equal(threadLine({ status: "done", doing: "", report: "\n**Fixed** it.\nMore." }), "Fixed it.");
 	assert.equal(projectLine([{ status: "working" }, { status: "needs" }], 0), "1 working · 1 needs you");
 	assert.equal(projectLine([], 0, 3 * 3_600_000), "Active 3h ago");

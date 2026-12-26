@@ -24,6 +24,10 @@ export const ProjectThreads = rocketPlugin.local("project-threads", {
 		owe: method(obj({ thread: str(), space: str() }), nul()),
 		/** Its turn ended: tells the coordinator, once per time it was set to work. */
 		settle: method(obj({ thread: str(), said: str(), failed: bool() }), nul()),
+		/** Coordinator `session`'s turn starts: by a person's words, or by a thread's report. */
+		turn: method(obj({ session: str(), person: bool() }), nul()),
+		/** Whether a person started coordinator `session`'s turn. */
+		asked: method(obj({ session: str() }), bool()),
 		/** It was stopped, put away or deleted: nothing is owed. */
 		forgive: method(obj({ thread: str(), patch: bool() }), nul()),
 		/** Settles every thread that went idle `grace` ms or more after it was set to work. */
