@@ -67,11 +67,15 @@ function AutomationsAt({
 	// Untouched (`undefined`), the model shown is the default (`preferredModel`, else the first offered); a pick here, or
 	// "No model", replaces it. Editing an automation starts from its saved model.
 	const [picked, setPicked] = useState<ModelChoice | null | undefined>(undefined);
-	// The model picked here last time, remembered on this device.
-	const [last] = useState<ModelChoice | null>(() => storedModel(localStorage.getItem(MODEL_KEY)));
+	// The model picked here last time, remembered on this device. Kept in state too, so a form reset to its untouched
+	// default (`picked` `undefined`) starts from the pick just made, not only the one read at mount.
+	const [last, setLast] = useState<ModelChoice | null>(() => storedModel(localStorage.getItem(MODEL_KEY)));
 	const choose = (choice: ModelChoice | null) => {
 		setPicked(choice);
-		if (choice !== null) localStorage.setItem(MODEL_KEY, JSON.stringify(choice));
+		if (choice !== null) {
+			setLast(choice);
+			localStorage.setItem(MODEL_KEY, JSON.stringify(choice));
+		}
 	};
 	const offered = useSessionModels(workspace, "new");
 	const models = offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : [];

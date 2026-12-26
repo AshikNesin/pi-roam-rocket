@@ -20,7 +20,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	BROWSER_SKIP,
@@ -36,6 +36,7 @@ import {
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
 import { MergeRequest, QuestionRequest, RocketRemote, TaskKind } from "../src/contract.ts";
+import { RocketStore } from "../src/server/store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PR = "https://github.com/acme/shop/pull/7";
@@ -1059,6 +1060,20 @@ it(
 			const provider = await testModelProvider(server, { workspace: pi, by: page.as, script: ["Ok."] }, context);
 			const first: ModelChoice = { provider, model: ids.model("faux-1"), thinking: "medium" };
 			const chosen: ModelChoice = { provider, model: ids.model("faux-thinking"), thinking: "low" };
+			// A project in the place, so the automation form has a repository to save.
+			await server.host.root(async (ctx) => {
+				await makeThing(
+					await ctx.get(Things, {}),
+					TaskKind,
+					{
+						workspace: pi,
+						name: "Seed project",
+						input: { goal: "Seed a project.", repository: "acme/shop", model: chosen },
+						by: { kind: "person", person: page.as.person },
+					},
+					ctx,
+				);
+			}, context);
 			// Pi Roam's session defaults' model, changed in place on its one Session defaults thing (null clears it).
 			const setDefault = (model: ModelChoice | null) =>
 				server.host.root(async (ctx) => {
@@ -1166,6 +1181,43 @@ it(
 				goal: "Last task.",
 				model: { ...chosen, model: ids.model("faux-1") },
 			});
+
+			// The automation form: it starts on the last picked model (no default is set), and a pick followed by Add
+			// resets the form to that just-picked model, not to the one read when the page opened.
+			await browser.click(`[data-rocket-nav="settings"]`);
+			await browser.click(`[data-rocket-nav="automations"]`);
+			await browser.settled("[data-rocket-automation-goal]");
+			await pickerShows("faux-1");
+			await browser.click("[data-providers-model-trigger]");
+			await shows(`[data-providers-model="faux-thinking"]`);
+			await browser.click(`[data-providers-model="faux-thinking"]`);
+			await pickerShows("faux-thinking");
+			await browser.type("[data-rocket-automation-goal]", "Check deps.");
+			await browser.click("[data-rocket-automation-add]");
+			await shows(`[data-rocket-automations="1"]`);
+			await browser.wait(`document.querySelector("[data-rocket-automation-goal]").value === ""`);
+			await pickerShows("faux-thinking");
+			await browser.screenshot(join(SHOTS, "rocket-model-automation-after-add.png"));
+			assert.deepEqual(
+				await server.host.root(async (ctx) => {
+					const store = await ctx.get(RocketStore, {});
+					return store.automations.value.map((one) => ({ goal: one.goal, model: one.model }));
+				}, context),
+				[{ goal: "Check deps.", model: chosen }],
+			);
+			// Editing starts from the automation's model; a pick then Cancel resets to that pick too.
+			await browser.click("[data-rocket-automation-edit]");
+			await browser.wait(`document.querySelector("[data-rocket-automation-add]").textContent.trim() === "Save"`);
+			await pickerShows("faux-thinking");
+			await browser.click("[data-providers-model-trigger]");
+			await shows(`[data-providers-model="faux-1"]`);
+			await browser.click(`[data-providers-model="faux-1"]`);
+			await pickerShows("faux-1");
+			await browser.evaluate(
+				`[...document.querySelectorAll("button")].find((each) => each.textContent.trim() === "Cancel").click()`,
+			);
+			await browser.wait(`document.querySelector("[data-rocket-automation-add]").textContent.trim() === "Add"`);
+			await pickerShows("faux-1");
 
 			const errors = browser.errors.filter((line) => !line.includes("reads "));
 			assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
