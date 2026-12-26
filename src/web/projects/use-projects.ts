@@ -20,6 +20,7 @@ import {
 
 const CHILDREN = ["children"] as const;
 const INFO = ["info"] as const;
+const NOTHING = [] as const;
 
 export type ProjectRow = { readonly space: WorkspaceId; readonly name: string };
 
@@ -184,7 +185,7 @@ export function usePins() {
  * Makes, archives and removes projects below `place`; each undefined for one who may not. `held` is for `useAction`.
  */
 export function useProjectsAt(place: WorkspaceId) {
-	const hold = useWorkspace(place, INFO);
+	const hold = useWorkspace(place, NOTHING);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	return useMemo(() => {
 		const make = held?.can.make;

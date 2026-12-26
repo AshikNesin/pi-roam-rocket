@@ -3449,6 +3449,8 @@
 }
 
 :root:has([data-rocket-app]) [data-providers-model-trigger]::after {
+	/* Pi Roam may lay this pseudo-element over the button for a wider press. */
+	position: static;
 	flex: none;
 	inline-size: 0.3125rem;
 	block-size: 0.3125rem;

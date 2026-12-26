@@ -29,6 +29,7 @@ import { TaskPage } from "./pages/task.tsx";
 import { NewProject } from "./projects/new-project.tsx";
 import { ProjectView } from "./projects/project-view.tsx";
 import { ProjectsPage } from "./projects/projects-page.tsx";
+import { useThreadCounts } from "./projects/thread-counts.tsx";
 import { isUnderSettings, type Screen } from "./route.ts";
 import type { Task } from "./types.ts";
 
@@ -77,9 +78,12 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 		],
 		[tasks, savedProjects, inProject],
 	);
-	const working = tasks.filter(isMoving).length;
+	const threads = useThreadCounts(place);
+	const working = tasks.filter(isMoving).length + threads.working;
 	const failures = useFailures(place);
-	const waiting = (inbox.count ?? 0) + failures.length;
+	/** What the Inbox holds; a project's threads ask in their project instead. */
+	const asking = (inbox.count ?? 0) + failures.length;
+	const waiting = asking + threads.needs;
 
 	const [notify, setNotify] = useState(() =>
 		typeof Notification === "undefined" ? "denied" : Notification.permission,
@@ -181,6 +185,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 							/>
 						) : null}
 
+						{threads.watchers}
 						{making ? <NewProject close={() => setMaking(false)} go={go} place={place} /> : null}
 
 						{settingsOpen ? (
@@ -197,7 +202,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								search={() => setPalette(true)}
 								searchKeys={paletteKeys}
 								tasks={tasks}
-								waiting={waiting}
+								waiting={asking}
 							/>
 						)}
 

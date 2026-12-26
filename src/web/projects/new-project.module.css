@@ -1,0 +1,401 @@
+/* The New project sheet: one narrow column over a veil. The veil scrolls when the window is short, so nothing in the
+   sheet clips the repository list. */
+
+.veil {
+	position: fixed;
+	z-index: 50;
+	inset: 0;
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	padding: 12vh 1rem 2rem;
+	overflow-y: auto;
+	background: var(--veil);
+	animation: fade 120ms ease-out;
+}
+
+.sheet {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 1.125rem;
+	inline-size: min(32rem, 100%);
+	padding: 1rem 1.25rem 1.25rem;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	outline: none;
+	background: var(--card);
+	box-shadow: var(--shadow-float);
+	animation: rise 160ms ease-out;
+}
+
+@keyframes fade {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		translate: 0 6px;
+	}
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	margin-inline-end: -0.375rem;
+}
+
+.head h2 {
+	flex: 1;
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: 600;
+}
+
+.icon {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--muted);
+}
+
+.icon:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.icon:focus-visible,
+.foldHead:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+.named {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.sheet .name,
+.sheet .field {
+	inline-size: 100%;
+	min-inline-size: 0;
+	padding: 0.4375rem 0.625rem;
+	border: 1px solid var(--input);
+	border-radius: 8px;
+	outline: none;
+	background: var(--bg);
+}
+
+.sheet .name:focus,
+.sheet .field:focus {
+	border-color: var(--ring);
+}
+
+.sheet .name {
+	flex: 1;
+	font-size: 0.9375rem;
+}
+
+.sheet :is(.name, .field)::placeholder {
+	color: var(--faint);
+}
+
+.looks {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+}
+
+.swatches {
+	display: flex;
+	gap: 0.125rem;
+	min-inline-size: 0;
+	/* The marks, not the room around them, stand on the sheet's edge. */
+	margin: 0 0 0 -0.1875rem;
+	padding: 0;
+	border: 0;
+}
+
+.swatch {
+	position: relative;
+	display: grid;
+	place-items: center;
+	inline-size: 1.625rem;
+	block-size: 1.625rem;
+	border-radius: 8px;
+	cursor: pointer;
+}
+
+.swatch input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.swatch:hover {
+	background: var(--hover);
+}
+
+.swatch:has(:checked) {
+	box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+
+.swatch:has(:focus-visible) {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+
+/* A colour is shown as a plain dot in the tone the mark takes from it. */
+.colors .swatch {
+	inline-size: 1.25rem;
+	border-radius: 50%;
+	block-size: 1.25rem;
+}
+
+.colors {
+	gap: 0.25rem;
+	margin-inline-start: -0.25rem;
+}
+
+.colors [data-size] {
+	inline-size: 0.75rem;
+	block-size: 0.75rem;
+	border-radius: 50%;
+	background: currentcolor;
+}
+
+.colors [data-size] svg {
+	display: none;
+}
+
+.part {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.part h3 {
+	margin: 0;
+	font-size: 0.8125rem;
+	font-weight: 500;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.chip {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	min-block-size: 1.75rem;
+	padding-inline: 0.625rem 0.25rem;
+	border-radius: 8px;
+	background: var(--fill);
+	font-size: 0.8125rem;
+}
+
+.chip span {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chip small {
+	color: var(--faint);
+	font-size: 0.75rem;
+}
+
+.chip .icon {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+
+.pick > span {
+	display: flex;
+}
+
+/* The list hangs from the field's own edges. */
+.pick [data-rocket-options] {
+	inset-inline: 0;
+	inline-size: auto;
+	translate: none;
+}
+
+.hint,
+.count {
+	margin: 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.hint[data-tone="danger"] {
+	color: var(--danger);
+}
+
+.count {
+	margin-block-start: 0.25rem;
+	color: var(--faint);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+}
+
+.folds {
+	border-block: 1px solid var(--line);
+}
+
+.fold + .fold {
+	border-block-start: 1px solid var(--line);
+}
+
+.fold .foldHead {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	inline-size: 100%;
+	min-block-size: 2.5rem;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--muted);
+	font-size: 0.875rem;
+	text-align: start;
+}
+
+.fold .foldHead span {
+	flex: 1;
+}
+
+.fold .foldHead small {
+	color: var(--faint);
+	font-size: 0.8125rem;
+}
+
+.fold .foldHead:hover,
+.fold .foldHead[aria-expanded="true"] {
+	color: var(--fg);
+}
+
+.fold .foldHead svg {
+	color: var(--faint);
+	transition: rotate 120ms ease;
+}
+
+.fold .foldHead[aria-expanded="true"] svg {
+	rotate: 90deg;
+}
+
+.foldBody {
+	padding-block-end: 0.875rem;
+}
+
+.sheet .text {
+	display: block;
+	min-block-size: 6rem;
+	max-block-size: 16rem;
+	resize: none;
+	line-height: 1.5;
+}
+
+.model {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.25rem 0.75rem;
+	min-block-size: 2.75rem;
+}
+
+.modelWords small {
+	display: block;
+	color: var(--faint);
+	font-size: 0.8125rem;
+}
+
+.modelPick {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+/* Rocket draws the picker's chevron in a pseudo-element Pi Roam may have placed over the button: here, after the name. */
+.modelPick [data-providers-model-trigger]::after {
+	position: static;
+}
+
+.foldBody > .hint {
+	margin-block-start: 0.375rem;
+}
+
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.foot p {
+	flex: 1;
+	margin: 0;
+	font-size: 0.8125rem;
+}
+
+.problem {
+	flex: 1;
+	min-inline-size: 0;
+	font-size: 0.8125rem;
+}
+
+.foot .discard {
+	background: var(--danger);
+	color: var(--bg);
+}
+
+.said {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+	.veil {
+		padding: 1rem 0.75rem 2rem;
+	}
+
+	.sheet {
+		padding: 0.875rem 1rem 1rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.veil,
+	.sheet {
+		animation: none;
+	}
+
+	.fold .foldHead svg {
+		transition: none;
+	}
+}

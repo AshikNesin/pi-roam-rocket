@@ -1,0 +1,341 @@
+/* The projects page: a title row, then cards two across. Colour only where a thread works or needs the person. */
+
+.page {
+	inline-size: min(60rem, 100%);
+	margin-inline: auto;
+	padding: 2rem 1.5rem 3rem;
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-block-size: 2rem;
+	margin-block-end: 1.75rem;
+}
+
+.head h1 {
+	flex: 1;
+	min-inline-size: 0;
+	margin: 0;
+	font-size: 1.375rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	line-height: 1.25;
+}
+
+.head .new {
+	margin-inline-start: 0.375rem;
+}
+
+.head .sortIcon {
+	fill: none;
+	stroke: currentcolor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.search {
+	display: flex;
+	flex: 0 1 15rem;
+	align-items: center;
+	gap: 0.375rem;
+	min-inline-size: 0;
+	block-size: 1.875rem;
+	padding-inline: 0.5rem 0.25rem;
+	border: 1px solid var(--input);
+	border-radius: 8px;
+	background: var(--card);
+	color: var(--muted);
+}
+
+.search:focus-within {
+	border-color: var(--ring);
+}
+
+.search input {
+	flex: 1;
+	min-inline-size: 0;
+	padding: 0;
+	border: 0;
+	outline: none;
+	background: none;
+	color: var(--fg);
+	font-size: 0.8125rem;
+}
+
+.heading {
+	margin: 0 0 0.625rem;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	font-weight: 500;
+}
+
+.page section + section {
+	margin-block-start: 1.75rem;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+	gap: 0.75rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.card {
+	position: relative;
+	display: flex;
+	min-inline-size: 0;
+	min-block-size: 4rem;
+	border: 1px solid var(--line);
+	border-radius: 11px;
+	background: var(--card);
+	transition:
+		background 120ms ease,
+		border-color 120ms ease;
+}
+
+.card:hover,
+.card[data-menu] {
+	border-color: var(--edge);
+	background: color-mix(in oklab, var(--card), var(--fg) 3%);
+}
+
+.card .open {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 0.75rem;
+	min-inline-size: 0;
+	padding: 0.625rem 0.875rem;
+	border-radius: 10px;
+	text-align: start;
+}
+
+.card .open:focus-visible,
+.icon:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -1px;
+}
+
+.words {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.0625rem;
+	min-inline-size: 0;
+}
+
+.name {
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The name gives way to the buttons only while they show. */
+.card:hover .name,
+.card:focus-within .name,
+.card[data-menu] .name {
+	padding-inline-end: 3.75rem;
+}
+
+.about {
+	display: flex;
+	min-inline-size: 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	white-space: nowrap;
+}
+
+.repository {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.repository + .line::before {
+	content: " · ";
+	white-space: pre;
+}
+
+.line {
+	flex: none;
+	font-variant-numeric: tabular-nums;
+}
+
+.line[data-tone="danger"] {
+	color: var(--danger);
+}
+
+.line [data-tone="warning"] {
+	color: var(--warning);
+}
+
+.line [data-tone="info"] {
+	color: var(--info);
+}
+
+.actions {
+	position: absolute;
+	inset-block-start: 0.5rem;
+	inset-inline-end: 0.5rem;
+	display: flex;
+	gap: 0.125rem;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+
+.card:hover .actions,
+.card:focus-within .actions,
+.card[data-menu] .actions {
+	opacity: 1;
+}
+
+.icon {
+	display: grid;
+	place-items: center;
+	inline-size: 1.625rem;
+	block-size: 1.625rem;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--muted);
+}
+
+.icon:hover,
+.icon[aria-expanded="true"] {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.search .icon {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+
+/* A finger can't hover: the menu's button stands there quietly, and holds the pin too. */
+@media (hover: none) {
+	.actions {
+		opacity: 1;
+	}
+
+	.actions [aria-pressed] {
+		display: none;
+	}
+
+	.card .name {
+		padding-inline-end: 1.75rem;
+	}
+}
+
+.skeleton {
+	align-items: center;
+	gap: 0.75rem;
+	padding-inline: 0.875rem;
+	animation: breathe 1.6s ease-in-out infinite;
+}
+
+.skeleton i {
+	display: block;
+	border-radius: 5px;
+	background: var(--fill);
+}
+
+.skeleton > i {
+	inline-size: 2rem;
+	block-size: 2rem;
+	border-radius: 8px;
+}
+
+.skeleton span i {
+	inline-size: 8rem;
+	block-size: 0.625rem;
+}
+
+.skeleton span i + i {
+	inline-size: 11rem;
+	margin-block-start: 0.5rem;
+}
+
+@keyframes breathe {
+	50% {
+		opacity: 0.55;
+	}
+}
+
+.empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 1rem;
+	padding-block: 18vh 2rem;
+	text-align: center;
+}
+
+.empty p {
+	max-inline-size: 27rem;
+	margin: 0;
+	color: var(--muted);
+	text-wrap: balance;
+}
+
+.none {
+	margin: 0;
+	padding-block: 2.5rem;
+	color: var(--muted);
+	text-align: center;
+}
+
+.archived {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	margin: 0 0 1.25rem;
+	padding: 0.5rem 0.875rem;
+	border-radius: 8px;
+	background: var(--fill);
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.archived span {
+	flex: 1;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+	.page {
+		padding: 1.25rem 0.75rem 2rem;
+	}
+
+	.head {
+		margin-block-end: 1.25rem;
+	}
+
+	/* The open field takes the title's room. */
+	.head:has(.search) h1 {
+		display: none;
+	}
+
+	.head .search {
+		flex: 1;
+	}
+
+	.empty {
+		padding-block-start: 3rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.skeleton {
+		animation: none;
+	}
+
+	.card,
+	.actions {
+		transition: none;
+	}
+}
