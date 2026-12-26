@@ -1,5 +1,5 @@
-// A project's page: its chat with the coordinator, and beside it a pane with its threads and what they are given. A
-// thread opens in the pane, or over the whole page. Where the page is narrow the pane covers the chat instead.
+// A project's page: its chat with the coordinator, and beside it a pane with its threads, what they are given, and the
+// project's settings. A thread opens in the pane, or over the whole page. Where the page is narrow the pane covers the chat instead.
 
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CloseIcon, DockToRightIcon, ErrorLine, OpenInFullIcon } from "@earendil-works/pi-roam/v1/web";
@@ -11,6 +11,8 @@ import { ProjectContext } from "./project-context.tsx";
 import { Conversation } from "./project-conversation.tsx";
 import { ProjectHead } from "./project-head.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
+import type { MemoryAsked } from "./project-memory.tsx";
+import { ProjectSettings } from "./project-settings.tsx";
 import css from "./project-view.module.css";
 import { ThreadList } from "./thread-list.tsx";
 import { ThreadView } from "./thread-view.tsx";
@@ -18,6 +20,9 @@ import { type Project, useActionOn, useProject, useThreads } from "./use-project
 
 /** A page narrower than this has no room for the chat and the pane side by side. */
 const SIDE_BY_SIDE = 720;
+
+const TABS = { threads: "Threads", context: "Context", settings: "Settings" } as const;
+type Tab = keyof typeof TABS;
 
 /** Whether the pane shows, kept on this device. */
 const PANE_KEY = "rocket.project-pane";
@@ -142,7 +147,10 @@ function Opened({
 	const page = useRef<HTMLDivElement>(null);
 	const narrow = useNarrow(page);
 	const threadId = screen.thread;
-	const [tab, setTab] = useState<"threads" | "context">("threads");
+	const { edit } = project;
+	const [picked, setPicked] = useState<Tab>("threads");
+	const tab = picked === "settings" && edit === undefined ? "threads" : picked;
+	const [memory, setMemory] = useState<MemoryAsked | undefined>(undefined);
 	const [beside, setBeside] = useState(paneKept);
 	// Over the chat it is a visit, not a choice to keep.
 	const [over, setOver] = useState(false);
@@ -177,16 +185,38 @@ function Opened({
 		}
 		if (!next && threadId !== undefined) at();
 	};
+	const showTab = useCallback(
+		(next: Tab, asked?: MemoryAsked) => {
+			setPicked(next);
+			setMemory(asked);
+			if (threadId !== undefined) at();
+		},
+		[at, threadId],
+	);
 	const openThread = useCallback(
 		(thread: string) => {
-			setTab("threads");
+			setPicked("threads");
 			at(thread);
 		},
 		[at],
 	);
-	const chat = useMemo(() => ({ project, threads, openThread }), [project, threads, openThread]);
+	/** Shows a tab from the chat, where the pane may be hidden. */
+	const openTab = useCallback(
+		(next: Tab, asked?: MemoryAsked) => {
+			showTab(next, asked);
+			if (narrow) setOver(true);
+			else setBeside(true);
+		},
+		[showTab, narrow],
+	);
+	const openMemory = useCallback((title?: string) => openTab("context", { title }), [openTab]);
+	const chat = useMemo(
+		() => ({ project, threads, openThread, openMemory }),
+		[project, threads, openThread, openMemory],
+	);
 	const thread = threads?.find((one) => one.id === threadId);
 	const covered = shown && (narrow || (wide && threadId !== undefined));
+	const left = () => go({ view: "projects", task: null });
 	const needs = threads?.filter((one) => one.status === "needs").length ?? 0;
 
 	return (
@@ -194,7 +224,8 @@ function Opened({
 			<div className={css.page} data-covered={covered ? "" : undefined} data-rocket-project-view={space} ref={page}>
 				<section aria-label="Chat" className={css.chat} data-rocket-coordinator={coordinator} hidden={covered}>
 					<ProjectHead
-						left={() => go({ view: "projects", task: null })}
+						left={left}
+						openSettings={edit === undefined ? undefined : () => openTab("settings")}
 						paneShown={shown}
 						place={place}
 						project={project}
@@ -226,26 +257,25 @@ function Opened({
 					<aside aria-label="Threads and context" className={css.pane} data-rocket-project-pane={tab}>
 						<header className={css.paneHead}>
 							<div className={css.tabs} role="tablist">
-								{(["threads", "context"] as const).map((one) => (
-									<button
-										aria-selected={tab === one}
-										data-rocket-pane-tab={one}
-										key={one}
-										onClick={() => {
-											setTab(one);
-											if (threadId !== undefined) at();
-										}}
-										role="tab"
-										type="button"
-									>
-										{one === "threads" ? "Threads" : "Context"}
-										{one === "threads" && needs > 0 ? (
-											<span className={styles.pill} data-tone="warning" title={`${needs} need you`}>
-												{needs}
-											</span>
-										) : null}
-									</button>
-								))}
+								{(Object.keys(TABS) as Tab[])
+									.filter((one) => one !== "settings" || edit !== undefined)
+									.map((one) => (
+										<button
+											aria-selected={tab === one}
+											data-rocket-pane-tab={one}
+											key={one}
+											onClick={() => showTab(one)}
+											role="tab"
+											type="button"
+										>
+											{TABS[one]}
+											{one === "threads" && needs > 0 ? (
+												<span className={styles.pill} data-tone="warning" title={`${needs} need you`}>
+													{needs}
+												</span>
+											) : null}
+										</button>
+									))}
 							</div>
 							{threadId !== undefined && !narrow ? (
 								<button
@@ -293,9 +323,11 @@ function Opened({
 							)
 						) : tab === "threads" ? (
 							<ThreadList open={openThread} threads={threads} />
+						) : tab === "settings" && edit !== undefined ? (
+							<ProjectSettings left={left} place={place} project={{ ...project, edit }} />
 						) : (
 							// Opened from here, a thread's Back leads here again.
-							<ProjectContext open={at} project={project} threads={threads} />
+							<ProjectContext memory={memory} open={at} project={project} threads={threads} />
 						)}
 					</aside>
 				) : null}

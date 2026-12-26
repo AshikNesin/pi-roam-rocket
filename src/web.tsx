@@ -7,12 +7,12 @@ import { composerPart, entryRenderer, toolCard } from "@earendil-works/pi-roam/v
 import { MergeRequest, QuestionRequest, RocketApp, StoppedRequest, TaskKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { rocketPlugin } from "./plugin.ts";
-import { ReportEntry, START_THREAD, TELL_THREAD } from "./project-contract.ts";
+import { MERGE_THREAD, REMEMBER, ReportEntry, START_THREAD, TELL_THREAD } from "./project-contract.ts";
 import { RocketNewTask, RocketSearch } from "./web/commands.ts";
 import { RocketMark } from "./web/components/logo.tsx";
 import { MergeRequestForm, QuestionRequestForm, StoppedRequestForm } from "./web/components/request-forms.tsx";
 import { ComposerSuggestions } from "./web/projects/suggestions.tsx";
-import { startedCard, ThreadReport, toldCard } from "./web/projects/thread-chips.tsx";
+import { mergedCard, notedCard, startedCard, ThreadReport, toldCard } from "./web/projects/thread-chips.tsx";
 import { RocketAppView } from "./web/rocket-app.tsx";
 import { rocketRoute } from "./web/route.ts";
 
@@ -32,6 +32,8 @@ export default defineFacet((_host, self) => {
 	});
 	toolCard(self, START_THREAD, startedCard);
 	toolCard(self, TELL_THREAD, toldCard);
+	toolCard(self, MERGE_THREAD, mergedCard);
+	toolCard(self, REMEMBER, notedCard);
 	entryRenderer(self, ReportEntry, ThreadReport);
 	composerPart(self, { slot: "below", part: rocketPlugin.id("suggestions"), component: ComposerSuggestions });
 	command(self, RocketSearch);

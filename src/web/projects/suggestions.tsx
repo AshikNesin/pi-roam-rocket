@@ -12,14 +12,24 @@ import { useActionOn } from "./use-projects.ts";
 export function ComposerSuggestions({ where }: ComposerButtonProps) {
 	const chat = useContext(ProjectChatContext);
 	if (chat === undefined || chat.project.coordinator === "" || where.session !== chat.project.coordinator) return null;
-	return <Offered project={chat.project} />;
+	return <Offered project={chat.project} threads={chat.threads} />;
 }
 
 const keyOf = (suggestions: readonly Suggestion[]) => suggestions.map((one) => one.id).join("\n");
 
-function Offered({ project }: { readonly project: ProjectChat["project"] }) {
+function Offered({
+	project,
+	threads,
+}: {
+	readonly project: ProjectChat["project"];
+	readonly threads: ProjectChat["threads"];
+}) {
 	const action = useActionOn(project.held);
-	const { suggestions, edit } = project;
+	const { edit } = project;
+	// Merged from the thread's own view, it is still offered here: that offer is out of date.
+	const suggestions = project.suggestions.filter(
+		(one) => one.id !== `${one.thread}:merge` || threads?.find((thread) => thread.id === one.thread)?.merged !== true,
+	);
 	const shown = keyOf(suggestions);
 	// The ones answered leave at once; the server clears them a moment later. A refusal brings them back.
 	const [answered, setAnswered] = useState("");

@@ -1,6 +1,7 @@
 /* Thread lines in a transcript (`thread-chips.tsx`). Colours fall back on Pi Roam's, as in `thread-parts.module.css`. */
 
-.line {
+.line,
+.under {
 	--chip-muted: var(--muted, var(--semantic-color-text-secondary));
 	--chip-line: color-mix(in oklab, var(--chip-muted) 45%, transparent);
 
@@ -27,7 +28,7 @@
 	content: "";
 }
 
-.line .chip {
+:is(.line, .under) .chip {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.375rem;
@@ -46,16 +47,16 @@
 		color 0.12s ease;
 }
 
-.line button.chip {
+:is(.line, .under) button.chip {
 	cursor: pointer;
 }
 
-.line button.chip:hover {
+:is(.line, .under) button.chip:hover {
 	background: var(--hover, var(--semantic-color-background-fill-ghost-hover));
 	color: var(--fg, var(--semantic-color-text-primary));
 }
 
-.line button.chip:focus-visible {
+:is(.line, .under) button.chip:focus-visible {
 	outline: 2px solid var(--ring, var(--semantic-color-focus-ring));
 }
 
@@ -86,6 +87,22 @@
 	flex: none;
 	color: var(--warning, var(--semantic-color-text-warning));
 	font-weight: 500;
+}
+
+.reviewing {
+	flex: none;
+	color: var(--info, var(--semantic-color-text-information));
+}
+
+.merged,
+.line[data-rocket-chip="merged"] .icon {
+	flex: none;
+	color: var(--merged, var(--semantic-color-text-secondary));
+}
+
+.lead {
+	flex: none;
+	padding: 0.0625rem 0 0.0625rem 0.375rem;
 }
 
 .quiet {

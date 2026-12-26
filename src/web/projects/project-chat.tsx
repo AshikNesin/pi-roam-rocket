@@ -10,6 +10,8 @@ export type ProjectChat = {
 	/** `undefined` while they load. */
 	readonly threads: readonly Thread[] | undefined;
 	readonly openThread: (thread: string) => void;
+	/** Shows the project's memory beside the chat, the note of this title unfolded. */
+	readonly openMemory: (title?: string) => void;
 };
 
 export const ProjectChatContext = createContext<ProjectChat | undefined>(undefined);

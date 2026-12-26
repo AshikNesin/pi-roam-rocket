@@ -42,6 +42,14 @@ export const messages = rocketPlugin.messages({
 		threadTelling: "Writing to a thread",
 		threadsTold: (count: number, place: "first" | "later") =>
 			`${place === "first" ? "Wrote" : "wrote"} to ${count === 1 ? "a thread" : `threads ${count} times`}`,
+		threadMergeAsked: "Asked to merge a thread",
+		threadMerging: "Merging a thread",
+		threadsMergeAsked: (count: number, place: "first" | "later") =>
+			`${place === "first" ? "Asked" : "asked"} to merge ${count === 1 ? "a thread" : `${count} threads`}`,
+		noted: (title: string) => (title === "" ? "Noted something" : `Noted ${title}`),
+		noting: (title: string) => (title === "" ? "Noting something" : `Noting ${title}`),
+		notesKept: (count: number, place: "first" | "later") =>
+			`${place === "first" ? "Noted" : "noted"} ${count === 1 ? "something" : `${count} things`}`,
 		requestMergeTitle: "Ready to merge",
 		requestQuestionTitle: "Waiting on you",
 		requestStoppedTitle: "Stopped",

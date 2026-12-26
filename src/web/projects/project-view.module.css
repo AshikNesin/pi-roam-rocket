@@ -135,6 +135,10 @@
 	content: "Reply in the thread…";
 }
 
+.pane [data-rocket-thread-reviewer-chat] [data-message][data-empty]:not([data-composing])::before {
+	content: "Ask the reviewer…";
+}
+
 /* In a conversation's place: a report read by someone its session is closed to keeps its lines. */
 .page p[data-rocket-conversation-closed] {
 	max-inline-size: 34rem;

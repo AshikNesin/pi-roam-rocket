@@ -1,14 +1,21 @@
 // A project's page in a real browser, with scripted models: its person asks in the real composer, a thread does it, its
-// chip and its report show in the chat, a suggestion is pressed, the thread opens with its changes, and what the
-// project is told is saved. Runs only when asked (PI_ROAM_BROWSER_TESTS=1 with CHROMIUM_BIN).
+// chip and its report show in the chat, a suggestion is pressed, the thread opens with its changes, a reviewed one is
+// merged on what its proof says, and what the project is told and remembers is saved. Runs only when asked (PI_ROAM_BROWSER_TESTS=1 with CHROMIUM_BIN).
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	type ThingId,
+	ThingsList,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	BROWSER_SKIP,
+	callAnswer,
 	DESKTOP,
 	owner as machineOwner,
 	openPage,
@@ -16,7 +23,18 @@ import {
 	person,
 	SHOTS,
 } from "@earendil-works/pi-roam/v1/testing";
-import { ProjectSpace, ThreadKind } from "../src/project-contract.ts";
+import { WORKFLOWS } from "../src/domain/project.ts";
+import {
+	type Note,
+	type ProjectHow,
+	type ProjectId,
+	ProjectKind,
+	ProjectSpace,
+	type ThreadHow,
+	type ThreadId,
+	ThreadKind,
+	type ThreadProof,
+} from "../src/project-contract.ts";
 import { cleanFixtures, prepareFixtures, ROOT } from "./harness.ts";
 import { openRocket, reports, startsThread } from "./projects-fixture.ts";
 
@@ -303,6 +321,363 @@ it("renames, pins and hides from its head, groups its threads, and fits a phone"
 	assert.equal(browser.errors.join("\n"), "");
 });
 
+const PULL = "https://github.com/acme/shop/pull/7";
+const CHECKED = [{ what: "Names with spaces log in.", how: "npm test -- login", saw: "48 passed" }];
+const handsOver = (args: object) =>
+	callAnswer("codemode", {
+		code: `return await tools.rocket__project__report(${JSON.stringify({ needsAnswer: false, pr: PULL, checked: CHECKED, untested: "Windows.", ...args })});`,
+	});
+const judges = (args: object) =>
+	callAnswer("codemode", {
+		code: `return await tools.rocket__project__review(${JSON.stringify({ commit: "0123456789", checked: [{ what: "The trim is covered.", how: "Read src/login.test.ts", saw: "It fails without the change." }], findings: "", ...args })});`,
+	});
+const remembers = (title: string, body: string) =>
+	callAnswer("codemode", {
+		code: `return await tools.rocket__project__remember(${JSON.stringify({ title, body })});`,
+	});
+/** Merges the project's newest thread, whichever it is. */
+const MERGES = callAnswer("codemode", {
+	code: "const { threads } = await tools.rocket__project__threads({}); return await tools.rocket__project__merge_thread({ thread: threads[0].id });",
+});
+
+/** Changes how a project works, as its person would. */
+const tune = (space: WorkspaceId, change: Partial<Pick<ProjectHow, "workflow" | "reviewerModel">>) =>
+	rocket.server.host.root(async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: space, kind: ProjectKind.name, from: "" });
+		const listed = await list.list.watch(ctx);
+		const thing = listed.value.rows[0]!.thing as ProjectId;
+		await listed.stop();
+		list.release();
+		const ref = await ctx.get(ProjectKind.contract, { workspace: space, thing });
+		await withTicks(ref, "edit")!.tune(change, ctx);
+		ref.release();
+		return thing;
+	}, context);
+/** Writes what Rocket alone writes: a thread's review, its proof, or a project's note. */
+const track = (
+	space: WorkspaceId,
+	thread: ThingId,
+	change: Partial<Pick<ThreadHow, "stage" | "reviewer" | "round" | "merged">> & { proof?: ThreadProof },
+) =>
+	rocket.server.host.root(async (ctx) => {
+		const ref = await ctx.get(ThreadKind.contract, { workspace: space, thing: thread as ThreadId });
+		await withTicks(ref, "ops")!.track(change, ctx);
+		ref.release();
+	}, context);
+const note = (space: WorkspaceId, thing: ProjectId, given: Note) =>
+	rocket.server.host.root(async (ctx) => {
+		const ref = await ctx.get(ProjectKind.contract, { workspace: space, thing });
+		await withTicks(ref, "ops")!.track({ note: given }, ctx);
+		ref.release();
+	}, context);
+
+const OPTIONS = { skip: BROWSER_SKIP, timeout: 60_000 } as const;
+
+it("reviews a thread, shows its proof, and merges it from its view", OPTIONS, async () => {
+	const { browser } = rocket;
+	const space = await rocket.project("Reviewed", {
+		icon: "flask",
+		color: "green",
+		repositories: ["acme/shop"],
+		coordinatorModel: await rocket.model("Reviewing boss", [
+			startsThread({ title: "Trim names at login", brief: "Trim them." }),
+			"Started.",
+			"It asks whether two spaces count.",
+			"It passed its review: merge it when you like.",
+		]),
+		threadModel: await rocket.model("Reviewed hand", [
+			handsOver({ summary: "Login trims the name." }),
+			"Reported.",
+			// Sent back, it asks; answered, it hands over again.
+			reports({ summary: "Should two spaces count as one?", needsAnswer: true }),
+			"Asked.",
+			handsOver({ summary: "Login trims the name, and a test covers it.", untested: "" }),
+			"Reported again.",
+		]),
+	});
+	const strict = await rocket.model("Strict judge", [
+		judges({ pass: false, findings: "`src/login.ts:2` has no test for a name with two spaces." }),
+		"Sent back.",
+	]);
+	const kind = await rocket.model("Kind judge", [judges({ pass: true }), "Passed."]);
+	await tune(space, { workflow: WORKFLOWS.reviewed, reviewerModel: strict });
+	await rocket.open(`space/${space}`);
+	await browser.settled(`${CHAT} [contenteditable]`);
+	await browser.type(`${CHAT} [contenteditable]`, "Names with spaces can't log in.");
+	await browser.enter();
+	await browser.click(`${CHAT} [data-rocket-chip-open]`);
+	await shows(`${PANE} [data-rocket-thread-open="needs"]`);
+	await browser.click(`[data-rocket-thread-tab="proof"]`);
+	await says(`[data-rocket-proof="reviewer"][data-rocket-proof-pass="false"]`, "Sent back");
+	await says(`[data-rocket-proof="reviewer"] [data-rocket-proof-note]`, "src/login.ts:2");
+	await says(`[data-rocket-proof="thread"]`, "Not checked: Windows.");
+	await says(`[data-rocket-proof="thread"]`, "npm test -- login");
+	const entries = () =>
+		browser.evaluate<string>(
+			`[...document.querySelectorAll("[data-rocket-proof]")].map((one) => one.dataset.rocketProof + one.dataset.rocketProofPass).join()`,
+		);
+	assert.equal(await entries(), "reviewerfalse,threadtrue", "the newest stands first");
+	await shot("14-proof");
+	await browser.click(`[data-rocket-thread-tab="reviewer"]`);
+	await says("[data-rocket-thread-reviewer-chat]", "Sent back.");
+	await shot("15-reviewer");
+	await browser.click(`[data-rocket-thread-tab="diff"]`);
+	await browser.wait(`location.pathname.endsWith("/diff")`);
+	await browser.click(`[data-rocket-thread-tab="proof"]`);
+	await shows("[data-rocket-proofs]");
+
+	// Its reviewer objects: merging takes a second word.
+	await shows(`${PANE} [data-rocket-pull-status="open"]`);
+	await browser.click("[data-rocket-thread-merge]");
+	await says("[data-rocket-thread-merge-asking]", "Its review hasn't passed. Merge anyway?");
+	await browser.settled("[data-rocket-thread-merge-asking]");
+	await shot("16-merge-anyway");
+	await browser.escape();
+	await gone("[data-rocket-thread-merge-asking]");
+
+	// Answered in its own chat, it is reviewed again, and passes.
+	await tune(space, { reviewerModel: kind });
+	await browser.click(`[data-rocket-thread-tab="chat"]`);
+	await browser.settled(`${PANE} [contenteditable]`);
+	await browser.type(`${PANE} [contenteditable]`, "Yes, one.");
+	await browser.enter();
+	await shows(`${PANE} [data-rocket-thread-open="done"]`);
+	await browser.click(`[data-rocket-thread-tab="proof"]`);
+	await shows(`[data-rocket-proof="reviewer"][data-rocket-proof-pass="true"]`);
+	assert.equal(await entries(), "reviewertrue,threadtrue,reviewerfalse,threadtrue");
+	// The coordinator hears of it when the reviewer's turn ends; merged in the moment before, it would hear nothing.
+	await says(CHAT, "merge it when you like");
+	await browser.click("[data-rocket-thread-merge]");
+	await shows(`${PANE} [data-rocket-thread-open="resolved"][data-rocket-thread-stand="merged"]`);
+	assert.equal(await browser.text("[data-rocket-thread-state]"), "Merged");
+	await shows(`${PANE} [data-rocket-pull-status="merged"]`);
+	await gone("[data-rocket-thread-merge]");
+	await shows(`${CHAT} [data-rocket-chip="merged"]`);
+	await gone(`[data-rocket-suggestion^="Merge"]`);
+	await shot("17-merged");
+	await browser.click("[data-rocket-thread-expand]");
+	await theme("light");
+	await shot("17-merged-wide-light");
+	await browser.click("[data-rocket-thread-expand]");
+	await theme("dark");
+	assert.equal(browser.errors.join("\n"), "");
+});
+
+it("says how each thread's review and pull request stand, and merges a passed one at once", OPTIONS, async () => {
+	const { browser } = rocket;
+	const space = await rocket.project("Stands", { color: "blue", repositories: ["acme/shop"] });
+	await tune(space, { workflow: WORKFLOWS.reviewed });
+	const thread = (title: string, then: Parameters<typeof rocket.thread>[2]) =>
+		rocket.thread(space, { title, brief: title }, then);
+	const changes = { files: 3, added: 41, removed: 7 };
+	const passed = (commit: string): ThreadProof => ({
+		by: "reviewer",
+		at: Date.now(),
+		round: 1,
+		pass: true,
+		commit,
+		checked: CHECKED,
+		note: "",
+	});
+	const reading = await thread("Cache the search index between runs", {
+		status: "working",
+		doing: "Reading src/index.ts",
+		pr: PULL,
+		changes,
+	});
+	await track(space, reading, { stage: "reviewing", round: 2 });
+	const ready = await thread("Show the build's size on every pull request", {
+		status: "done",
+		report: "It shows now.",
+		pr: PULL,
+		changes,
+	});
+	await track(space, ready, { proof: passed("0123456789abcdef") });
+	const odd = await thread("Moved elsewhere", { status: "done", report: "Moved.", pr: "https://example.com/pull/9" });
+	await track(space, odd, { proof: passed("") });
+	const over = await thread("Drop the old setting", { status: "resolved", report: "Gone.", pr: PULL, changes });
+	await track(space, over, { merged: true });
+
+	await rocket.open(`space/${space}`);
+	await shows(`[data-rocket-thread-stand="reviewing"]`);
+	await browser.click(`[data-rocket-thread-toggle="resolved"]`);
+	await says(`[data-rocket-thread-stand="reviewing"]`, "In review · round 2");
+	await says(`[data-rocket-thread-stand="merged"]`, "Merged");
+	// A list asks GitHub nothing: only what the thread itself knows shows there.
+	assert.equal(await browser.evaluate(`document.querySelectorAll('${PANE} [data-rocket-pull-status]').length`), 1);
+	await shows(`${CHAT} [data-rocket-chip="reviewing"]`);
+	await shows(`${CHAT} [data-rocket-chip="merged"]`);
+	await shot("18-stands");
+	await theme("light");
+	await shot("18-stands-light");
+	await theme("dark");
+
+	await browser.click(`[data-rocket-thread="${reading}"]`);
+	assert.equal(await browser.text("[data-rocket-thread-state]"), "In review · round 2");
+	await gone("[data-rocket-thread-merge]");
+	await browser.click("[data-rocket-thread-back]");
+
+	// What is refused is said, and nothing looks merged.
+	await browser.click(`[data-rocket-thread="${odd}"]`);
+	await browser.click("[data-rocket-thread-merge]");
+	await says("[data-rocket-refused]", "The thread has no pull request to merge");
+	await gone(`[data-rocket-thread-stand="merged"]`);
+	await shot("19-refused");
+	await browser.click("[data-rocket-thread-back]");
+
+	await browser.click(`[data-rocket-thread="${ready}"]`);
+	await shows(`${PANE} [data-rocket-pull-status="open"]`);
+	await browser.settled("[data-rocket-thread-merge]");
+	await shot("20-ready");
+	await browser.size(PHONE);
+	await browser.settled("[data-rocket-thread-merge]");
+	assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+	await shot("21-phone-ready");
+	await browser.size(DESKTOP);
+	await browser.click("[data-rocket-thread-merge]");
+	await shows(`[data-rocket-thread-stand="merged"]`);
+	assert.equal(browser.errors.join("\n"), "");
+});
+
+it("draws what the coordinator merged, and never a refusal as a merge", OPTIONS, async () => {
+	const { browser } = rocket;
+	const space = await rocket.project("Merging", {
+		color: "purple",
+		repositories: ["acme/shop"],
+		coordinatorModel: await rocket.model("Merging boss", [
+			startsThread({ title: "Fix the login", brief: "Fix it.", workflow: "pull-request" }),
+			"Started.",
+			// Woken by the thread's report, no person asked: refused.
+			MERGES,
+			"It is ready to merge.",
+			MERGES,
+			"Merged.",
+		]),
+		threadModel: await rocket.model("Merging hand", [handsOver({ summary: "Fixed." }), "Reported."]),
+	});
+	await rocket.open(`space/${space}`);
+	await browser.settled(`${CHAT} [contenteditable]`);
+	await browser.type(`${CHAT} [contenteditable]`, "Fix the login.");
+	await browser.enter();
+	await says(CHAT, "It is ready to merge.");
+	await says(CHAT, "Not merged:");
+	await gone(`${CHAT} [data-rocket-chip="merged"]`);
+	await shot("22-refused-in-chat");
+	await browser.type(`${CHAT} [contenteditable]`, "Merge it.");
+	await browser.enter();
+	await shows(`${CHAT} [data-rocket-chip="merged"]`);
+	await says(CHAT, "Merged.");
+	// The first call was refused, and no line claims it merged anything: the thread's own state says that.
+	await browser.wait(
+		`[...document.querySelectorAll("${CHAT} [data-rocket-chip]")].filter((one) => one.innerText.startsWith("Asked to merge")).length === 2`,
+	);
+	await shot("23-merged-in-chat");
+	assert.equal(browser.errors.join("\n"), "");
+});
+
+it("keeps notes: a person's, and those its agents write", OPTIONS, async () => {
+	const { browser } = rocket;
+	const space = await rocket.project("Memory", {
+		icon: "book",
+		color: "yellow",
+		coordinatorModel: await rocket.model("Noting boss", [
+			remembers("Deploys are on Fridays", "Never on Monday."),
+			"I'll remember that.",
+		]),
+	});
+	await rocket.open(`space/${space}`);
+	await browser.click(`[data-rocket-pane-tab="context"]`);
+	await shows("[data-rocket-memory-empty]");
+	await shot("24-memory-empty");
+	await browser.click("[data-rocket-note-add]");
+	await browser.type("[data-rocket-note-title]", "Use pnpm");
+	await browser.type("[data-rocket-note-body]", "Not npm.\nThe lockfile is pnpm's.");
+	await browser.click("[data-rocket-note-save]");
+	const about = (words: string) =>
+		browser.wait(`document.querySelector("[data-rocket-note-about]")?.textContent === ${JSON.stringify(words)}`);
+	await about("You · now");
+	await browser.click("[data-rocket-note-open]");
+	await says("[data-rocket-note-text]", "The lockfile is pnpm's.");
+	await browser.click("[data-rocket-note-edit]");
+	await browser.wait(`document.activeElement?.hasAttribute("data-rocket-note-title")`);
+	await browser.evaluate(`document.querySelector("[data-rocket-note-title]").select()`);
+	await browser.call("Input.insertText", { text: "Use pnpm 12" });
+	await shot("25-note-edit");
+	await browser.click("[data-rocket-note-save]");
+	await says("[data-rocket-note]", "Use pnpm 12");
+
+	// The coordinator's own note is one small line in the chat, which opens it.
+	await browser.type(`${CHAT} [contenteditable]`, "We deploy on Fridays, remember that.");
+	await browser.enter();
+	await says(`${CHAT} [data-rocket-noted]`, "Noted: Deploys are on Fridays");
+	await browser.click(`[data-rocket-pane-tab="threads"]`);
+	await browser.click(`${CHAT} [data-rocket-noted-open]`);
+	await says("[data-rocket-note-text]", "Never on Monday.");
+	await about("Coordinator · now");
+	await says(CHAT, "I'll remember that.");
+	await browser.settled("[data-rocket-note]");
+	await shot("26-memory");
+	await theme("light");
+	await shot("26-memory-light");
+	await theme("dark");
+
+	// Deleting asks once, in place.
+	await browser.click("[data-rocket-note-delete]");
+	await shows("[data-rocket-note-delete-sure]");
+	await browser.escape();
+	await gone("[data-rocket-note-delete-sure]");
+	await browser.click("[data-rocket-note-delete]");
+	await shot("27-note-delete");
+	await browser.click("[data-rocket-note-delete-sure]");
+	await browser.wait(`document.querySelectorAll("[data-rocket-note]").length === 1`);
+	await says(`${CHAT} [data-rocket-noted="gone"]`, "not in memory");
+
+	await browser.click(`[data-rocket-switch="autoMemory"]`);
+	await says(`[data-rocket-context="memory"]`, "Only you write notes.");
+	await browser.wait(`document.querySelector('[data-rocket-switch="autoMemory"][aria-checked="false"]') !== null`);
+
+	// What a thread learned stands under its report, and its name on the note opens it.
+	const ask = { title: "Run the tests", brief: "Run them." };
+	const hand = await rocket.model("Noting hand", [
+		remembers("Tests need Postgres", "Start it with `make db`."),
+		"They pass.",
+	]);
+	await browser.click(`[data-rocket-switch="autoMemory"]`);
+	await browser.wait(`document.querySelector('${`[data-rocket-context="memory"]`}').innerText.includes("They keep")`);
+	await rocket.thread(space, { ...ask, model: hand });
+	await says(`${CHAT} [data-rocket-report]`, "Noted: Tests need Postgres");
+	await browser.click(`${CHAT} [data-rocket-report] [data-rocket-noted-open]`);
+	await says("[data-rocket-note-text]", "make db");
+	await shot("28-learned");
+	await browser.click("[data-rocket-note-thread]");
+	await shows(`${PANE} [data-rocket-thread-open="done"]`);
+	await browser.click("[data-rocket-thread-back]");
+	await browser.click(`[data-rocket-switch="autoMemory"]`);
+	await browser.wait(`document.querySelector('[data-rocket-switch="autoMemory"][aria-checked="false"]') !== null`);
+
+	// With many notes there is a field to find one, and a note outlives its thread's name.
+	const thing = await tune(space, {});
+	for (let at = 0; at < 9; at++)
+		await note(space, thing, {
+			id: `n${at}`,
+			title: `Fact number ${at} about how this project is built, run and tested on every machine`,
+			body: "",
+			by: "thread",
+			from: "gone",
+			at: Date.now() - at * 3_600_000,
+		});
+	await browser.reload();
+	await browser.click(`[data-rocket-pane-tab="context"]`);
+	await browser.wait(`document.querySelectorAll("[data-rocket-note]").length === 11`);
+	await shows(`[data-rocket-switch="autoMemory"][aria-checked="false"]`);
+	await about("A thread · 8h");
+	await shot("29-many-notes");
+	await browser.type("[data-rocket-note-search]", "lockfile");
+	await browser.wait(`document.querySelectorAll("[data-rocket-note]").length === 1`);
+	await says("[data-rocket-note]", "Use pnpm 12");
+	assert.equal(browser.errors.join("\n"), "");
+});
+
 it("shows one who may only read the project, and offers nothing they may not do", { skip: BROWSER_SKIP }, async () => {
 	const fixtures = await prepareFixtures();
 	const { faux, places, builtIn } = fixtures;
@@ -351,7 +726,7 @@ it("shows one who may only read the project, and offers nothing they may not do"
 		);
 		assert.deepEqual(
 			await browser.evaluate(
-				`["project-name] button", "instructions-edit]", "repository-add]", "repository-remove]", "thread-resolve]"]
+				`["project-name] button", "instructions-edit]", "repository-add]", "repository-remove]", "thread-resolve]", "thread-merge]", "note-add]", "switch]", "pane-tab=settings]"]
 					.filter((one) => document.querySelector("[data-rocket-" + one) !== null)`,
 			),
 			[],

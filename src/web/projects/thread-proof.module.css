@@ -1,0 +1,118 @@
+/* A thread's Proof tab (`thread-proof.tsx`): one reading column, hairlines between the entries. */
+
+.proofs {
+	inline-size: 100%;
+	max-inline-size: 46rem;
+	margin: 0 auto;
+	padding: 0.25rem 1rem 2rem;
+}
+
+.entry {
+	padding-block: 0.875rem 1rem;
+}
+
+.entry + .entry {
+	border-block-start: 1px solid var(--line);
+}
+
+.entry header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 0.625rem;
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.entry h3 {
+	margin: 0;
+	color: var(--fg);
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.verdict[data-pass="true"] {
+	color: var(--success);
+}
+
+.verdict[data-pass="false"] {
+	color: var(--warning);
+}
+
+.entry code,
+.entry pre {
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+}
+
+.age {
+	margin-inline-start: auto;
+	color: var(--faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.entry ul {
+	margin: 0.625rem 0 0;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--card);
+	list-style: none;
+}
+
+.entry li {
+	padding: 0.5625rem 0.75rem;
+}
+
+.entry li + li {
+	border-block-start: 1px solid var(--line);
+}
+
+.entry li p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.entry li :is(code, pre) {
+	display: block;
+	margin: 0.25rem 0 0;
+	color: var(--muted);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.entry li pre {
+	max-block-size: 12rem;
+	overflow-y: auto;
+	color: var(--faint);
+}
+
+.findings {
+	margin-block-start: 0.625rem;
+	padding: 0.5625rem 0.75rem;
+	border-radius: 10px;
+	background: color-mix(in oklab, var(--warning) 9%, transparent);
+	font-size: 0.8125rem;
+	overflow-wrap: anywhere;
+}
+
+/* Pi Roam's Markdown sets a size of its own. */
+.findings [data-text-context] {
+	font-size: inherit;
+}
+
+.none,
+.untested {
+	margin: 0.5rem 0 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.untested strong {
+	color: var(--fg);
+	font-weight: 500;
+}

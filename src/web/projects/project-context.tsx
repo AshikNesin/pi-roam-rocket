@@ -1,5 +1,5 @@
-// What the project's sessions are given, beside its chat: its instructions, its repositories, and the reports its
-// research threads wrote.
+// What the project's sessions are given, beside its chat: its instructions, what it remembers, its repositories, and the
+// reports its research threads wrote.
 
 import { AddIcon, CloseSmallIcon, EditIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useState } from "react";
@@ -11,6 +11,7 @@ import { Avatar } from "../components/avatar.tsx";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
 import { RepoPicker } from "../components/repo-picker.tsx";
 import css from "./project-context.module.css";
+import { Memory, type MemoryAsked } from "./project-memory.tsx";
 import { type Project, type Thread, useActionOn } from "./use-projects.ts";
 
 /** The count of what is written shows from here on. */
@@ -276,14 +277,18 @@ export function ProjectContext({
 	project,
 	threads,
 	open,
+	memory,
 }: {
 	readonly project: Project;
 	readonly threads: readonly Thread[] | undefined;
 	readonly open: (thread: string) => void;
+	/** Its memory was asked for: it is scrolled to. */
+	readonly memory: MemoryAsked | undefined;
 }) {
 	return (
 		<div className={css.context} data-rocket-project-context="">
 			<Instructions project={project} />
+			<Memory asked={memory} openThread={open} project={project} threads={threads} />
 			<Repositories project={project} />
 			<Reports open={open} threads={threads} />
 		</div>

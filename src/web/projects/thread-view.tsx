@@ -1,17 +1,21 @@
 // One thread open in the side pane: what it is and how it goes, its conversation (its own composer is where to reply),
-// and what it changed.
+// what it changed, what stands behind that, its reviewer's conversation, and merging its pull request.
 
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { ArrowBackIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
-import { useMemo, useState } from "react";
+import { ArrowBackIcon } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useMemo, useState } from "react";
+import { threadLine } from "../../domain/project.ts";
 import { costText, tokensText } from "../../domain/stats.ts";
 import { nameOf } from "../../domain/task-view.ts";
 import { plain } from "../../domain/words.ts";
 import styles from "../app.module.css";
+import { type ShownPull, usePull } from "../hooks/use-pull.ts";
 import { DiffView } from "../pages/diff.tsx";
 import type { Task } from "../types.ts";
 import { Conversation } from "./project-conversation.tsx";
-import { ChangesCount, PullLink, STATUS_LABEL, ThreadMark } from "./thread-parts.tsx";
+import { Refused } from "./refused.tsx";
+import { ChangesCount, PullLink, STAND_LABEL, standOf, ThreadMark } from "./thread-parts.tsx";
+import { ThreadProofs } from "./thread-proof.tsx";
 import css from "./thread-view.module.css";
 import { type Thread, useActionOn } from "./use-projects.ts";
 
@@ -50,6 +54,39 @@ function ThreadDiff({ thread }: { readonly thread: Thread }) {
 	);
 }
 
+/** Its pull request as GitHub has it, asked as a task's is; once it is merged there is nothing left to ask. */
+function useThreadPull(thread: Thread): ShownPull | undefined {
+	const { id, held, pull, pr, status, stage, round, merged } = thread;
+	const task = useMemo(
+		() =>
+			({
+				id,
+				held,
+				pr: merged ? "" : pr,
+				status,
+				waiting: false,
+				said: stage,
+				round,
+				can: { read: pull && { pull } },
+			}) as unknown as Task,
+		[id, held, pull, pr, status, stage, round, merged],
+	);
+	return usePull(task);
+}
+
+const checksOf = ({ title, failing, running, passed }: ShownPull): string =>
+	[
+		title,
+		failing > 0 ? `${failing} failing` : "",
+		running > 0 ? `${running} running` : "",
+		passed > 0 ? `${passed} passed` : "",
+	]
+		.filter((part) => part !== "")
+		.join(" · ");
+
+/** What shows of a thread besides its changes, which have an address of their own. */
+type Shown = "chat" | "proof" | "reviewer";
+
 export function ThreadView({
 	thread,
 	primary,
@@ -66,11 +103,45 @@ export function ThreadView({
 	readonly back: () => void;
 }) {
 	const action = useActionOn(thread.held);
-	const { edit, status, changes, pr, tokens, micros } = thread;
-	const changed = changes.files > 0 || pr !== "";
-	const showsDiff = diff && changed;
+	const { edit, status, changes, pr, tokens, micros, proof, reviewer, merged, workflow } = thread;
+	const [picked, setPicked] = useState<Shown>("chat");
+	const [asking, setAsking] = useState(false);
+	const [merging, setMerging] = useState(false);
+	const pull = useThreadPull(thread);
+	const stand = standOf(thread);
+	const tabs = (
+		[
+			["chat", "Chat", true],
+			["diff", "Diff", changes.files > 0 || pr !== ""],
+			["proof", "Proof", proof.length > 0],
+			["reviewer", "Reviewer", reviewer !== ""],
+		] as const
+	).filter(([, , there]) => there);
+	const wanted = diff ? "diff" : picked;
+	const tab = tabs.some(([one]) => one === wanted) ? wanted : "chat";
+	const show = (next: typeof tab) => {
+		if (next !== "diff") setPicked(next);
+		if ((next === "diff") !== diff) setDiff(next === "diff");
+	};
+
+	const mayMerge = edit !== undefined && pr !== "" && !merged && status !== "working";
+	// As the server tells it: a review counts for what was handed over last, and not for what came after it.
+	const last = proof.at(-1);
+	const unreviewed = workflow.review && !(last?.by === "reviewer" && last.pass);
+	const merge = async () => {
+		if (edit === undefined) return;
+		setMerging(true);
+		await action.run((ctx) => edit.merge({}, ctx));
+		setMerging(false);
+		setAsking(false);
+	};
+	// It went on, or was merged elsewhere: the question is out of date.
+	useEffect(() => {
+		if (!mayMerge) setAsking(false);
+	}, [mayMerge]);
+
 	return (
-		<div className={css.thread} data-rocket-thread-open={status}>
+		<div className={css.thread} data-rocket-thread-open={status} data-rocket-thread-stand={stand}>
 			<header className={css.head}>
 				<button
 					aria-label="Back to the threads"
@@ -104,24 +175,44 @@ export function ThreadView({
 						Put away
 					</button>
 				) : null}
+				{mayMerge ? (
+					<button
+						aria-expanded={unreviewed ? asking : undefined}
+						className={`${styles.primary} ${css.act}`}
+						data-rocket-thread-merge=""
+						disabled={action.pending || asking}
+						onClick={() => (unreviewed ? setAsking(true) : void merge())}
+						title="Merges its pull request and puts the thread away"
+						type="button"
+					>
+						{merging ? "Merging…" : "Merge"}
+					</button>
+				) : null}
 			</header>
-			<div className={css.facts}>
+			<div className={css.facts} data-last={tabs.length > 1 ? undefined : ""}>
 				<span className={css.state}>
-					<ThreadMark status={status} />
-					{status === "working" ? (
+					<ThreadMark stand={stand} />
+					{stand === "working" ? (
 						<span className={styles.doing} title={thread.doing}>
 							{thread.doing !== "" ? thread.doing : "Working"}
 						</span>
 					) : (
-						<span data-rocket-thread-state="">
-							{status === "resolved" && edit !== undefined
-								? "Put away. Write to pick it up again."
-								: STATUS_LABEL[status]}
+						<span className={css.stand} data-rocket-thread-state="" data-stand={stand} title={thread.doing}>
+							{stand === "reviewing"
+								? threadLine(thread)
+								: stand === "resolved" && edit !== undefined
+									? "Put away. Write to pick it up again."
+									: STAND_LABEL[stand]}
 						</span>
 					)}
 				</span>
 				<ChangesCount changes={changes} />
-				<PullLink pr={pr} />
+				<PullLink
+					bare={stand === "merged"}
+					about={pull === undefined ? undefined : checksOf(pull)}
+					pr={pr}
+					status={merged ? "merged" : pull?.status}
+				/>
 				{thread.repository !== "" && thread.repository !== primary ? (
 					<span className={css.where} title={thread.repository}>
 						{nameOf(thread.repository)}
@@ -132,31 +223,66 @@ export function ThreadView({
 						{tokensText(tokens)} tokens{micros > 0 ? ` · ${costText(micros)}` : ""}
 					</span>
 				) : null}
-				{changed ? (
-					<div className={`${styles.tabs} ${css.tabs}`}>
-						<button
-							aria-pressed={!showsDiff}
-							data-rocket-thread-chat=""
-							onClick={() => setDiff(false)}
-							type="button"
-						>
-							Chat
-						</button>
-						<button
-							aria-pressed={showsDiff}
-							data-rocket-thread-diff=""
-							onClick={() => setDiff(true)}
-							type="button"
-						>
-							Diff
-						</button>
-					</div>
-				) : null}
 			</div>
-			<ErrorLine text={action.error} />
-			{showsDiff ? (
+			{tabs.length > 1 ? (
+				<div className={`${styles.tabs} ${css.tabs}`}>
+					{tabs.map(([one, label]) => (
+						<button
+							aria-pressed={tab === one}
+							data-rocket-thread-tab={one}
+							key={one}
+							onClick={() => show(one)}
+							type="button"
+							{...{ [`data-rocket-thread-${one}`]: "" }}
+						>
+							{label}
+						</button>
+					))}
+				</div>
+			) : null}
+			{asking ? (
+				<div className={css.asking} data-rocket-thread-merge-asking="">
+					<p role="alert">Its review hasn't passed. Merge anyway?</p>
+					<button
+						// biome-ignore lint/a11y/noAutofocus: a question just asked, with the safe answer ready
+						autoFocus
+						className={styles.quiet}
+						disabled={merging}
+						onClick={() => setAsking(false)}
+						onKeyDown={(event) => {
+							if (event.key === "Escape") setAsking(false);
+						}}
+						type="button"
+					>
+						Not yet
+					</button>
+					<button
+						className={styles.primary}
+						data-rocket-thread-merge-anyway=""
+						disabled={action.pending}
+						onClick={() => void merge()}
+						type="button"
+					>
+						{merging ? "Merging…" : "Merge anyway"}
+					</button>
+				</div>
+			) : null}
+			<Refused className={css.refused} text={action.error} />
+			{tab === "diff" ? (
 				<div className={styles.body}>
 					<ThreadDiff thread={thread} />
+				</div>
+			) : tab === "proof" ? (
+				<div className={styles.body}>
+					<ThreadProofs thread={thread} />
+				</div>
+			) : tab === "reviewer" ? (
+				<div className={css.reviewer} data-rocket-thread-reviewer-chat="">
+					<Conversation
+						closed="This review's chat is private to whoever started the thread. Its verdict is under Proof."
+						key={reviewer}
+						session={reviewer as SessionId}
+					/>
 				</div>
 			) : thread.session !== "" ? (
 				<Conversation

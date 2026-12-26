@@ -7,7 +7,7 @@ import { type ThreadGroupName, threadGroups, threadLine } from "../../domain/pro
 import { ago } from "../../domain/task-view.ts";
 import styles from "../app.module.css";
 import css from "./thread-list.module.css";
-import { ChangesCount, PullLink, ThreadMark } from "./thread-parts.tsx";
+import { ChangesCount, PullLink, STAND_LABEL, standOf, ThreadMark } from "./thread-parts.tsx";
 import type { Thread } from "./use-projects.ts";
 
 const AGES_MS = 30_000;
@@ -33,11 +33,12 @@ function ThreadRow({
 }) {
 	const line = threadLine(thread);
 	const working = thread.status === "working";
+	const stand = standOf(thread);
 	const facts = thread.changes.files > 0 || thread.pr !== "";
 	return (
-		<div className={css.item} data-rocket-thread-row={thread.status}>
+		<div className={css.item} data-rocket-thread-row={thread.status} data-rocket-thread-stand={stand}>
 			<button className={css.main} data-rocket-thread={thread.id} onClick={() => open(thread.id)} type="button">
-				<ThreadMark status={thread.status} />
+				<ThreadMark stand={stand} />
 				<span className={css.words}>
 					<span className={css.top}>
 						<span className={css.title} title={thread.title}>
@@ -56,7 +57,8 @@ function ThreadRow({
 			{facts ? (
 				<div className={css.facts}>
 					<ChangesCount changes={thread.changes} />
-					<PullLink pr={thread.pr} />
+					{/* Only what the thread itself knows: a list never asks GitHub for every row. */}
+					<PullLink pr={thread.pr} status={thread.merged ? "merged" : undefined} />
 				</div>
 			) : null}
 		</div>
@@ -81,7 +83,9 @@ export function ThreadList({
 				(threads ?? []).filter(
 					(one) =>
 						wanted === "" ||
-						`${one.title}\n${one.repository}\n${threadLine(one)}\n${one.pr}`.toLowerCase().includes(wanted),
+						`${one.title}\n${one.repository}\n${threadLine(one)}\n${one.pr}\n${STAND_LABEL[standOf(one)]}`
+							.toLowerCase()
+							.includes(wanted),
 				),
 			),
 		[threads, wanted],

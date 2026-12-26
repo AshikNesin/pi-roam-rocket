@@ -1,0 +1,321 @@
+/* What the New project sheet and a project's Settings share (`project-form.tsx`). */
+
+.looks {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+}
+
+.swatches,
+.choices {
+	/* Holds its legend, which is read out and not drawn. */
+	position: relative;
+}
+
+.swatches {
+	display: flex;
+	gap: 0.125rem;
+	min-inline-size: 0;
+	/* The marks, not the room around them, stand on the sheet's edge. */
+	margin: 0 0 0 -0.1875rem;
+	padding: 0;
+	border: 0;
+}
+
+.swatch {
+	position: relative;
+	display: grid;
+	place-items: center;
+	inline-size: 1.625rem;
+	block-size: 1.625rem;
+	border-radius: 8px;
+	cursor: pointer;
+}
+
+.swatch input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.swatch:hover {
+	background: var(--hover);
+}
+
+.swatch:has(:checked) {
+	box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+
+.swatch:has(:focus-visible) {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+
+/* A colour is shown as a plain dot in the tone the mark takes from it. */
+.colors .swatch {
+	inline-size: 1.25rem;
+	border-radius: 50%;
+	block-size: 1.25rem;
+}
+
+.colors {
+	gap: 0.25rem;
+	margin-inline-start: -0.25rem;
+}
+
+.colors [data-size] {
+	inline-size: 0.75rem;
+	block-size: 0.75rem;
+	border-radius: 50%;
+	background: currentcolor;
+}
+
+.colors svg {
+	display: none;
+}
+
+.fold + .fold {
+	border-block-start: 1px solid var(--line);
+}
+
+.foldHead {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	inline-size: 100%;
+	min-block-size: 2.5rem;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--muted);
+	font-size: 0.875rem;
+	text-align: start;
+}
+
+.foldHead span {
+	flex: 1;
+}
+
+.foldHead small {
+	color: var(--faint);
+	font-size: 0.8125rem;
+}
+
+.foldHead:hover,
+.foldHead[aria-expanded="true"] {
+	color: var(--fg);
+}
+
+.foldHead svg {
+	color: var(--faint);
+	transition: rotate 120ms ease;
+}
+
+.foldHead[aria-expanded="true"] svg {
+	rotate: 90deg;
+}
+
+.foldBody {
+	padding-block-end: 0.875rem;
+}
+
+.foldHead:focus-visible,
+.model .back:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+/* A model: its name and its picker on one line, what it is for under both. */
+.model {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	padding-block: 0.375rem;
+}
+
+.modelPick {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	min-inline-size: 0;
+	/* The triggers' words, not the room around them, stand on the edge. */
+	margin-inline-end: -0.4375rem;
+}
+
+/* The thinking level as quiet as the model beside it. */
+.modelPick button {
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+/* Rocket draws the picker's chevron in a pseudo-element Pi Roam may have placed over the button: here, after the name. */
+.modelPick [data-providers-model-trigger]::after {
+	position: static;
+}
+
+.modelAbout,
+.lost {
+	grid-column: 1 / -1;
+	color: var(--faint);
+	font-size: 0.8125rem;
+	text-wrap: pretty;
+}
+
+.lost {
+	color: var(--warning);
+}
+
+.model .back {
+	padding: 0;
+	border-radius: 4px;
+	color: var(--muted);
+	text-decoration: underline;
+	text-decoration-color: var(--input);
+	text-underline-offset: 3px;
+}
+
+.model .back:hover {
+	color: var(--fg);
+	text-decoration-color: currentcolor;
+}
+
+.switchRow {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	padding-block: 0.4375rem;
+}
+
+.switchRow label {
+	flex: 1;
+	min-inline-size: 0;
+	cursor: pointer;
+}
+
+.switchRow small,
+.choice small {
+	display: block;
+	color: var(--faint);
+	font-size: 0.8125rem;
+	text-wrap: pretty;
+}
+
+.switchRow[data-off] label {
+	color: var(--muted);
+	cursor: default;
+}
+
+.switchRow button:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
+.choices {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.choice {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.625rem;
+	padding: 0.5625rem 0.75rem 0.625rem;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--card);
+	cursor: pointer;
+	transition:
+		border-color 0.12s ease,
+		background-color 0.12s ease;
+}
+
+.choice > span {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.choices[data-compact] .choice {
+	padding: 0.375rem 0.625rem 0.4375rem;
+}
+
+.choice:hover:not(:has(:disabled)) {
+	border-color: var(--input);
+	background: var(--hover);
+}
+
+.choice:has(:checked) {
+	border-color: var(--ring);
+	background: var(--fill);
+}
+
+.choice:has(:disabled) {
+	color: var(--muted);
+	cursor: default;
+}
+
+.choice:has(:focus-visible) {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+
+/* The radio's own dot, in the palette of the page. */
+.choice input {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 0.875rem;
+	block-size: 0.875rem;
+	margin: 0.1875rem 0 0;
+	border: 1.5px solid var(--faint);
+	border-radius: 50%;
+	outline: none;
+	appearance: none;
+	cursor: inherit;
+}
+
+.choice input:checked {
+	border-color: var(--fg);
+}
+
+.choice input:checked::before {
+	inline-size: 0.375rem;
+	block-size: 0.375rem;
+	border-radius: 50%;
+	background: var(--fg);
+	content: "";
+}
+
+.choice input:disabled {
+	opacity: 0.5;
+}
+
+/* Pi Roam's line keeps room around its words: they, not the room, stand on the edge. */
+.refused {
+	margin-inline-start: -0.375rem;
+	font-size: 0.8125rem;
+}
+
+.said {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.foldHead svg,
+	.choice {
+		transition: none;
+	}
+}

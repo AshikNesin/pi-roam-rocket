@@ -19,11 +19,11 @@
 	fill: currentcolor;
 }
 
-.mark[data-status="working"] {
+.mark:is([data-status="working"], [data-status="reviewing"]) {
 	color: var(--info, var(--semantic-color-text-information));
 }
 
-.mark[data-status="working"] svg {
+.mark:is([data-status="working"], [data-status="reviewing"]) svg {
 	animation: turn 1.1s linear infinite;
 }
 
@@ -33,6 +33,10 @@
 
 .mark[data-status="done"] {
 	color: var(--success, var(--semantic-color-text-positive));
+}
+
+.mark[data-status="merged"] {
+	color: var(--merged, var(--semantic-color-text-secondary));
 }
 
 @keyframes turn {
@@ -81,11 +85,41 @@ a.pull:hover {
 .pull[data-rocket-thread-pr] svg {
 	inline-size: 0.875rem;
 	block-size: 0.875rem;
-	color: var(--muted, var(--semantic-color-text-secondary));
+	color: var(--status, var(--muted, var(--semantic-color-text-secondary)));
+}
+
+/* Where it stands on GitHub, in the colours a task's pull request has. */
+.pull[data-rocket-pull-status] {
+	--status: var(--muted, var(--semantic-color-text-secondary));
+}
+
+.pull span {
+	color: var(--status);
+	font-weight: 400;
+}
+
+.pull:is(
+		[data-rocket-pull-status="failing"],
+		[data-rocket-pull-status="conflicts"],
+		[data-rocket-pull-status="closed"]
+	) {
+	--status: var(--danger, var(--semantic-color-text-negative));
+}
+
+.pull:is([data-rocket-pull-status="running"], [data-rocket-pull-status="review"], [data-rocket-pull-status="changes"]) {
+	--status: var(--warning, var(--semantic-color-text-warning));
+}
+
+.pull:is([data-rocket-pull-status="approved"], [data-rocket-pull-status="open"]) {
+	--status: var(--success, var(--semantic-color-text-positive));
+}
+
+.pull[data-rocket-pull-status="merged"] {
+	--status: var(--merged, var(--semantic-color-text-secondary));
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.mark[data-status="working"] svg {
+	.mark:is([data-status="working"], [data-status="reviewing"]) svg {
 		animation: none;
 	}
 }

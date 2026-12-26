@@ -1,16 +1,16 @@
 // The New project sheet: a name is enough. A repository offers its name, the look starts on a pair picked from the
-// name, and instructions and models wait folded until someone wants them.
+// name, and instructions, models and the workflow wait folded until someone wants them.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { ChevronRightIcon, CloseIcon, CloseSmallIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
-import { ModelPicker, useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { CloseIcon, CloseSmallIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
+import { useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { WORKFLOWS } from "../../domain/project.ts";
 import { nameOf, repositoryOf } from "../../domain/task-view.ts";
 import {
 	INSTRUCTIONS_MAX,
-	PROJECT_COLORS,
-	PROJECT_ICONS,
+	type Preset,
 	type ProjectColor,
 	type ProjectIcon as ProjectIconName,
 	REPOSITORIES_MAX,
@@ -21,8 +21,9 @@ import { RepoPicker } from "../components/repo-picker.tsx";
 import { useWorkspaceId } from "../hooks/use-tasks.ts";
 import type { Go } from "../route.ts";
 import styles from "./new-project.module.css";
+import { Fold, ModelRow, presetName, Swatches, WorkflowCards } from "./project-form.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
-import { useActionOn, useProjectsAt } from "./use-projects.ts";
+import { useActionOn, useProject, useProjectsAt } from "./use-projects.ts";
 
 /** Pairs that look good together; a name always starts on the same one. */
 const LOOKS: readonly (readonly [ProjectIconName, ProjectColor])[] = [
@@ -56,86 +57,6 @@ function useSettled(value: string): string {
 	return settled;
 }
 
-const title = (word: string) => word[0]!.toUpperCase() + word.slice(1);
-
-/** A part folded behind its own words. */
-function Fold({
-	name,
-	label,
-	about,
-	children,
-}: {
-	readonly name: string;
-	readonly label: string;
-	/** Said beside the label while it is folded: what is chosen inside. */
-	readonly about?: string;
-	readonly children: ReactNode;
-}) {
-	const [open, setOpen] = useState(false);
-	const id = useId();
-	return (
-		<section className={styles.fold}>
-			<button
-				aria-controls={id}
-				aria-expanded={open}
-				className={styles.foldHead}
-				data-rocket-project-fold={name}
-				onClick={() => setOpen(!open)}
-				type="button"
-			>
-				<ChevronRightIcon />
-				<span>{label}</span>
-				{about === undefined || open ? null : <small>{about}</small>}
-			</button>
-			{open ? (
-				<div className={styles.foldBody} id={id}>
-					{children}
-				</div>
-			) : null}
-		</section>
-	);
-}
-
-/** One model of the project; `null` is Pi Roam's default, and nothing is sent for it. */
-function ModelRow({
-	label,
-	about,
-	name,
-	models,
-	value,
-	onChange,
-}: {
-	readonly label: string;
-	readonly about: string;
-	readonly name: string;
-	readonly models: Parameters<typeof ModelPicker>[0]["models"];
-	readonly value: ModelChoice | null;
-	readonly onChange: (choice: ModelChoice | null) => void;
-}) {
-	return (
-		<div className={styles.model} data-rocket-project-model={name}>
-			<span className={styles.modelWords}>
-				{label}
-				<small>{about}</small>
-			</span>
-			<span className={styles.modelPick}>
-				<ModelPicker models={models} onChange={onChange} value={value} variant="ghost" />
-				{value === null ? null : (
-					<button
-						aria-label={`Use the default model for ${label.toLowerCase()}`}
-						className={styles.icon}
-						onClick={() => onChange(null)}
-						title="Use the default"
-						type="button"
-					>
-						<CloseSmallIcon />
-					</button>
-				)}
-			</span>
-		</div>
-	);
-}
-
 type Models = { readonly coordinatorModel: ModelChoice | null; readonly threadModel: ModelChoice | null };
 
 function ModelRows({
@@ -154,7 +75,8 @@ function ModelRows({
 	return (
 		<>
 			<ModelRow
-				about="Talks with you and starts threads"
+				about="Talks with you and starts threads."
+				back="Use the default"
 				label="Coordinator"
 				models={models}
 				name="coordinator"
@@ -162,7 +84,8 @@ function ModelRows({
 				value={value.coordinatorModel}
 			/>
 			<ModelRow
-				about="Do the work"
+				about="Do the work."
+				back="Use the default"
 				label="Threads"
 				models={models}
 				name="threads"
@@ -172,6 +95,43 @@ function ModelRows({
 			<p className={styles.hint}>{why ?? "Left alone, they use Pi Roam's default model."}</p>
 		</>
 	);
+}
+
+/** The longest the sheet waits for a project just made to open, before it says that its workflow isn't saved. */
+const OPENS_MS = 10_000;
+
+/** Saves the workflow of a project just made: making one takes none, so it is the project's own first change. */
+function SaveWorkflow({
+	space,
+	preset,
+	end,
+}: {
+	readonly space: WorkspaceId;
+	readonly preset: Preset;
+	/** Called once: with "" when it is saved, else with why not. */
+	readonly end: (why: string) => void;
+}) {
+	const project = useProject(space);
+	const opened = typeof project === "string" ? undefined : project;
+	const action = useActionOn(opened?.held);
+	const started = useRef(false);
+	const ended = useRef(end);
+	ended.current = end;
+	const edit = opened?.edit;
+	useEffect(() => {
+		if (edit === undefined || started.current) return;
+		started.current = true;
+		void action
+			.run((ctx) => edit.tune({ workflow: WORKFLOWS[preset] }, ctx))
+			.then((saved) => ended.current(saved.kind === "done" ? "" : "Its workflow could not be saved."));
+	}, [edit, action.run, preset]);
+	useEffect(() => {
+		const late = setTimeout(() => {
+			if (!started.current) ended.current("It is slow to open, so its workflow isn't saved yet.");
+		}, OPENS_MS);
+		return () => clearTimeout(late);
+	}, []);
+	return null;
 }
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea, a[href], [tabindex="0"]';
@@ -200,13 +160,17 @@ export function NewProject({
 	const [repositoryError, setRepositoryError] = useState("");
 	const [instructions, setInstructions] = useState("");
 	const [models, setModels] = useState<Models>({ coordinatorModel: null, threadModel: null });
+	const [preset, setPreset] = useState<Preset>("direct");
 	const [asking, setAsking] = useState(false);
+	// Made, with its workflow still to be saved: `why` says what went wrong with that.
+	const [made, setMade] = useState<{ readonly space: WorkspaceId; readonly why: string } | undefined>(undefined);
+	const saving = made !== undefined && made.why === "";
 
 	const name = typedName ?? (repositories[0] === undefined ? "" : nameOf(repositories[0]));
 	const [lookIcon, lookColor] = lookOf(useSettled(name));
 	const icon = pickedIcon ?? lookIcon;
 	const color = pickedColor ?? lookColor;
-	const ready = name.trim() !== "" && make !== undefined && !action.pending;
+	const ready = name.trim() !== "" && make !== undefined && !action.pending && made === undefined;
 
 	const veil = useRef<HTMLDivElement>(null);
 	const sheet = useRef<HTMLDivElement>(null);
@@ -233,8 +197,14 @@ export function NewProject({
 		};
 	}, []);
 
+	const land = (space: WorkspaceId) => {
+		landed.current = true;
+		close();
+		go({ view: "projects", task: null, space });
+	};
 	const leave = () => {
-		if (instructions.trim() === "") close();
+		// The project is there: nothing written here can be lost any more.
+		if (made !== undefined || instructions.trim() === "") close();
 		else setAsking(true);
 	};
 
@@ -271,7 +241,7 @@ export function NewProject({
 			return;
 		}
 		const { coordinatorModel, threadModel } = models;
-		const made = await action.run((ctx) =>
+		const done = await action.run((ctx) =>
 			make(
 				name.trim(),
 				{
@@ -286,10 +256,9 @@ export function NewProject({
 			),
 		);
 		// Closed meanwhile: the project is there, but the person went on with something else.
-		if (made.kind !== "done" || !here.current) return;
-		landed.current = true;
-		close();
-		go({ view: "projects", task: null, space: made.value });
+		if (done.kind !== "done" || !here.current) return;
+		if (preset === "direct") land(done.value);
+		else setMade({ space: done.value, why: "" });
 	};
 
 	/** A key pressed in the sheet itself: the model picker's popup hangs elsewhere on the page and keeps its own. */
@@ -365,40 +334,7 @@ export function NewProject({
 					/>
 				</div>
 
-				<div className={styles.looks}>
-					<fieldset className={styles.swatches}>
-						<legend className={styles.said}>Icon</legend>
-						{PROJECT_ICONS.map((one) => (
-							<label className={styles.swatch} key={one} title={title(one)}>
-								<input
-									aria-label={title(one)}
-									checked={one === icon}
-									data-rocket-project-icon={one}
-									name={`${ids}-icon`}
-									onChange={() => setIcon(one)}
-									type="radio"
-								/>
-								<ProjectIcon color={one === icon ? color : "gray"} icon={one} />
-							</label>
-						))}
-					</fieldset>
-					<fieldset className={`${styles.swatches} ${styles.colors}`}>
-						<legend className={styles.said}>Colour</legend>
-						{PROJECT_COLORS.map((one) => (
-							<label className={styles.swatch} key={one} title={title(one)}>
-								<input
-									aria-label={title(one)}
-									checked={one === color}
-									data-rocket-project-color={one}
-									name={`${ids}-color`}
-									onChange={() => setColor(one)}
-									type="radio"
-								/>
-								<ProjectIcon color={one} icon="box" />
-							</label>
-						))}
-					</fieldset>
-				</div>
+				<Swatches color={color} icon={icon} setColor={setColor} setIcon={setIcon} />
 
 				<section className={styles.part}>
 					<h3>Repositories</h3>
@@ -494,10 +430,31 @@ export function NewProject({
 					>
 						<ModelRows onChange={setModels} place={place} value={models} />
 					</Fold>
+					<Fold about={presetName(preset)} label="Workflow" name="workflow">
+						<WorkflowCards compact onChange={setPreset} workflow={WORKFLOWS[preset]} />
+						<p className={styles.hint}>You can change this later, and fine-tune it, in the project's Settings.</p>
+					</Fold>
 				</div>
 
+				{made !== undefined && made.why === "" ? (
+					<SaveWorkflow
+						end={(why) => (why === "" ? land(made.space) : setMade({ ...made, why }))}
+						preset={preset}
+						space={made.space}
+					/>
+				) : null}
 				<footer className={styles.foot}>
-					{asking ? (
+					{made !== undefined && made.why !== "" ? (
+						<>
+							<p role="alert">The project is made. {made.why}</p>
+							<button className={app.quiet} onClick={() => setMade({ ...made, why: "" })} type="button">
+								Try again
+							</button>
+							<button className={app.primary} onClick={() => land(made.space)} type="button">
+								Open it anyway
+							</button>
+						</>
+					) : asking ? (
 						<>
 							<p role="alert">Discard the instructions you wrote?</p>
 							<button
@@ -540,7 +497,7 @@ export function NewProject({
 								onClick={() => void create()}
 								type="button"
 							>
-								{action.pending ? "Creating…" : "Create project"}
+								{action.pending || saving ? "Creating…" : "Create project"}
 							</button>
 						</>
 					)}

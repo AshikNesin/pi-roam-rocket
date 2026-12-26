@@ -1,7 +1,7 @@
 // Threads inside the coordinator's conversation. A thread it started or wrote to is one small line, "↳ Fix the login",
 // and a thread's report is the same line with its first words, what it changed and its pull request. Their state is the
 // thread's own, live (`ProjectChatContext`), never the call's; without a project around them they show what they were
-// given.
+// given. What the project was told to remember is a line of its own, "Noted: …", which opens its memory.
 
 import type { MessageData } from "@earendil-works/pi-roam/v1";
 import type { CardCall, EntryRendererProps, ItemCall, ToolCard } from "@earendil-works/pi-roam/v1/web/transcript";
@@ -11,7 +11,7 @@ import { messages } from "../../messages.ts";
 import type { Changes, ThreadStatus } from "../../project-contract.ts";
 import { ProjectChatContext } from "./project-chat.tsx";
 import css from "./thread-chips.module.css";
-import { ChangesCount, PullLink } from "./thread-parts.tsx";
+import { ChangesCount, MergedPath, PullLink, standOf, type ThreadStand } from "./thread-parts.tsx";
 import type { Thread } from "./use-projects.ts";
 
 /**
@@ -52,13 +52,16 @@ function threadOf(call: ItemCall, threads: readonly Thread[] | undefined): Threa
 /** One thread as a line: its title and where it stands, a press opening it where something can. */
 function ThreadChip({
 	title,
-	status,
+	stand: status,
 	thread,
 	tip,
+	lead,
 }: {
 	readonly title: string;
 	/** `undefined` where nobody knows: the title alone. */
-	readonly status: ThreadStatus | undefined;
+	readonly stand: ThreadStand | undefined;
+	/** What was done to it, before its title. */
+	readonly lead?: string;
 	readonly thread: string | undefined;
 	readonly tip?: string | undefined;
 }) {
@@ -66,7 +69,9 @@ function ThreadChip({
 	const words = (
 		<>
 			<svg aria-hidden="true" className={css.icon} viewBox="0 0 16 16">
-				{status === "resolved" ? (
+				{status === "merged" ? (
+					<MergedPath />
+				) : status === "resolved" ? (
 					<path
 						d="M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2zM5.4 8.2 7.2 10l3.4-3.8"
 						fill="none"
@@ -86,11 +91,13 @@ function ThreadChip({
 				)}
 			</svg>
 			<span className={css.title}>{title}</span>
-			<ChipState status={status} />
+			{/* "Merged Fix the login" says it already. */}
+			{status === "merged" && lead === "Merged" ? null : <ChipState stand={status} />}
 		</>
 	);
 	return (
 		<span className={css.line} data-rocket-chip={status ?? ""}>
+			{lead === undefined ? null : <span className={css.lead}>{lead}</span>}
 			{chat === undefined || thread === undefined ? (
 				<span className={css.chip} title={tip}>
 					{words}
@@ -110,16 +117,20 @@ function ThreadChip({
 	);
 }
 
-function ChipState({ status }: { readonly status: ThreadStatus | undefined }) {
-	if (status === "working")
+function ChipState({ stand: status }: { readonly stand: ThreadStand | undefined }) {
+	if (status === "working" || status === "reviewing")
 		return (
-			<span aria-label="Working" className={css.dots} role="img">
-				<i />
-				<i />
-				<i />
-				<i />
-			</span>
+			<>
+				{status === "reviewing" ? <span className={css.reviewing}>In review</span> : null}
+				<span aria-label="Working" className={css.dots} role="img">
+					<i />
+					<i />
+					<i />
+					<i />
+				</span>
+			</>
 		);
+	if (status === "merged") return <span className={css.merged}>Merged</span>;
 	if (status === "done")
 		return (
 			<svg aria-label="Done" className={css.check} role="img" viewBox="0 0 16 16">
@@ -142,7 +153,7 @@ function StartedThread({ call }: { readonly call: ItemCall }) {
 	const thread = threadOf(call, useContext(ProjectChatContext)?.threads);
 	return (
 		<ThreadChip
-			status={thread?.status}
+			stand={thread && standOf(thread)}
 			thread={thread?.id}
 			title={thread?.title ?? argumentOf(call, "title") ?? "A new thread"}
 		/>
@@ -153,7 +164,7 @@ function ToldThread({ call }: { readonly call: ItemCall }) {
 	const thread = threadOf(call, useContext(ProjectChatContext)?.threads);
 	return (
 		<ThreadChip
-			status={thread?.status}
+			stand={thread && standOf(thread)}
 			thread={thread?.id}
 			tip={argumentOf(call, "text")}
 			title={thread?.title ?? "Wrote to a thread"}
@@ -161,9 +172,93 @@ function ToldThread({ call }: { readonly call: ItemCall }) {
 	);
 }
 
+/** Whether the server did what the call asked, where that is kept: a settled script drops its calls' answers. */
+function tookOf(call: ItemCall): boolean | undefined {
+	for (const kept of [call.subject, call.details as { readonly ok?: unknown } | null | undefined])
+		if (typeof kept?.ok === "boolean") return kept.ok;
+	return undefined;
+}
+
+/**
+ * What came of asking for a merge. Where the call's own answer isn't kept the thread's state is all there is, and that
+ * may come from a later call: the line then says it was asked, and the thread's own state stands beside it.
+ */
+function MergedThread({ call }: { readonly call: ItemCall }) {
+	const thread = threadOf(call, useContext(ProjectChatContext)?.threads);
+	const took = tookOf(call);
+	const lead =
+		took === true
+			? "Merged"
+			: took === false || (thread !== undefined && !thread.merged)
+				? "Not merged:"
+				: "Asked to merge";
+	return (
+		<ThreadChip
+			lead={lead}
+			stand={thread && standOf(thread)}
+			thread={thread?.id}
+			title={thread?.title ?? "a thread"}
+		/>
+	);
+}
+
+/** "Noted: Deploys are on Fridays": what an agent keeps for the project. A press opens it in the project's memory. */
+function NotedLine({
+	titles,
+	refused = false,
+	plain: bare = false,
+}: {
+	readonly titles: readonly string[];
+	readonly refused?: boolean;
+	/** Under a thread's report, on the edge of its words, and without the corner. */
+	readonly plain?: boolean;
+}) {
+	const chat = useContext(ProjectChatContext);
+	// Refused, or dropped since: it isn't there to be opened.
+	const kept = titles.find((title) => chat?.project.notes.some((note) => note.title === title));
+	const words = (
+		<>
+			<svg aria-hidden="true" className={css.icon} viewBox="0 0 16 16">
+				<path
+					d="M4.5 2.75h7v10.5L8 10.6l-3.5 2.65z"
+					fill="none"
+					stroke="currentColor"
+					strokeLinejoin="round"
+					strokeWidth="1.3"
+				/>
+			</svg>
+			<span className={css.title}>
+				{refused ? "Not noted" : "Noted"}: {titles.join("; ")}
+			</span>
+			{chat === undefined || kept !== undefined || refused ? null : <span className={css.quiet}>not in memory</span>}
+		</>
+	);
+	return (
+		<span className={bare ? css.under : css.line} data-rocket-noted={kept === undefined ? "gone" : "kept"}>
+			{chat === undefined || kept === undefined ? (
+				<span className={css.chip}>{words}</span>
+			) : (
+				<button
+					className={css.chip}
+					data-rocket-noted-open=""
+					onClick={() => chat.openMemory(kept)}
+					title="Open the project's memory"
+					type="button"
+				>
+					{words}
+				</button>
+			)}
+		</span>
+	);
+}
+
+const NotedNote = ({ call }: { readonly call: ItemCall }) => (
+	<NotedLine refused={tookOf(call) === false} titles={[argumentOf(call, "title")?.trim() ?? "a note"]} />
+);
+
 const named = (
 	call: CardCall,
-	key: "threadStarted" | "threadStarting",
+	key: "threadStarted" | "threadStarting" | "noted" | "noting",
 ): { readonly kind: "agent"; readonly verb: MessageData; readonly object?: string } => {
 	const title = argumentOf(call, "title");
 	return title === undefined
@@ -189,6 +284,25 @@ export const toldCard: ToolCard = {
 	item: ToldThread,
 };
 
+/** The coordinator's `merge-thread` call: the thread, and whether its pull request is merged. */
+export const mergedCard: ToolCard = {
+	// The call may have been refused: its words claim no more than that it was asked.
+	describe: () => ({ kind: "agent", verb: messages.message("threadMergeAsked") }),
+	running: () => ({ kind: "agent", verb: messages.message("threadMerging") }),
+	summary: (count, place) => ({ message: messages.message("threadsMergeAsked", count, place), count }),
+	standalone: true,
+	item: MergedThread,
+};
+
+/** An agent's `remember` call: the title of what it noted. */
+export const notedCard: ToolCard = {
+	describe: (call) => named(call, "noted"),
+	running: (call) => named(call, "noting"),
+	summary: (count, place) => ({ message: messages.message("notesKept", count, place), count }),
+	standalone: true,
+	item: NotedNote,
+};
+
 /** A thread's report: its line, the start of what it said, what it changed, its pull request. */
 export function ThreadReport({
 	entry,
@@ -199,22 +313,31 @@ export function ThreadReport({
 	readonly summary: string;
 	readonly changes: Changes;
 	readonly pr: string;
+	readonly merged?: boolean;
+	readonly learned?: string[];
 }>) {
-	const { thread: id, title, status, summary, changes, pr } = entry.data;
+	const { thread: id, title, status, summary, changes, pr, merged, learned } = entry.data;
 	const live = useContext(ProjectChatContext)?.threads?.find((one) => one.id === id);
 	const words = plain(summary)
 		.replace(/\n{2,}/g, "\n")
 		.replace(/^\s*[-*] /gm, "• ");
+	const stand = standOf(live ?? { status, ...(merged === undefined ? {} : { merged }) });
 	return (
 		<div className={css.report} data-rocket-report={id}>
-			<ThreadChip status={live?.status ?? status} thread={live?.id} title={live?.title ?? title} />
+			<ThreadChip stand={stand} thread={live?.id} title={live?.title ?? title} />
 			{words !== "" ? <p className={css.words}>{words}</p> : null}
 			{changes.files > 0 || pr !== "" ? (
 				<span className={css.facts}>
 					<ChangesCount changes={changes} />
-					<PullLink pr={pr} />
+					{/* A later pull request of the thread's says nothing of the one this report names. */}
+					<PullLink
+						bare={stand === "merged"}
+						pr={pr}
+						status={merged === true || (live?.merged === true && live.pr === pr) ? "merged" : undefined}
+					/>
 				</span>
 			) : null}
+			{learned !== undefined && learned.length > 0 ? <NotedLine plain titles={learned} /> : null}
 		</div>
 	);
 }

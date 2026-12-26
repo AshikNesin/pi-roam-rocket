@@ -9,6 +9,7 @@ import {
 	KeepIcon,
 	KeepOffIcon,
 	MoreHorizIcon,
+	SettingsIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import styles from "../app.module.css";
@@ -134,12 +135,15 @@ export function ProjectHead({
 	place,
 	paneShown,
 	togglePane,
+	openSettings,
 	left,
 }: {
 	readonly project: Project;
 	readonly place: WorkspaceId;
 	readonly paneShown: boolean;
 	readonly togglePane: () => void;
+	/** Undefined for one who may not change the project. */
+	readonly openSettings: (() => void) | undefined;
 	/** The project was archived: there is nothing here any more. */
 	readonly left: () => void;
 }) {
@@ -161,6 +165,9 @@ export function ProjectHead({
 			? [{ id: "rename", label: "Rename", icon: <EditIcon />, run: () => setRenaming(true) }]
 			: []),
 		{ id: "pin", label: pinned ? "Unpin" : "Pin", icon: pinned ? <KeepOffIcon /> : <KeepIcon />, run: pin },
+		...(openSettings !== undefined
+			? [{ id: "settings", label: "Settings", icon: <SettingsIcon />, run: openSettings }]
+			: []),
 		...(archive !== undefined
 			? [
 					{

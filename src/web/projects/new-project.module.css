@@ -71,8 +71,7 @@
 	color: var(--fg);
 }
 
-.icon:focus-visible,
-.foldHead:focus-visible {
+.icon:focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: -2px;
 }
@@ -106,78 +105,6 @@
 
 .sheet :is(.name, .field)::placeholder {
 	color: var(--faint);
-}
-
-.looks {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.5rem 1rem;
-}
-
-.swatches {
-	display: flex;
-	gap: 0.125rem;
-	min-inline-size: 0;
-	/* The marks, not the room around them, stand on the sheet's edge. */
-	margin: 0 0 0 -0.1875rem;
-	padding: 0;
-	border: 0;
-}
-
-.swatch {
-	position: relative;
-	display: grid;
-	place-items: center;
-	inline-size: 1.625rem;
-	block-size: 1.625rem;
-	border-radius: 8px;
-	cursor: pointer;
-}
-
-.swatch input {
-	position: absolute;
-	inset: 0;
-	margin: 0;
-	opacity: 0;
-	cursor: pointer;
-}
-
-.swatch:hover {
-	background: var(--hover);
-}
-
-.swatch:has(:checked) {
-	box-shadow: inset 0 0 0 1.5px var(--ring);
-}
-
-.swatch:has(:focus-visible) {
-	outline: 2px solid var(--ring);
-	outline-offset: 1px;
-}
-
-/* A colour is shown as a plain dot in the tone the mark takes from it. */
-.colors .swatch {
-	inline-size: 1.25rem;
-	border-radius: 50%;
-	block-size: 1.25rem;
-}
-
-.colors {
-	gap: 0.25rem;
-	margin-inline-start: -0.25rem;
-}
-
-.colors [data-size] {
-	inline-size: 0.75rem;
-	block-size: 0.75rem;
-	border-radius: 50%;
-	background: currentcolor;
-}
-
-.colors [data-size] svg {
-	display: none;
 }
 
 .part {
@@ -261,52 +188,12 @@
 	text-align: end;
 }
 
+.folds .hint {
+	margin-block-start: 0.5rem;
+}
+
 .folds {
 	border-block: 1px solid var(--line);
-}
-
-.fold + .fold {
-	border-block-start: 1px solid var(--line);
-}
-
-.fold .foldHead {
-	display: flex;
-	align-items: center;
-	gap: 0.375rem;
-	inline-size: 100%;
-	min-block-size: 2.5rem;
-	padding: 0;
-	border-radius: 6px;
-	color: var(--muted);
-	font-size: 0.875rem;
-	text-align: start;
-}
-
-.fold .foldHead span {
-	flex: 1;
-}
-
-.fold .foldHead small {
-	color: var(--faint);
-	font-size: 0.8125rem;
-}
-
-.fold .foldHead:hover,
-.fold .foldHead[aria-expanded="true"] {
-	color: var(--fg);
-}
-
-.fold .foldHead svg {
-	color: var(--faint);
-	transition: rotate 120ms ease;
-}
-
-.fold .foldHead[aria-expanded="true"] svg {
-	rotate: 90deg;
-}
-
-.foldBody {
-	padding-block-end: 0.875rem;
 }
 
 .sheet .text {
@@ -315,36 +202,6 @@
 	max-block-size: 16rem;
 	resize: none;
 	line-height: 1.5;
-}
-
-.model {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.25rem 0.75rem;
-	min-block-size: 2.75rem;
-}
-
-.modelWords small {
-	display: block;
-	color: var(--faint);
-	font-size: 0.8125rem;
-}
-
-.modelPick {
-	display: flex;
-	align-items: center;
-	min-inline-size: 0;
-}
-
-/* Rocket draws the picker's chevron in a pseudo-element Pi Roam may have placed over the button: here, after the name. */
-.modelPick [data-providers-model-trigger]::after {
-	position: static;
-}
-
-.foldBody > .hint {
-	margin-block-start: 0.375rem;
 }
 
 .foot {
@@ -370,15 +227,6 @@
 	color: var(--bg);
 }
 
-.said {
-	position: absolute;
-	inline-size: 1px;
-	block-size: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
-}
-
 @media (max-width: 720px) {
 	.veil {
 		padding: 1rem 0.75rem 2rem;
@@ -393,9 +241,5 @@
 	.veil,
 	.sheet {
 		animation: none;
-	}
-
-	.fold .foldHead svg {
-		transition: none;
 	}
 }
