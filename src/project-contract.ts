@@ -61,13 +61,17 @@ export type ProjectColor = Static<typeof ProjectColor>;
 /**
  * What a thread does besides the work itself. `pullRequest`: every change is handed over as one, its checks green.
  * `review`: a second agent reads the pull request first, and its findings go back to the thread. `proof`: a report says
- * what was checked. `merge`: `auto` merges once all that passed; `ask` leaves it to a person.
+ * what was checked. `merge`: `auto` merges by itself once all that passed (checks, and the review where there is one);
+ * `ask` leaves it to a person.
  */
 export const Workflow = obj({ pullRequest: bool(), review: bool(), proof: bool(), merge: oneOf("ask", "auto") });
 /** What a thread does besides the work itself (see `Workflow`). */
 export type Workflow = Static<typeof Workflow>;
-/** The workflows by name: what a coordinator picks for one thread, and what the page offers. */
-export const Preset = oneOf("direct", "pull-request", "reviewed");
+/**
+ * The workflows by name: what a coordinator picks for one thread, and what the page offers. `yolo` is `reviewed`
+ * with `merge: "auto"`: the reviewer checks the change against its brief first, then it is merged by itself.
+ */
+export const Preset = oneOf("direct", "pull-request", "reviewed", "yolo");
 export type Preset = Static<typeof Preset>;
 
 /** The most notes a project keeps, and the longest a note's parts are. */

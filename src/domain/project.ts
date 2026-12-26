@@ -19,6 +19,7 @@ export const WORKFLOWS: Readonly<Record<Preset, Workflow>> = {
 	direct: { pullRequest: false, review: false, proof: false, merge: "ask" },
 	"pull-request": { pullRequest: true, review: false, proof: false, merge: "ask" },
 	reviewed: { pullRequest: true, review: true, proof: true, merge: "ask" },
+	yolo: { pullRequest: true, review: true, proof: true, merge: "auto" },
 };
 
 /** `workflow` as it can be followed: a review, and merging by itself, need the pull request. */
@@ -26,11 +27,11 @@ export function soundWorkflow(workflow: Workflow): Workflow {
 	return workflow.pullRequest ? workflow : { ...workflow, review: false, merge: "ask" };
 }
 
-/** The name of `workflow`, its merge rule aside; undefined for one put together by hand. */
-export function presetOf({ pullRequest, review, proof }: Workflow): Preset | undefined {
+/** The preset `workflow` matches exactly, merge rule included; undefined for one put together by hand. */
+export function presetOf({ pullRequest, review, proof, merge }: Workflow): Preset | undefined {
 	return (Object.keys(WORKFLOWS) as Preset[]).find((name) => {
 		const one = WORKFLOWS[name];
-		return one.pullRequest === pullRequest && one.review === review && one.proof === proof;
+		return one.pullRequest === pullRequest && one.review === review && one.proof === proof && one.merge === merge;
 	});
 }
 

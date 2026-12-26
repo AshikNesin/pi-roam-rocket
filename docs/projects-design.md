@@ -250,8 +250,9 @@ was). Three extras sit inside it:
   - **Merge**: *Ask me* (default), or *Merge when checks (and review, if on) pass*. With the second, the coordinator
     merges and tells you.
 
-  A preset menu fills these in: **Direct** (all off, the default), **Pull request** (pull request only), and
-  **Reviewed** (all on: what Rocket does today).
+  A preset menu fills these in: **Direct** (all off, the default), **Pull request** (pull request only),
+  **Reviewed** (all on, merge asks you: what Rocket does today), and **YOLO** (all on, merge by itself: a reviewer
+  checks the change against its goal first, then it is merged automatically once checks and review pass).
 - **Connections**:
   - "This project can message other projects".
   - "Other projects can message this project".
@@ -303,8 +304,9 @@ merge steps come over from it in phase 2.) Each thread:
 Where the workflow says so, the server holds a thread to it rather than trusting the brief: a report of a change is
 refused without a pull request whose checks are green, or without proof. A reviewer, in a session of its own, then
 reads the pull request. What it finds goes back to the thread, at most three times before a person decides. The
-coordinator hears of the thread only when that is over. With "merge by itself" the server merges exactly the commit the
-reviewer passed.
+coordinator hears of the thread only when that is over. With "merge by itself" (the **YOLO** preset, or fine-tuned) the server merges exactly the commit the reviewer
+passed, without asking a person; a failed check, a failed review, or a reviewer that stops without a verdict never
+merges.
 
 A thread **owes** a report from the message that set it to work until its coordinator is told. That is kept in the
 store: a session's worker can go away the moment its turn ends, and the server may restart, so a sweep every 10 s

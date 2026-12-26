@@ -1,3 +1,10 @@
+## [Unreleased]
+
+- **YOLO workflow:** a fourth preset alongside Direct, Pull request and Reviewed. Threads open a pull request with
+  proof, a fresh reviewer checks the change against the thread's brief and goal, and once its checks and review pass
+  the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
+  never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
+
 ## [2.33.0]
 
 - **The Library is the Inbox's All tab.** One page, three tabs: Needs you, Stopped, and All, where every thread sits

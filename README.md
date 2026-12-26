@@ -55,8 +55,9 @@ the project to follow the answer.
 ### Workflows, memory and settings
 
 - **Workflows:** Choose **Direct** (changes stay in the thread's copy until you decide), **Pull request** (every change
-  opens a PR with green checks), or **Reviewed** (a second agent reviews each PR for up to 3 rounds, with proof). Fine-tune
-  each switch or choose between **Ask me** and **Merge by itself** in the **Settings** tab.
+  opens a PR with green checks), **Reviewed** (a second agent reviews each PR for up to 3 rounds, with proof), or
+  **YOLO** (reviewed against the thread's goal, then merged by itself once checks and review pass). Fine-tune each
+  switch or choose between **Ask me** and **Merge by itself** in the **Settings** tab.
 - **Memory &amp; Context:** Agents save notes on what future threads should know, and you can read, edit, add, or delete
   notes and instructions in the **Context** tab (or switch agent note-taking off).
 - **Models:** Pick separate models for the coordinator, threads, and reviewer, and change them at any time.

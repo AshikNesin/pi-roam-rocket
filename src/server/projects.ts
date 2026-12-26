@@ -1042,7 +1042,7 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 					? WORKFLOWS.direct
 					: input.workflow === undefined
 						? settings.workflow
-						: soundWorkflow({ ...WORKFLOWS[input.workflow], merge: settings.workflow.merge });
+						: soundWorkflow(WORKFLOWS[input.workflow]);
 			await ThreadsHow.start(thing, { ...EMPTY_THREAD_HOW, workflow }, ctx);
 			const extraRepos = repositoriesOf(input.repositories ?? []).filter(
 				(one) => one.toLowerCase() !== repository.toLowerCase(),

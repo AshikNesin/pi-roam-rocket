@@ -262,12 +262,17 @@ const PRESETS: readonly Choice<Preset>[] = [
 		name: "Reviewed",
 		about: "A second agent reads each pull request, and threads prove what they did.",
 	},
+	{
+		id: "yolo",
+		name: "YOLO",
+		about: "Merges by itself once the change is checked against its goal and passes.",
+	},
 ];
 
 export const presetName = (preset: Preset | undefined): string =>
 	PRESETS.find((one) => one.id === preset)?.name ?? "Your own mix";
 
-/** How threads work, by the three names; none is marked for a workflow put together by hand. */
+/** How threads work, by the four names; none is marked for a workflow put together by hand. */
 export function WorkflowCards({
 	workflow,
 	compact = false,
