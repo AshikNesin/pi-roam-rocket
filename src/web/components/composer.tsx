@@ -4,10 +4,12 @@
 import { PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { BoltIcon, FolderIcon, useComponent, useWorkspace } from "@earendil-works/pi-roam/v1/web";
-import { ModelPicker, useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { firstOffered, ModelPicker, useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerProps, Composer as PiComposer } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useMemo, useRef, useState } from "react";
 import { TaskKind } from "../../contract.ts";
+import { MODEL_KEY, preferredModel, storedModel } from "../../domain/model-choice.ts";
 import { titleOf } from "../../domain/task-view.ts";
 import styles from "../app.module.css";
 import { useWaitForTaskSession, useWorkspaceId } from "../hooks/use-tasks.ts";
@@ -16,19 +18,40 @@ import { RepoPicker } from "./repo-picker.tsx";
 const COMPOSER_SLOTS = ["attach"] as const;
 const EMPTY_READ = [] as const;
 
-export function Composer({
+export function Composer(props: {
+	readonly place: WorkspaceId;
+	readonly repositories: readonly string[];
+	readonly onStarted: (task: string) => void;
+}) {
+	const workspace = useWorkspaceId(props.place);
+	// Session defaults are held by the place's real id (Global's by Pi's id, never its `""` alias): the composer opens
+	// once it answers.
+	return workspace === undefined ? null : <ComposerAt {...props} workspace={workspace} />;
+}
+
+function ComposerAt({
 	place,
+	workspace,
 	repositories,
 	onStarted,
 }: {
 	readonly place: WorkspaceId;
+	readonly workspace: WorkspaceId;
 	readonly repositories: readonly string[];
 	readonly onStarted: (task: string) => void;
 }) {
 	const Field = useComponent(PiComposer);
 	const waitForSession = useWaitForTaskSession();
 	const [typed, setTyped] = useState<string | null>(null);
-	const [model, setModel] = useState<ModelChoice | null>(null);
+	// Untouched (`undefined`), the model shown is the default (`preferredModel`, else the first offered); a pick here, or
+	// "No model", replaces it.
+	const [picked, setPicked] = useState<ModelChoice | null | undefined>(undefined);
+	// The model picked here last time, remembered on this device.
+	const [last] = useState<ModelChoice | null>(() => storedModel(localStorage.getItem(MODEL_KEY)));
+	const choose = (choice: ModelChoice | null) => {
+		setPicked(choice);
+		if (choice !== null) localStorage.setItem(MODEL_KEY, JSON.stringify(choice));
+	};
 	const [chosen, setQuick] = useState(() => localStorage.getItem("rocket.quick") === "1");
 
 	// Scratch has no repository to build in: its threads are always quick.
@@ -41,8 +64,12 @@ export function Composer({
 	const repository = typed ?? repositories[0] ?? "";
 	const hold = useWorkspace(place, EMPTY_READ);
 	const make = hold.kind === "ready" ? hold.held.can.make : undefined;
-	const offered = useSessionModels(useWorkspaceId(place), "new");
+	const offered = useSessionModels(workspace, "new");
 	const models = offered.kind === "ready" ? offered.rows : offered.kind === "loading" ? undefined : [];
+	const nearest = useNearestDefaults(workspace);
+	const defaultModel = nearest.kind === "ready" ? (nearest.defaults?.model ?? null) : null;
+	// What the picker shows and a send sends: the default model, else the one picked last time, else the first offered.
+	const model = picked === undefined ? (preferredModel(models, defaultModel, last) ?? firstOffered(models)) : picked;
 	const noModel = useModelNotice(models, model);
 	const why = offered.kind === "unavailable" ? offered.why : offered.kind === "failed" ? offered.error : noModel;
 	const where = useMemo(() => ({ workspace: place }), [place]);
@@ -123,8 +150,8 @@ export function Composer({
 				<ModelPicker
 					addProvidersAt={PI_WORKSPACE}
 					models={models}
-					onChange={setModel}
-					onNone={() => setModel(null)}
+					onChange={choose}
+					onNone={() => setPicked(null)}
 					value={model}
 					variant="ghost"
 				/>

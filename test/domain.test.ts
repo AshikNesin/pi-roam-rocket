@@ -3,8 +3,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { it } from "node:test";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import type { ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import type { Automation, TaskFields } from "../src/contract.ts";
 import { doingOf } from "../src/domain/doing.ts";
+import { preferredModel, storedModel } from "../src/domain/model-choice.ts";
 import { rank } from "../src/domain/rank.ts";
 import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/schedule.ts";
 import { statsOf } from "../src/domain/stats.ts";
@@ -33,6 +36,57 @@ it("says an agent's words without Markdown's marks", () => {
 	);
 	assert.equal(plain("```sh\nnpm test\n```"), "npm test");
 	assert.equal(plain("2 ** 3, snake_case, a[0] and [x] stay"), "2 ** 3, snake_case, a[0] and [x] stay");
+});
+
+/** One provider's rows as a picker lists them, for the model choice's tests. */
+function rows(provider: string, models: readonly string[]): ProviderRows {
+	return {
+		provider: provider as ProviderId,
+		name: "Faux",
+		providerName: "Faux",
+		models: models.map((id) => ({
+			model: id as ProviderRows["models"][number]["model"],
+			name: id,
+			reasoning: false,
+			contextWindow: 128_000,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		})),
+	};
+}
+
+it("shows the default model in the picker, else the one picked last time", () => {
+	const provider = "prov" as ProviderId;
+	const listed = [rows(provider, ["faux-1", "faux-thinking"])];
+	const model = (id: string, thinking: ModelChoice["thinking"] = "low"): ModelChoice => ({
+		provider,
+		model: id as ModelChoice["model"],
+		thinking,
+	});
+	// While the models load nothing is chosen yet.
+	assert.equal(preferredModel(undefined, model("faux-thinking"), model("faux-1")), null);
+	// Pi Roam's session defaults' model wins while it is offered, with its thinking level.
+	assert.deepEqual(preferredModel(listed, model("faux-thinking"), model("faux-1")), model("faux-thinking"));
+	// No default, or one no longer offered: the model picked here last time.
+	assert.deepEqual(preferredModel(listed, null, model("faux-1")), model("faux-1"));
+	assert.deepEqual(preferredModel(listed, model("gone"), model("faux-1")), model("faux-1"));
+	// Neither offered (nor picked): no preference, and the caller falls back to the first offered (`firstOffered`).
+	assert.equal(preferredModel(listed, null, null), null);
+	assert.equal(preferredModel(listed, model("gone"), model("gone")), null);
+	assert.equal(preferredModel([rows(provider, [])], null, null), null);
+});
+
+it("reads the model remembered on this device, and ignores what it cannot", () => {
+	assert.equal(storedModel(null), null);
+	assert.equal(storedModel("not json"), null);
+	assert.equal(storedModel("null"), null);
+	assert.equal(storedModel(JSON.stringify({ provider: "p" })), null);
+	assert.equal(storedModel(JSON.stringify({ provider: "", model: "m", thinking: "low" })), null);
+	assert.equal(storedModel(JSON.stringify({ provider: "p", model: "m", thinking: "wrong" })), null);
+	assert.deepEqual(storedModel(JSON.stringify({ provider: "p", model: "m", thinking: "low" })), {
+		provider: "p",
+		model: "m",
+		thinking: "low",
+	});
 });
 
 it("reads a pull request's URL and its checks", () => {
