@@ -168,15 +168,25 @@ it("keeps the workflow picked, fine-tuned or not, and never one that can't be fo
 	assert.equal(await chosen("workflow"), "direct");
 	assert.equal(await browser.evaluate(`document.querySelector('${card("merge", "auto")} input').disabled`), true);
 
+	// Each preset applies its own merge rule: Reviewed asks, YOLO merges by itself.
 	await browser.click(card("workflow", "reviewed"));
-	await browser.click(card("merge", "auto"));
 	await saved("workflow");
+	assert.deepEqual((await kept(space)).workflow, { pullRequest: true, review: true, proof: true, merge: "ask" });
+	assert.equal(await chosen("merge"), "ask");
+	await browser.click(card("workflow", "yolo"));
+	await saved("workflow");
+	assert.equal(await chosen("workflow"), "yolo");
+	assert.equal(await chosen("merge"), "auto");
 	await says(card("merge", "auto"), "its checks and the review have passed");
 	await shot("2-workflow");
-	// A preset says nothing of merging: that choice stays.
+	assert.deepEqual((await kept(space)).workflow, { pullRequest: true, review: true, proof: true, merge: "auto" });
 	await browser.click(card("workflow", "pull-request"));
-	await says(card("merge", "auto"), "Nobody reads it first.");
 	await saved("workflow");
+	assert.equal(await chosen("merge"), "ask");
+	assert.deepEqual((await kept(space)).workflow, { pullRequest: true, review: false, proof: false, merge: "ask" });
+	await browser.click(card("merge", "auto"));
+	await saved("workflow");
+	await says(card("merge", "auto"), "Nobody reads it first.");
 	assert.deepEqual((await kept(space)).workflow, { pullRequest: true, review: false, proof: false, merge: "auto" });
 
 	await browser.click(`[data-rocket-project-fold="fine-tune"]`);
@@ -264,6 +274,12 @@ it("makes a project that works the way picked in the sheet", OPTIONS, async () =
 	await browser.type("[data-rocket-project-name-field]", "Careful");
 	await browser.click(`[data-rocket-project-fold="workflow"]`);
 	assert.equal(await chosen("workflow"), "direct");
+	assert.equal(
+		await browser.evaluate(
+			`document.querySelectorAll('[data-rocket-choices="workflow"] [data-rocket-choice]').length`,
+		),
+		4,
+	);
 	await browser.click(card("workflow", "reviewed"));
 	await shot("8-new-project");
 	await browser.click("[data-rocket-project-create]");
@@ -271,5 +287,23 @@ it("makes a project that works the way picked in the sheet", OPTIONS, async () =
 	await shows("[data-rocket-project-view]");
 	const space = await browser.evaluate<WorkspaceId>(`location.pathname.split("/space/")[1]`);
 	assert.deepEqual((await kept(space)).workflow, { pullRequest: true, review: true, proof: true, merge: "ask" });
+	assert.equal(browser.errors.join("\n"), "");
+});
+
+it("makes a YOLO project from the sheet", OPTIONS, async () => {
+	const { browser } = rocket;
+	await rocket.open("projects");
+	await browser.click("[data-rocket-side-new], [data-rocket-make-project]");
+	await browser.settled("[data-rocket-new-project]");
+	await browser.type("[data-rocket-project-name-field]", "Auto ship");
+	await browser.click(`[data-rocket-project-fold="workflow"]`);
+	await says(card("workflow", "yolo"), "YOLO");
+	await browser.click(card("workflow", "yolo"));
+	await shot("9-new-project-yolo");
+	await browser.click("[data-rocket-project-create]");
+	await gone("[data-rocket-new-project]");
+	await shows("[data-rocket-project-view]");
+	const space = await browser.evaluate<WorkspaceId>(`location.pathname.split("/space/")[1]`);
+	assert.deepEqual((await kept(space)).workflow, { pullRequest: true, review: true, proof: true, merge: "auto" });
 	assert.equal(browser.errors.join("\n"), "");
 });

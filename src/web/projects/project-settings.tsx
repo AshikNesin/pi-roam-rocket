@@ -165,7 +165,7 @@ function HowItWorks({ project }: { readonly project: Editable }) {
 	const preset = presetOf(workflow);
 	return (
 		<Part name="workflow" saved={[saved]} title="Workflow">
-			<WorkflowCards onChange={(next) => set({ ...WORKFLOWS[next], merge })} workflow={workflow} />
+			<WorkflowCards onChange={(next) => set(WORKFLOWS[next])} workflow={workflow} />
 			<div className={css.fine}>
 				<Fold
 					about={preset === undefined ? presetName(undefined) : undefined}

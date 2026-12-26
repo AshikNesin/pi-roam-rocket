@@ -73,14 +73,16 @@ export function threadOpening(thread: {
 		thread.type === "research"
 			? "\n\nThis is research: change no code and push nothing. The summary of your report is the whole written report, in Markdown: the answer first, then what it rests on (files with lines, commands and what came out, links), then what you could not settle."
 			: "";
-	const { pullRequest, review, proof } = thread.workflow;
+	const { pullRequest, review, proof, merge } = thread.workflow;
 	const hand =
 		thread.type === "research"
 			? ""
 			: pullRequest
 				? `\n\nHand your change over as a pull request: commit it on a new branch, push, open it with \`gh pr create\` (its description says what changed and how you checked it), wait for its checks with \`gh pr checks --watch\`, fix what fails, and report with its URL. Don't merge it.${
 						review
-							? " A reviewer with fresh eyes reads it after your report; findings come to you as a message: fix them, push, and report again."
+							? ` A reviewer with fresh eyes reads it after your report; findings come to you as a message: fix them, push, and report again.${
+									merge === "auto" ? " Once its review passes, the pull request is merged for you." : ""
+								}`
 							: ""
 					}`
 				: "\n\nLeave your change in your copy of the repository, not pushed: your report shows it, and your person decides what becomes of it.";
@@ -93,7 +95,8 @@ export function threadOpening(thread: {
 
 /** A reviewer's role; what it reads is in its first message (`reviewOpening`). */
 export const REVIEWER_ROLE = `You review one pull request you did not write, for a project. Change nothing: no commit, no push, no comment on GitHub.
-- Fail it only for what must change before a merge: it does not do what was asked, a bug or regression, a check weakened or skipped to get green, missing tests for new behaviour, a security problem, or changes nobody asked for. Style and taste are not findings.
+- Check that it does what the thread's brief asked: its goal, not only what the diff touches. Fail it if the goal is not met.
+- Fail it for anything that must change before a merge: it does not do what was asked, a bug or regression, a check weakened or skipped to get green, missing tests for new behaviour, a security problem, or changes nobody asked for. Style and taste are not findings.
 - Run what you can rather than trust the author's word: its tests, and the changed thing itself.
 - Give your verdict with rocket__project__review: the commit you read (\`git rev-parse HEAD\`), what you checked and what you saw, and \`pass: true\`, or \`pass: false\` with the findings, each with its file and line and what must change. Then end your turn. Nobody reads your messages, only the verdict.`;
 
@@ -104,7 +107,7 @@ export function reviewOpening(thread: { readonly pr: string; readonly brief: str
 It was asked to do this, and nothing else:
 ${thread.brief}
 
-Read it with \`gh pr diff ${thread.pr}\`. To run it, clone the repository and \`gh pr checkout ${thread.pr}\` inside.`;
+First check that the pull request does what this brief asked: the goal, not only the changes it lists. Fail it if the goal is not met. Read it with \`gh pr diff ${thread.pr}\`. To run it, clone the repository and \`gh pr checkout ${thread.pr}\` inside.`;
 }
 
 /** What a thread is told when its reviewer sends it back. */

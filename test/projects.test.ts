@@ -526,6 +526,75 @@ it("holds a thread to its workflow: a pull request, proof, a review that sends i
 	assert.deepEqual((await project(space)).suggestions, [], "a merged pull request asks for nothing");
 });
 
+it("YOLO workflow: reviews the change against its brief and merges by itself once it passes", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL, checked: CHECKED }), "Reported."]),
+	});
+	const { id, coordinator } = await ready(space);
+	const kind = await model("Kind", [verdict({ pass: true }), "Passed it."]);
+	await edit(space, ProjectKind, id, (now, _read, ctx) =>
+		now.tune({ workflow: WORKFLOWS.yolo, reviewerModel: kind }, ctx),
+	);
+	await thread(space, { title: "Ship it", brief: "Add the feature that was asked for." });
+	const [merged] = await until(
+		"the automatic merge",
+		() => threads(space),
+		([one]) => one?.merged === true && one.status === "resolved",
+	);
+	assert.deepEqual(
+		[merged?.status, merged?.stage, merged?.report, merged?.workflow.merge],
+		["resolved", "", "Opened it.", "auto"],
+	);
+	assert.deepEqual([merged?.proof.at(-1)?.by, merged?.proof.at(-1)?.pass], ["reviewer", true]);
+	await until(
+		"told of the merge",
+		() => answers(coordinator),
+		(all) => all.length === 1,
+	);
+	assert.ok(await kept("First check that the pull request does what this brief asked"));
+});
+
+it("never auto-merges a YOLO thread whose reviewer stops without a verdict", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL, checked: CHECKED }), "Reported."]),
+	});
+	const { id } = await ready(space);
+	const mute = await model("Mute", ["Looks fine to me."]);
+	await edit(space, ProjectKind, id, (now, _read, ctx) =>
+		now.tune({ workflow: WORKFLOWS.yolo, reviewerModel: mute }, ctx),
+	);
+	await thread(space, { title: "Careful", brief: "Change it." });
+	const [one] = await until(
+		"a person's turn",
+		() => threads(space),
+		([now]) => now?.status === "needs",
+	);
+	assert.match(one!.report, /reviewer stopped without a verdict/);
+	assert.deepEqual([one?.merged, one?.status], [false, "needs"]);
+});
+
+it("lets a thread override a direct project's workflow with YOLO", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL, checked: CHECKED }), "Reported."]),
+	});
+	const { id } = await ready(space);
+	const kind = await model("Kind", [verdict({ pass: true }), "Passed it."]);
+	await edit(space, ProjectKind, id, (now, _read, ctx) => now.tune({ reviewerModel: kind }, ctx));
+	await thread(space, { title: "Go", brief: "Change it.", workflow: "yolo" });
+	const [one] = await until(
+		"the automatic merge",
+		() => threads(space),
+		([now]) => now?.merged === true && now.status === "resolved",
+	);
+	assert.deepEqual(one?.workflow, WORKFLOWS.yolo);
+});
+
 it("asks a person when a reviewer gives no verdict", async () => {
 	const space = await make({
 		repositories: ["acme/shop"],
@@ -747,9 +816,10 @@ it("words a report, what is offered, and a project's lines", () => {
 	);
 	assert.deepEqual(suggestionsFor({ ...thread, pr: PULL, merged: true }), []);
 	assert.deepEqual(
-		[presetOf(WORKFLOWS.reviewed), presetOf({ ...WORKFLOWS.reviewed, merge: "auto" })],
-		["reviewed", "reviewed"],
+		[presetOf(WORKFLOWS.reviewed), presetOf({ ...WORKFLOWS.reviewed, merge: "auto" }), presetOf(WORKFLOWS.yolo)],
+		["reviewed", "yolo", "yolo"],
 	);
+	assert.equal(presetOf({ ...WORKFLOWS["pull-request"], merge: "auto" }), undefined);
 	assert.equal(presetOf({ ...WORKFLOWS.direct, proof: true }), undefined);
 	const notes = ["a", "b", "c"].map((name) => ({
 		id: name,

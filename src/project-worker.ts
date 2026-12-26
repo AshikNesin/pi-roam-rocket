@@ -249,7 +249,7 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 	defineTool({
 		name: START_THREAD,
 		description:
-			"Starts a thread and answers its id at once: it works on its own and reports to you when its turn ends. `title`: a few words your person will recognise it by. `brief`: everything it needs, since it never sees this conversation. `type`: `work` (default) changes code; `research` changes nothing and ends with a written report. `repository`: `owner/name`, the project's primary one when left out, \"\" for none. `repositories`: extra `owner/name` repositories to clone alongside the primary one. `workflow`: how it hands a change over, the project's own way when left out: `direct` (left in its copy), `pull-request`, or `reviewed` (a pull request a second agent reads).",
+			"Starts a thread and answers its id at once: it works on its own and reports to you when its turn ends. `title`: a few words your person will recognise it by. `brief`: everything it needs, since it never sees this conversation. `type`: `work` (default) changes code; `research` changes nothing and ends with a written report. `repository`: `owner/name`, the project's primary one when left out, \"\" for none. `repositories`: extra `owner/name` repositories to clone alongside the primary one. `workflow`: how it hands a change over, the project's own way when left out: `direct` (left in its copy), `pull-request`, `reviewed` (a pull request a second agent reads), or `yolo` (reviewed, then merged by itself once checks and review pass).",
 		parameters: obj({
 			title: str({ min: 1, max: 200 }),
 			brief: str({ min: 1, max: 40_000 }),
