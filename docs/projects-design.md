@@ -1,6 +1,6 @@
 # Projects, rebuilt: a coordinator per project
 
-Status: **decisions settled (§10), spike passed (§8), waiting for the go-ahead on phase 1**. No feature code is built yet.
+Status: **decisions settled (§10), approved; phase 1 in progress** on the branch `projects`.
 
 ## 1. What we want
 
@@ -277,7 +277,9 @@ Its prompt, in short:
 
 ### 5.2 Threads
 
-A thread *is* a Rocket task made inside the project workspace. Each thread:
+A thread is a thing of its own kind, `rocket.thread`, made inside the project's place. (The draft reused `rocket.task`;
+that kind asks for its person each time a turn ends, which is wrong for work a coordinator follows. The review and
+merge steps come over from it in phase 2.) Each thread:
 
 - has a **kind**: *work* (the default) or *research*. The coordinator picks; you can say which;
   - **work** does what was asked, then follows the project's workflow. With **Direct** nothing is added: the thread
@@ -292,9 +294,26 @@ A thread *is* a Rocket task made inside the project workspace. Each thread:
   repository's own AGENTS.md and CLAUDE.md are read;
 - starts with only the coordinator's **brief** plus the harness part: instructions, the memory index, and memory tools.
   It never sees the coordinator's conversation;
-- **reports up**. On each run end, task status change, PR event, or a question it asks, the server writes a short
-  report (status, one-paragraph summary, PR, what it needs) and `tell`s the coordinator. One report per event,
-  batched within 5 s so a burst arrives as one message.
+- **reports up**. It ends each turn with `rocket__project__report`: what it did and checked, whether it needs an answer,
+  its pull request, and the folder of its copy. The worker counts the changes there with git (commits, edits and new
+  files since the default branch) and sends the patch, which the Diff tab draws. When the turn ends the server tells the
+  coordinator. With no report, the turn's last words stand in for one.
+
+A thread **owes** a report from the message that set it to work until its coordinator is told. That is kept in the
+store: a session's worker can go away the moment its turn ends, and the server may restart, so a sweep every 10 s
+settles any thread whose session went idle unheard. A report is placed once, however often it is sent. At most 8
+threads of a project work at the same time.
+
+#### Suggestions
+
+When a thread is done, what its person is likely to want next is offered above the composer, one press each:
+
+- changes and no pull request: **Open a pull request**, **Push to the main branch**, **Walk me through it**;
+- a pull request: **Merge #7**, **Walk me through it**;
+- research: **Act on it**.
+
+A press sends the prompt to the coordinator as the person. The coordinator can put up to four of its own in their place
+(`suggest`). They leave when one is pressed, when the person writes, or when put away.
 
 ### 5.3 Coordinator tools (`rocket__project__*`, the coordinator only)
 
@@ -306,7 +325,8 @@ A thread *is* a Rocket task made inside the project workspace. Each thread:
 | `tell_thread({ id, text, steer? })` | A message to the builder, queued, or steering a running turn. |
 | `stop_thread({ id })`, `reopen_thread({ id, text })` | Stop work, or reopen a resolved thread with new work. |
 | `merge({ id })` | Merges when the project allows it. Otherwise it raises the merge request (a card) and answers "asked". |
-| `ask({ question, choices? })` | A question card for the person, in the chat and Inbox. |
+| `suggest({ suggestions })` | Up to four prompts to press, in place of those offered now. |
+| `ask({ question, choices? })` *(phase 2)* | A question card for the person, in the chat and Inbox. |
 | `schedule({ brief, kind, when })`, `schedules()`, `unschedule({ id })` | Project automations. |
 | `projects()`, `message_project({ project, text })` | Other projects it may reach (§5.6). |
 
@@ -337,14 +357,13 @@ the tool says which switch is off. No reading or managing another project's thre
 
 ### 6.1 Kinds
 
-- `rocket.project`, a **workspace kind**:
-  - input: `{ name, icon, color }`;
-  - holds one `rocket.project-settings` thing: instructions, coordinator model, thread model, reasoning level,
+- `rocket.space`, a **workspace kind** (the project's place):
+  - holds one `rocket.project` thing, its settings: instructions, coordinator model, thread model, reasoning level,
     reviewer model, repositories `[{ repo, primary }]`, workflow `{ pullRequest, review, proof, merge }`, and connections;
   - holds one `rocket.memory` thing: notes and the auto memory switch.
-- `rocket.task`, unchanged, plus `projectId` (its workspace), `kind` (work or research), `workflow` (copied from the project at start), `title`, and `reports[]`
-  (newest last, capped at 50).
-- Pins: per person, stored as a Pi Roam mark on the project workspace, ordered. Recents come from last activity.
+- `rocket.thread`: title, brief, type (work or research), repository, session, status (working, done, needs, stopped,
+  resolved), latest report, changes, pull request, tokens and cost.
+- Pins: a preference per person (`rocket.pinned-projects`), in the person's own order. Recents come from last activity.
 
 ### 6.2 Server
 
@@ -426,5 +445,7 @@ Settled with Ashik on 26 December 2026.
 3. **Navigation**: Home stays as a quick start that sends to the project you pick. Board lives only inside projects.
 4. **Cross-project**: messaging only in v1.
 5. **Thread kinds**: *work* and *research*.
-6. **Workflow**: configurable per project, **Direct** by default. This replaces the earlier *build* and *quick* kinds.
-7. **Memory**: project memory only.
+6. **Where a Direct thread's changes go**: they stay in its own copy; the coordinator hears that it is done and offers
+   what to do with them.
+7. **Workflow**: configurable per project, **Direct** by default. This replaces the earlier *build* and *quick* kinds.
+8. **Memory**: project memory only.
