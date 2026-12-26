@@ -86,6 +86,10 @@ export function HomePage({
 					{list.rows.map((task) => (
 						<TaskRow go={go} key={task.id} task={task} />
 					))}
+				</>
+			) : null}
+			{projects.length > 0 ? (
+				<>
 					<h2 className={styles.heading}>Projects</h2>
 					<div className={styles.cards}>
 						{projects.map((repository) => {
@@ -125,7 +129,9 @@ export function HomePage({
 											</span>
 										) : null}
 										<span className={styles.cardMeta}>
-											{merged} merged · last {ago(Math.max(...own.map((task) => task.startedAt)))}
+											{own.length === 0
+												? "No threads yet"
+												: `${merged} merged · last ${ago(Math.max(...own.map((task) => task.startedAt)))}`}
 										</span>
 									</span>
 								</button>

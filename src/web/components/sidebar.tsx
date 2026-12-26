@@ -172,7 +172,6 @@ export function Sidebar({
 				.sort((a, b) => weight(a) - weight(b) || b.startedAt - a.startedAt);
 			return { repository, own, need: own.filter(needsPerson).length, working: own.filter(isMoving).length };
 		})
-		.filter((tree) => tree.own.length > 0)
 		.sort((a, b) => Number(b.need > 0) - Number(a.need > 0) || Number(b.working > 0) - Number(a.working > 0));
 
 	return (
@@ -250,62 +249,64 @@ export function Sidebar({
 					{group(SECTIONS[2]!, true)}
 				</div>
 			) : (
-				<div className={styles.lists} data-rocket-projects={projects.length}>
-					{trees.map(({ repository, own, need, working }) => {
-						const closed = folded.includes(repository);
-						const open = closed ? own.filter((task) => task.id === screen.task) : own;
-						return (
-							<section className={styles.treeGroup} data-rocket-tree={repository} key={repository}>
-								<div className={styles.treeHead}>
-									<button
-										aria-expanded={!closed}
-										className={styles.treeFold}
-										onClick={() => fold(repository)}
-										title={closed ? "Show its threads" : "Hide its threads"}
-										type="button"
-									>
-										{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
-									</button>
-									<button
-										className={
-											screen.project === repository
-												? `${styles.treeName} ${styles.treeOpen}`
-												: styles.treeName
-										}
-										data-rocket-open-project={repository}
-										onClick={() => go({ view: "home", task: null, project: repository })}
-										title={`Open ${repository === "" ? "Scratch" : repository}`}
-										type="button"
-									>
-										<Avatar repository={repository} />
-										<span>{nameOf(repository)}</span>
-										{need > 0 ? (
-											<span className={styles.pill} data-tone="warning" title="Need you">
-												{need}
-											</span>
-										) : null}
-										{working > 0 ? (
-											<span className={styles.pill} data-tone="info" title="Working">
-												{working}
-											</span>
-										) : null}
-										{need + working === 0 ? <span className={styles.count}>{own.length}</span> : null}
-									</button>
-									<button
-										aria-label={`New task in ${nameOf(repository)}`}
-										className={styles.treeNew}
-										onClick={() => compose(repository)}
-										title={`New task in ${repository}`}
-										type="button"
-									>
-										<AddIcon />
-									</button>
-								</div>
-								{open.length > 0 ? <div className={styles.tree}>{rows(open, true)}</div> : null}
-							</section>
-						);
-					})}
-					{projects.length === 0 ? <p className={styles.none}>No projects yet.</p> : null}
+				<>
+					<div className={`${styles.lists} ${styles.listsFit}`} data-rocket-projects={projects.length}>
+						{trees.map(({ repository, own, need, working }) => {
+							const closed = folded.includes(repository);
+							const open = closed ? own.filter((task) => task.id === screen.task) : own;
+							return (
+								<section className={styles.treeGroup} data-rocket-tree={repository} key={repository}>
+									<div className={styles.treeHead}>
+										<button
+											aria-expanded={!closed}
+											className={styles.treeFold}
+											onClick={() => fold(repository)}
+											title={closed ? "Show its threads" : "Hide its threads"}
+											type="button"
+										>
+											{closed ? <ChevronRightIcon /> : <ExpandMoreIcon />}
+										</button>
+										<button
+											className={
+												screen.project === repository
+													? `${styles.treeName} ${styles.treeOpen}`
+													: styles.treeName
+											}
+											data-rocket-open-project={repository}
+											onClick={() => go({ view: "home", task: null, project: repository })}
+											title={`Open ${repository === "" ? "Scratch" : repository}`}
+											type="button"
+										>
+											<Avatar repository={repository} />
+											<span>{nameOf(repository)}</span>
+											{need > 0 ? (
+												<span className={styles.pill} data-tone="warning" title="Need you">
+													{need}
+												</span>
+											) : null}
+											{working > 0 ? (
+												<span className={styles.pill} data-tone="info" title="Working">
+													{working}
+												</span>
+											) : null}
+											{need + working === 0 ? <span className={styles.count}>{own.length}</span> : null}
+										</button>
+										<button
+											aria-label={`New task in ${nameOf(repository)}`}
+											className={styles.treeNew}
+											onClick={() => compose(repository)}
+											title={`New task in ${repository}`}
+											type="button"
+										>
+											<AddIcon />
+										</button>
+									</div>
+									{open.length > 0 ? <div className={styles.tree}>{rows(open, true)}</div> : null}
+								</section>
+							);
+						})}
+						{projects.length === 0 ? <p className={styles.none}>No projects yet.</p> : null}
+					</div>
 					<div className={styles.addProject} title="Open a repository's project page">
 						<AddIcon />
 						<RepoPicker
@@ -313,6 +314,16 @@ export function Sidebar({
 							known={[]}
 							name="add-project"
 							onChange={setAdding}
+							onEnter={(event) => {
+								const repository = adding
+									.trim()
+									.replace(/^https?:\/\/github\.com\//, "")
+									.replace(/(\.git|\/)$/, "");
+								if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) return;
+								event.preventDefault();
+								setAdding("");
+								go({ view: "home", task: null, project: repository });
+							}}
 							onPick={(repository) => {
 								setAdding("");
 								go({ view: "home", task: null, project: repository });
@@ -321,7 +332,7 @@ export function Sidebar({
 							value={adding}
 						/>
 					</div>
-				</div>
+				</>
 			)}
 
 			<div className={styles.sideFoot}>

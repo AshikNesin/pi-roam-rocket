@@ -11,7 +11,7 @@ import { RocketNewTask, RocketSearch } from "./commands.ts";
 import { Palette } from "./components/palette.tsx";
 import { SettingsNav, Sidebar } from "./components/sidebar.tsx";
 import { UpdateNotice } from "./components/update-notice.tsx";
-import { useFailures } from "./hooks/use-admin.ts";
+import { useFailures, useSavedProjects } from "./hooks/use-admin.ts";
 import { useSwitchableApps } from "./hooks/use-apps.ts";
 import { RepositoriesProvider } from "./hooks/use-repositories.tsx";
 import { placeOf, TasksRefContext, useTasks, useWorkspaceId } from "./hooks/use-tasks.ts";
@@ -58,11 +58,22 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 	tasksRef.current = tasks;
 
 	const inbox = useRocketInbox(placeId, tasks);
-	const projects = useMemo(() => [...new Set(tasks.map((task) => task.repository))], [tasks]);
 	const [picked, setPicked] = useState<string | null>(null);
 	const { value: screen, go } = route;
 	const open = tasks.find((task) => task.id === screen.task);
 	const inProject = screen.project ?? null;
+	const savedProjects = useSavedProjects();
+	// Repositories worked in, instructed, or open now: a project is visible before its first task.
+	const projects = useMemo(
+		() => [
+			...new Set([
+				...tasks.map((task) => task.repository),
+				...savedProjects,
+				...(inProject !== null ? [inProject] : []),
+			]),
+		],
+		[tasks, savedProjects, inProject],
+	);
 	const working = tasks.filter(isMoving).length;
 	const failures = useFailures(place);
 	const waiting = (inbox.count ?? 0) + failures.length;
