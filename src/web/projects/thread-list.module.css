@@ -1,0 +1,177 @@
+/* The side pane's list of threads (`thread-list.tsx`). */
+
+.search {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0.625rem 0.75rem 0.25rem;
+	padding: 0 0.625rem;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: var(--fill);
+	color: var(--faint);
+}
+
+.search:focus-within {
+	border-color: var(--ring);
+}
+
+.search input {
+	flex: 1;
+	min-inline-size: 0;
+	block-size: 1.875rem;
+	padding: 0;
+	border: 0;
+	background: none;
+	outline: none;
+	color: var(--fg);
+	font-size: 0.8125rem;
+}
+
+.search input::placeholder {
+	color: var(--faint);
+}
+
+.list {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.875rem;
+	min-block-size: 0;
+	padding: 0.5rem 0.5rem 1.5rem;
+	overflow-y: auto;
+}
+
+.head {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0.25rem 0.5rem;
+	border-radius: 6px;
+	color: var(--faint);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.head:hover {
+	color: var(--fg);
+}
+
+.head > svg {
+	inline-size: 0.75rem;
+	block-size: 0.75rem;
+	transition: rotate 0.15s ease;
+}
+
+.list .head[aria-expanded="false"] > svg {
+	rotate: -90deg;
+}
+
+.item {
+	border-radius: 8px;
+	transition: background-color 0.12s ease;
+}
+
+.item:hover {
+	background: var(--hover);
+}
+
+.item .main {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.625rem;
+	inline-size: 100%;
+	padding: 0.4375rem 0.5rem;
+	border-radius: 8px;
+	text-align: start;
+}
+
+.words {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.0625rem;
+	min-inline-size: 0;
+}
+
+.top {
+	display: flex;
+	align-items: baseline;
+	gap: 0.75rem;
+	line-height: 1.25rem;
+}
+
+.title {
+	flex: 1;
+	overflow: hidden;
+	color: var(--fg);
+	font-size: 0.875rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.item[data-rocket-thread-row="needs"] .title {
+	font-weight: 500;
+}
+
+.item[data-rocket-thread-row="resolved"] .title {
+	color: var(--muted);
+}
+
+.line {
+	overflow: hidden;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Under the words, on their edge. */
+.facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.125rem 0.75rem;
+	margin-block-start: -0.25rem;
+	padding: 0 0.5rem 0.4375rem 2.125rem;
+}
+
+.none {
+	margin: 0;
+	padding: 1.25rem;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	overflow-wrap: anywhere;
+}
+
+.empty {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	max-inline-size: 18rem;
+	margin: 22% auto 0;
+	padding-inline: 1rem;
+	text-align: center;
+}
+
+.empty strong {
+	font-weight: 500;
+}
+
+.empty p {
+	margin: 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	text-wrap: pretty;
+}
+
+.list :focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.head > svg {
+		transition: none;
+	}
+}

@@ -1,0 +1,158 @@
+// The project's threads in the side pane: a search field, then the threads by where they stand (Needs you, Working,
+// Done, and Resolved, folded until asked for), each with the one line that says how it goes.
+
+import { SearchIcon } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useMemo, useState } from "react";
+import { type ThreadGroupName, threadGroups, threadLine } from "../../domain/project.ts";
+import { ago } from "../../domain/task-view.ts";
+import styles from "../app.module.css";
+import css from "./thread-list.module.css";
+import { ChangesCount, PullLink, ThreadMark } from "./thread-parts.tsx";
+import type { Thread } from "./use-projects.ts";
+
+const AGES_MS = 30_000;
+
+/** The time now, moving often enough for ages in minutes. */
+function useNow(): number {
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		const clock = setInterval(() => setNow(Date.now()), AGES_MS);
+		return () => clearInterval(clock);
+	}, []);
+	return now;
+}
+
+function ThreadRow({
+	thread,
+	now,
+	open,
+}: {
+	readonly thread: Thread;
+	readonly now: number;
+	readonly open: (thread: string) => void;
+}) {
+	const line = threadLine(thread);
+	const working = thread.status === "working";
+	const facts = thread.changes.files > 0 || thread.pr !== "";
+	return (
+		<div className={css.item} data-rocket-thread-row={thread.status}>
+			<button className={css.main} data-rocket-thread={thread.id} onClick={() => open(thread.id)} type="button">
+				<ThreadMark status={thread.status} />
+				<span className={css.words}>
+					<span className={css.top}>
+						<span className={css.title} title={thread.title}>
+							{thread.title}
+						</span>
+						{/* The row's clock starts at a render: a thread changed since is "now", never in the future. */}
+						<span className={styles.age}>{ago(thread.updatedAt, Math.max(now, thread.updatedAt))}</span>
+					</span>
+					{line !== "" ? (
+						<span className={working ? styles.doing : css.line} title={line}>
+							{line}
+						</span>
+					) : null}
+				</span>
+			</button>
+			{facts ? (
+				<div className={css.facts}>
+					<ChangesCount changes={thread.changes} />
+					<PullLink pr={thread.pr} />
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+export function ThreadList({
+	threads,
+	open,
+}: {
+	/** `undefined` while they load. */
+	readonly threads: readonly Thread[] | undefined;
+	readonly open: (thread: string) => void;
+}) {
+	const [search, setSearch] = useState("");
+	const [turned, setTurned] = useState<readonly ThreadGroupName[]>([]);
+	const now = useNow();
+	const wanted = search.trim().toLowerCase();
+	const groups = useMemo(
+		() =>
+			threadGroups(
+				(threads ?? []).filter(
+					(one) =>
+						wanted === "" ||
+						`${one.title}\n${one.repository}\n${threadLine(one)}\n${one.pr}`.toLowerCase().includes(wanted),
+				),
+			),
+		[threads, wanted],
+	);
+
+	if (threads === undefined) return <p className={css.none}>Reading the threads…</p>;
+	if (threads.length === 0)
+		return (
+			<div className={css.empty} data-rocket-threads-empty="">
+				<strong>No threads yet</strong>
+				<p>Ask for something in the chat. The project starts a thread for each piece of work and shows it here.</p>
+			</div>
+		);
+
+	return (
+		<>
+			<label className={css.search}>
+				<SearchIcon />
+				<input
+					aria-label="Search threads"
+					data-rocket-thread-search=""
+					onChange={(event) => setSearch(event.currentTarget.value)}
+					onKeyDown={(event) => {
+						if (event.key !== "Escape" || search === "") return;
+						event.preventDefault();
+						setSearch("");
+					}}
+					placeholder="Search threads"
+					type="text"
+					value={search}
+				/>
+			</label>
+			<div className={css.list} data-rocket-threads={threads.length}>
+				{groups.length === 0 ? <p className={css.none}>No thread matches “{search.trim()}”.</p> : null}
+				{groups.map((group) => {
+					// Resolved starts folded, the others open; a search looks into every one.
+					const folded = wanted === "" && (group.name === "resolved") !== turned.includes(group.name);
+					return (
+						<section data-rocket-thread-group={group.name} key={group.name}>
+							<button
+								aria-expanded={!folded}
+								className={css.head}
+								data-rocket-thread-toggle={group.name}
+								onClick={() =>
+									setTurned((was) =>
+										was.includes(group.name) ? was.filter((one) => one !== group.name) : [...was, group.name],
+									)
+								}
+								type="button"
+							>
+								{group.title} · {group.threads.length}
+								<svg aria-hidden="true" viewBox="0 0 12 12">
+									<path
+										d="M3 4.5 6 7.5 9 4.5"
+										fill="none"
+										stroke="currentColor"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth="1.4"
+									/>
+								</svg>
+							</button>
+							{folded
+								? null
+								: group.threads.map((thread) => (
+										<ThreadRow key={thread.id} now={now} open={open} thread={thread} />
+									))}
+						</section>
+					);
+				})}
+			</div>
+		</>
+	);
+}

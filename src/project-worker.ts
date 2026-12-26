@@ -10,6 +10,7 @@ import {
 	type Ctx,
 	contribute,
 	type FacetHost,
+	type JsonObject,
 	obj,
 	opt,
 	type PiRoamPrincipal,
@@ -164,6 +165,11 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 			repository: opt(str({ max: 300 })),
 		}),
 		structuredOutputSchema: obj({ ok: bool(), message: str(), thread: str() }),
+		// Kept with the call, whose answer a settled script drops: the chat's line finds its thread by it.
+		subject: (_input: object, outcome): JsonObject => {
+			const answer = outcome?.structuredOutput as { readonly thread?: unknown } | undefined;
+			return typeof answer?.thread === "string" ? { thread: answer.thread } : {};
+		},
 		execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.start(input, ctx))),
 	}),
 	defineTool({

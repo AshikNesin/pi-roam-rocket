@@ -1,0 +1,115 @@
+/* The suggestions over the coordinator's composer (`suggestions.tsx`). */
+
+.offered {
+	container-type: inline-size;
+	inline-size: 100%;
+	min-inline-size: 0;
+}
+
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.row .pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	block-size: 1.875rem;
+	padding: 0 0.75rem;
+	border: 1px solid var(--edge);
+	border-radius: 999px;
+	background: var(--card);
+	box-shadow: var(--shadow-xs);
+	color: var(--fg);
+	font-size: 0.8125rem;
+	white-space: nowrap;
+	transition:
+		background-color 0.12s ease,
+		border-color 0.12s ease;
+	animation: rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.row .pill:nth-child(2) {
+	animation-delay: 40ms;
+}
+
+.row .pill:nth-child(3) {
+	animation-delay: 80ms;
+}
+
+.row .pill:nth-child(4) {
+	animation-delay: 120ms;
+}
+
+.row .pill:hover {
+	border-color: var(--ring);
+	background: color-mix(in oklab, var(--card), var(--fg) 6%);
+}
+
+.row :is(.pill, .away):focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+
+.pill small {
+	overflow: hidden;
+	max-inline-size: 7.5rem;
+	color: var(--faint);
+	font-size: 0.75rem;
+	text-overflow: ellipsis;
+}
+
+.row .away {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	padding: 0;
+	border-radius: 999px;
+	color: var(--faint);
+	animation: rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards;
+}
+
+.row .away:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+/* Where they would stack up over a narrow chat, they are one line to swipe. */
+@container (inline-size < 30rem) {
+	.row {
+		flex-wrap: nowrap;
+		margin-inline: -0.75rem;
+		padding-inline: 0.75rem;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
+	.row .pill {
+		flex: none;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		translate: 0 0.375rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.row .pill,
+	.row .away {
+		animation: none;
+	}
+}

@@ -1,0 +1,81 @@
+/* A thread open in the side pane (`thread-view.tsx`). */
+
+.thread {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0.5rem 0.75rem 0.125rem 0.5rem;
+}
+
+.head h2 {
+	flex: 1;
+	min-inline-size: 0;
+	margin: 0;
+	overflow: hidden;
+	font-size: 0.875rem;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.head button {
+	flex: none;
+}
+
+.head .act {
+	padding: 0.1875rem 0.6875rem;
+}
+
+/* Under the title, on its edge; the tabs keep the end of the line. */
+.facts {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.125rem 0.75rem;
+	min-block-size: 2.125rem;
+	padding: 0 0.75rem 0.375rem 1rem;
+	border-block-end: 1px solid var(--line);
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.state {
+	display: inline-flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: 0.375rem;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.where,
+.spent {
+	color: var(--faint);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.tabs {
+	margin-inline-start: auto;
+	font-size: 0.8125rem;
+}
+
+.diff {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+}
+
+.diff[hidden] {
+	display: none;
+}

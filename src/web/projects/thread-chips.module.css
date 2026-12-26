@@ -1,0 +1,174 @@
+/* Thread lines in a transcript (`thread-chips.tsx`). Colours fall back on Pi Roam's, as in `thread-parts.module.css`. */
+
+.line {
+	--chip-muted: var(--muted, var(--semantic-color-text-secondary));
+	--chip-line: color-mix(in oklab, var(--chip-muted) 45%, transparent);
+
+	position: relative;
+	display: flex;
+	min-inline-size: 0;
+	padding-inline-start: 1.125rem;
+	color: var(--chip-muted);
+	font-size: 0.8125rem;
+	line-height: 1.25rem;
+}
+
+/* The corner that hangs the line under the words above it. */
+.line::before {
+	position: absolute;
+	inset-block-start: 0.125rem;
+	inset-inline-start: 0.1875rem;
+	box-sizing: border-box;
+	inline-size: 0.625rem;
+	block-size: 0.6875rem;
+	border: solid var(--chip-line);
+	border-width: 0 0 1px 1px;
+	border-end-start-radius: 7px;
+	content: "";
+}
+
+.line .chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	margin: 0;
+	padding: 0.0625rem 0.375rem;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	transition:
+		background-color 0.12s ease,
+		color 0.12s ease;
+}
+
+.line button.chip {
+	cursor: pointer;
+}
+
+.line button.chip:hover {
+	background: var(--hover, var(--semantic-color-background-fill-ghost-hover));
+	color: var(--fg, var(--semantic-color-text-primary));
+}
+
+.line button.chip:focus-visible {
+	outline: 2px solid var(--ring, var(--semantic-color-focus-ring));
+}
+
+.chip svg.icon {
+	flex: none;
+	inline-size: 0.875rem;
+	block-size: 0.875rem;
+}
+
+.chip svg.check {
+	flex: none;
+	inline-size: 0.875rem;
+	block-size: 0.875rem;
+	color: var(--success, var(--semantic-color-text-positive));
+}
+
+.title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.line[data-rocket-chip="resolved"] {
+	color: var(--faint, var(--semantic-color-text-secondary));
+}
+
+.needs {
+	flex: none;
+	color: var(--warning, var(--semantic-color-text-warning));
+	font-weight: 500;
+}
+
+.quiet {
+	flex: none;
+	color: var(--faint, var(--semantic-color-text-secondary));
+}
+
+.quiet::before {
+	content: "· ";
+}
+
+.dots {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 0.1875rem;
+	padding-inline-start: 0.0625rem;
+}
+
+.dots i {
+	inline-size: 0.1875rem;
+	block-size: 0.1875rem;
+	border-radius: 50%;
+	background: currentcolor;
+	animation: along 1.4s ease-in-out infinite;
+}
+
+.dots i:nth-child(2) {
+	animation-delay: 0.16s;
+}
+
+.dots i:nth-child(3) {
+	animation-delay: 0.32s;
+}
+
+.dots i:nth-child(4) {
+	animation-delay: 0.48s;
+}
+
+@keyframes along {
+	0%,
+	70%,
+	100% {
+		opacity: 0.3;
+	}
+
+	30% {
+		opacity: 1;
+	}
+}
+
+.report {
+	display: flex;
+	flex-direction: column;
+	gap: 0.1875rem;
+	min-inline-size: 0;
+}
+
+/* The report's own start, never the whole of it: the thread has that. */
+.words {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	margin: 0;
+	padding-inline-start: 1.5rem;
+	color: var(--fg, var(--semantic-color-text-primary));
+	font-size: 0.875rem;
+	line-height: 1.375rem;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+.facts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 0.75rem;
+	padding-inline-start: 1.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.dots i {
+		animation: none;
+	}
+}

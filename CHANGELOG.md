@@ -1,3 +1,15 @@
+## [2.26.0]
+
+- Projects are new: a project is one long conversation with a coordinator. Ask it something and it answers; hand it work
+  and it starts threads, which do it in the background and report back in the chat.
+- A thread's changes stay in its own copy of the repository, shown in its Diff tab, until you say what to do with them.
+  When one is done, the next steps are offered above the message field: open a pull request, push to the main branch, or
+  have it explained.
+- A Projects page with your projects as cards: pin, search, sort, archive. A new project needs only a name; it can have
+  its own icon, repositories, instructions, and models for the coordinator and the threads.
+- The sidebar lists pinned and recent projects, with how many threads need you.
+- What was called Projects (a repository's tasks and instructions) is now called Repositories.
+
 ## [2.25.2]
 
 - The status line no longer shows the "tasks and commands" and "new task" key hints. The keys still work: ⌘K or Ctrl+K

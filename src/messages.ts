@@ -34,6 +34,14 @@ export const messages = rocketPlugin.messages({
 		pullChecksFailing: (count: number) => `${count} failing`,
 		pullChecksRunning: (count: number) => `${count} running`,
 		pullChecksPassed: (count: number) => `${count} passed`,
+		threadStarted: (title: string) => (title === "" ? "Started a thread" : `Started ${title}`),
+		threadStarting: (title: string) => (title === "" ? "Starting a thread" : `Starting ${title}`),
+		threadsStarted: (count: number, place: "first" | "later") =>
+			`${place === "first" ? "Started" : "started"} ${count === 1 ? "a thread" : `${count} threads`}`,
+		threadTold: "Wrote to a thread",
+		threadTelling: "Writing to a thread",
+		threadsTold: (count: number, place: "first" | "later") =>
+			`${place === "first" ? "Wrote" : "wrote"} to ${count === 1 ? "a thread" : `threads ${count} times`}`,
 		requestMergeTitle: "Ready to merge",
 		requestQuestionTitle: "Waiting on you",
 		requestStoppedTitle: "Stopped",
