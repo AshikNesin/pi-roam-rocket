@@ -1,6 +1,6 @@
 # Projects, rebuilt: a coordinator per project
 
-Status: **decisions settled (§10), approved; phase 1 in progress** on the branch `projects`.
+Status: **decisions settled (§10), approved; phase 1 is in 2.26.0, phase 2 in progress**.
 
 ## 1. What we want
 
@@ -325,8 +325,7 @@ A press sends the prompt to the coordinator as the person. The coordinator can p
 | `tell_thread({ id, text, steer? })` | A message to the builder, queued, or steering a running turn. |
 | `stop_thread({ id })`, `reopen_thread({ id, text })` | Stop work, or reopen a resolved thread with new work. |
 | `merge({ id })` | Merges when the project allows it. Otherwise it raises the merge request (a card) and answers "asked". |
-| `suggest({ suggestions })` | Up to four prompts to press, in place of those offered now. |
-| `ask({ question, choices? })` *(phase 2)* | A question card for the person, in the chat and Inbox. |
+| `suggest({ suggestions })` | Up to four prompts to press, in place of those offered now. Also how it asks a question with choices. |
 | `schedule({ brief, kind, when })`, `schedules()`, `unschedule({ id })` | Project automations. |
 | `projects()`, `message_project({ project, text })` | Other projects it may reach (§5.6). |
 
@@ -391,16 +390,11 @@ The coordinator chat is Pi Roam's `SessionFrame`, restyled. Thread chips and car
 from message parts Rocket adds. Whether Pi Roam lets a plugin render custom parts inside a transcript is checked in
 the spike (§8).
 
-## 7. Moving from today
+## 7. What goes
 
-For each repository that has instructions or threads, a project is made:
-- named after the repository, with that one repository and its instructions;
-- with an empty memory;
-- with a new coordinator.
-
-Existing tasks stay where they are and show in that project's Threads under **Earlier** (matched by repository). New
-threads are made inside the project. Automations get the project whose repository they name. Scratch becomes a
-project with no repository.
+Nothing is migrated (decided 26 December 2026). The old per-repository view, once called Projects and then
+Repositories, is removed with its saved instructions and their API. Rocket's own tasks (`rocket.task`) stay until Home,
+schedules and the API start threads in projects; then they go too.
 
 ## 8. Spike results
 
@@ -431,7 +425,7 @@ Not proven yet, to check in phase 1:
 | 0. Spike | §8 answered | **Done.** |
 | 1. Core | Project kind, coordinator, start/threads/read/tell tools, reports, projects page, project page with Threads pane, sidebar pins | You can create a project, ask for a change, watch a Direct thread do it, and hear back in the chat. |
 | 2. Context | Instructions and memory (tools, Context tab, settings), models, workflow settings, research reports | Corrections persist across threads; models are per project. |
-| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging, migration | Today's data appears as projects; two projects can talk. |
+| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging; Home, schedules and the API start threads in projects, and `rocket.task` goes | Everything starts in a project; two projects can talk. |
 | 4. Polish | Thread pane animations, Board inside projects, empty states, phone layout, light mode pass | Feels as slick as claude.ai/code on desktop and phone. |
 
 Each phase ends with browser tests (the existing suite extended) and screenshots in light and dark.

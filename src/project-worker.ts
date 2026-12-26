@@ -33,23 +33,29 @@ import {
 	type HarnessTool,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ToolAnswer } from "./contract.ts";
+import { Checked, ToolAnswer } from "./contract.ts";
 import { doingOf } from "./domain/doing.ts";
-import { countChanges, fromPerson } from "./domain/project.ts";
+import { countChanges, fromPerson, memoryIndex } from "./domain/project.ts";
 import { rocketPlugin } from "./plugin.ts";
 import {
 	type Changes,
+	MERGE_THREAD,
+	NOTE_BODY,
+	NOTE_TITLE,
+	type Note,
 	PATCH_MAX,
 	PATCH_PIECE,
+	Preset,
 	ProjectKind,
 	ProjectRemote,
+	REMEMBER,
 	START_THREAD,
 	SUGGESTIONS_MAX,
 	TELL_THREAD,
 	ThreadRow,
 	ThreadType,
 } from "./project-contract.ts";
-import { coordinatorRole, THREAD_ROLE } from "./server/project-prompts.ts";
+import { coordinatorRole, REVIEWER_ROLE, THREAD_ROLE } from "./server/project-prompts.ts";
 
 type Remote = Awaited<ReturnType<typeof remoteOf>>;
 const remoteOf = (ctx: Ctx<PiRoamPrincipal>) => ctx.get(ProjectRemote, {});
@@ -128,23 +134,51 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 		thingHarness(self, ProjectKind, (things) => {
 			const read = things.map((one) => withTicks(one.ref, "read")).findLast((one) => one !== undefined);
 			if (read === undefined) return {};
-			const coordinates = read.coordinator.value === session;
+			const part =
+				read.coordinator.value === session
+					? "coordinator"
+					: read.reviewers.value.includes(session)
+						? "reviewer"
+						: "thread";
 			const { value: instructions } = read.instructions;
 			const { value: repositories } = read.repositories;
+			const { value: workflow } = read.workflow;
+			const { value: notes } = read.notes;
+			const { value: writes } = read.autoMemory;
+			const index = memoryIndex(notes);
 			return {
-				description: coordinates
-					? "Your project's threads: start, read, write to and stop them, and offer your person what to do next."
-					: "Your part in the project you are a thread of.",
+				description: DESCRIPTIONS[part],
 				prompt: [
-					section("project_role", () => (coordinates ? coordinatorRole(repositories) : THREAD_ROLE)),
+					section("project_role", () =>
+						part === "coordinator"
+							? coordinatorRole(repositories, workflow)
+							: part === "reviewer"
+								? REVIEWER_ROLE
+								: THREAD_ROLE,
+					),
 					section("project_instructions", () => (instructions === "" ? undefined : instructions)),
+					section("project_memory", () =>
+						index === ""
+							? undefined
+							: `What the project remembers, each note's title with its id. read_note gives the rest.\n${index}`,
+					),
 				],
-				tools: coordinates ? COORDINATOR_TOOLS : [REPORT],
+				tools: [
+					...TOOLS[part],
+					...(notes.length > 0 || writes ? [readNote(notes)] : []),
+					// A reviewer only judges: what it finds goes into its verdict.
+					...(writes && part !== "reviewer" ? WRITE_NOTES : []),
+				],
 				hooks,
 				again: againAll(
 					againWhen([read.coordinator], (id) => id === session),
+					againWhen([read.reviewers], (list) => list.includes(session)),
 					againWhen([read.instructions], (text) => text),
 					againWhen([read.repositories], (list) => list.join("\n")),
+					againWhen([read.workflow], (now) => `${now.pullRequest}:${now.review}:${now.merge}`),
+					againWhen([read.autoMemory], (on) => on),
+					// A note rewritten keeps its id: when it was written tells the two apart.
+					againWhen([read.notes], (list) => list.map((one) => `${one.id}:${one.at}`).join()),
 				),
 			};
 		});
@@ -153,16 +187,56 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 
 const THREAD = str({ min: 1, max: 128 });
 
+/** Keeps and drops notes; given while the project's agents may write them. */
+const WRITE_NOTES: readonly HarnessTool[] = [
+	defineTool({
+		name: REMEMBER,
+		description:
+			"Keeps a note for every later session of the project. One fact a note; `title` is the fact itself, short, since titles are all the others see at first; `body` holds the rest, or is empty. Not for what the code or the instructions already say, nor for how one piece of work went. No secrets.",
+		parameters: obj({ title: str({ min: 1, max: NOTE_TITLE }), body: str({ max: NOTE_BODY }) }),
+		structuredOutputSchema: obj({ ok: bool(), message: str(), note: str() }),
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.remember(input, ctx))),
+	}),
+	defineTool({
+		name: tool("forget"),
+		description: "Drops a note that no longer holds, by its id. Your person's own notes stay: tell them instead.",
+		parameters: obj({ note: str({ min: 1, max: 64 }) }),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.forget(input, ctx))),
+	}),
+];
+
+/** Reads `notes`, which the part was given with: it is given again when they change. */
+const readNote = (notes: readonly Note[]): HarnessTool =>
+	defineTool({
+		name: tool("read-note"),
+		description: "One of the project's notes, whole, by its id.",
+		parameters: obj({ note: str({ min: 1, max: 64 }) }),
+		structuredOutputSchema: obj({ ok: bool(), title: str(), body: str(), by: str() }),
+		replay: "safe",
+		execute: async ({ note }) => {
+			const found = notes.find((one) => one.id === note);
+			return answered(
+				found === undefined
+					? { ok: false, title: "", body: `There is no note ${note}.`, by: "" }
+					: { ok: true, title: found.title, body: found.body, by: found.by },
+			);
+		},
+	});
+
 const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 	defineTool({
 		name: START_THREAD,
 		description:
-			'Starts a thread and answers its id at once: it works on its own and reports to you when its turn ends. `title`: a few words your person will recognise it by. `brief`: everything it needs, since it never sees this conversation. `type`: `work` (default) changes code; `research` changes nothing and ends with a written report. `repository`: `owner/name`, the project\'s primary one when left out, "" for none.',
+			"Starts a thread and answers its id at once: it works on its own and reports to you when its turn ends. `title`: a few words your person will recognise it by. `brief`: everything it needs, since it never sees this conversation. `type`: `work` (default) changes code; `research` changes nothing and ends with a written report. `repository`: `owner/name`, the project's primary one when left out, \"\" for none. `workflow`: how it hands a change over, the project's own way when left out: `direct` (left in its copy), `pull-request`, or `reviewed` (a pull request a second agent reads).",
 		parameters: obj({
 			title: str({ min: 1, max: 200 }),
 			brief: str({ min: 1, max: 40_000 }),
 			type: opt(ThreadType),
 			repository: opt(str({ max: 300 })),
+			workflow: opt(Preset),
 		}),
 		structuredOutputSchema: obj({ ok: bool(), message: str(), thread: str() }),
 		// Kept with the call, whose answer a settled script drops: the chat's line finds its thread by it.
@@ -200,6 +274,14 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 		execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.tell(input, ctx))),
 	}),
 	defineTool({
+		name: MERGE_THREAD,
+		description:
+			"Merges a thread's pull request and puts the thread away. Refused, with the reason, while it is worked on or its review has not passed, and, unless the project merges by itself, in any turn your person did not start.",
+		parameters: obj({ thread: THREAD }),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.merge(input, ctx))),
+	}),
+	defineTool({
 		name: tool("stop-thread"),
 		description: "Stops a working thread. It reports nothing; its changes so far stay in its copy.",
 		parameters: obj({ thread: THREAD }),
@@ -233,15 +315,17 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 const REPORT: HarnessTool = defineTool({
 	name: tool("report"),
 	description:
-		"Reports how your turn went, as its last step: your coordinator hears it when the turn ends. `summary` in Markdown. `folder`: the copy of the repository you changed (such as `repo`), so your changes can be shown; leave it out when you changed nothing. `pr`: the pull request's URL if there is one, else \"\". `needsAnswer`: true only when you can't go on without an answer.",
+		"Reports how your turn went, as its last step: your coordinator hears it when the turn ends. `summary` in Markdown. `folder`: the copy of the repository you changed (such as `repo`), so your changes can be shown; leave it out when you changed nothing. `pr`: the pull request's URL if there is one, else \"\". `needsAnswer`: true only when you can't go on without an answer. `checked`: what you made sure of, each with how (the command or the steps) and what you saw; left out when you checked nothing. `untested`: what you did not check. Refused, with what is missing, where the project's workflow wants more.",
 	parameters: obj({
 		summary: str({ min: 1, max: 40_000 }),
 		needsAnswer: bool(),
 		pr: str({ max: 1000 }),
 		folder: opt(str({ min: 1, max: 4000 })),
+		checked: opt(arr(Checked, { max: 40 })),
+		untested: opt(str({ max: 4000 })),
 	}),
 	structuredOutputSchema: ToolAnswer,
-	execute: async ({ folder, ...given }, api, context) => {
+	execute: async ({ folder, checked = [], untested = "", ...given }, api, context) => {
 		let changes: Changes | undefined;
 		let note = "";
 		if (folder !== undefined) {
@@ -259,7 +343,7 @@ const REPORT: HarnessTool = defineTool({
 				}
 		}
 		const answer = await call(context, (remote, ctx) =>
-			remote.report({ ...given, ...(changes !== undefined ? { changes } : {}) }, ctx),
+			remote.report({ ...given, checked, untested, ...(changes !== undefined ? { changes } : {}) }, ctx),
 		);
 		return answered({ ...answer, message: `${answer.message}${note}` });
 	},
@@ -306,3 +390,31 @@ git -c core.quotepath=off diff --cached --no-ext-diff --no-color "$base"`;
 	const cut = out.indexOf("\0");
 	return { changes: countChanges(out.slice(0, cut)), patch: out.slice(cut + 1) };
 }
+
+/** A reviewer's verdict: the last thing it does. */
+const REVIEW: HarnessTool = defineTool({
+	name: tool("review"),
+	description:
+		"Your verdict on the pull request, as your last step. `pass: true` only when nothing must change; otherwise `findings` lists what must, each with file and line. `commit`: the one you read (`git rev-parse HEAD`). `checked`: each thing you made sure of, how, and what you saw; it is shown to whoever merges.",
+	parameters: obj({
+		pass: bool(),
+		commit: str({ min: 7, max: 64 }),
+		checked: arr(Checked, { max: 40 }),
+		findings: str({ max: 20_000 }),
+	}),
+	structuredOutputSchema: ToolAnswer,
+	execute: async (input, _api, context) => answered(await call(context, (remote, ctx) => remote.review(input, ctx))),
+});
+
+type PartName = "coordinator" | "thread" | "reviewer";
+const TOOLS: Readonly<Record<PartName, readonly HarnessTool[]>> = {
+	coordinator: COORDINATOR_TOOLS,
+	thread: [REPORT],
+	reviewer: [REVIEW],
+};
+const DESCRIPTIONS: Readonly<Record<PartName, string>> = {
+	coordinator:
+		"Your project: start, read, write to, merge and stop its threads, keep its notes, and offer your person what to do next.",
+	thread: "Your part in the project you are a thread of: report how a turn went, and read and keep its notes.",
+	reviewer: "Your part in the project you review for: give your verdict, and read its notes.",
+};

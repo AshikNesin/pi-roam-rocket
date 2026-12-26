@@ -1,9 +1,45 @@
 // Pure project logic: what the coordinator is told when a thread reports, what is offered next, and how a thread's
 // place in the list is worded. No I/O, so the server, the worker and the page share it.
 
-import type { Changes, Suggestion, ThreadFields, ThreadStatus } from "../project-contract.ts";
+import type { Changes, Note, Preset, Suggestion, ThreadFields, ThreadStatus, Workflow } from "../project-contract.ts";
 import { ago, pullOf } from "./task-view.ts";
 import { plain } from "./words.ts";
+
+/** The workflows by name; `direct` is what a project starts with. */
+export const WORKFLOWS: Readonly<Record<Preset, Workflow>> = {
+	direct: { pullRequest: false, review: false, proof: false, merge: "ask" },
+	"pull-request": { pullRequest: true, review: false, proof: false, merge: "ask" },
+	reviewed: { pullRequest: true, review: true, proof: true, merge: "ask" },
+};
+
+/** `workflow` as it can be followed: a review, and merging by itself, need the pull request. */
+export function soundWorkflow(workflow: Workflow): Workflow {
+	return workflow.pullRequest ? workflow : { ...workflow, review: false, merge: "ask" };
+}
+
+/** The name of `workflow`, its merge rule aside; undefined for one put together by hand. */
+export function presetOf({ pullRequest, review, proof }: Workflow): Preset | undefined {
+	return (Object.keys(WORKFLOWS) as Preset[]).find((name) => {
+		const one = WORKFLOWS[name];
+		return one.pullRequest === pullRequest && one.review === review && one.proof === proof;
+	});
+}
+
+/** The project's notes as every session of it is told them: their titles, the newest first, within `max` characters. */
+export function memoryIndex(notes: readonly Note[], max = 2_000): string {
+	const lines: string[] = [];
+	let length = 0;
+	for (const note of [...notes].reverse()) {
+		const line = `- ${note.title} (${note.id})`;
+		if (length + line.length > max) {
+			lines.push(`- and ${notes.length - lines.length} older`);
+			break;
+		}
+		lines.push(line);
+		length += line.length + 1;
+	}
+	return lines.join("\n");
+}
 
 export const NO_CHANGES: Changes = { files: 0, added: 0, removed: 0 };
 
@@ -28,7 +64,12 @@ export function countChanges(numstat: string): Changes {
 	return { files, added, removed };
 }
 
-type Reported = Pick<ThreadFields, "title" | "type" | "status" | "report" | "changes" | "pr"> & { readonly id: string };
+type Reported = Pick<ThreadFields, "title" | "type" | "status" | "report" | "changes" | "pr"> & {
+	readonly id: string;
+	readonly merged?: boolean;
+	/** The titles of what it noted for the project this time. */
+	readonly learned?: readonly string[];
+};
 
 /** What the coordinator reads when a thread's turn ends. */
 export function reportText(thread: Reported): string {
@@ -39,9 +80,12 @@ export function reportText(thread: Reported): string {
 				? "finished its research"
 				: "is done";
 	const facts = [
-		thread.pr !== "" ? `Pull request: ${thread.pr}` : "",
+		thread.pr !== "" ? `Pull request${thread.merged === true ? " (merged)" : ""}: ${thread.pr}` : "",
 		thread.changes.files > 0
 			? `Changed ${changesText(thread.changes)}${thread.pr === "" ? ". The changes are only in the thread's own copy of the repository: nothing is pushed." : ""}`
+			: "",
+		thread.learned !== undefined && thread.learned.length > 0
+			? `Noted for the project: ${thread.learned.join("; ")}`
 			: "",
 	].filter((line) => line !== "");
 	return [
@@ -55,7 +99,7 @@ export function reportText(thread: Reported): string {
 
 /** What a person is likely to want next of a thread that just reported; the coordinator may offer better. */
 export function suggestionsFor(thread: Reported): Suggestion[] {
-	if (thread.status !== "done") return [];
+	if (thread.status !== "done" || thread.merged === true) return [];
 	const about = { thread: thread.id, title: thread.title };
 	const make = (id: string, label: string, prompt: string): Suggestion => ({
 		id: `${thread.id}:${id}`,
