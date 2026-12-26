@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { BROWSER_SKIP, callAnswer, DESKTOP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
 import { TaskKind } from "../src/contract.ts";
+import { still } from "./harness.ts";
 import { openRocket, reports, startsThread } from "./projects-fixture.ts";
 
 let rocket: Awaited<ReturnType<typeof openRocket>>;
@@ -211,6 +212,7 @@ it(
 		// Narrow project page (pane covers chat while viewport is still >= 48rem): opening covers, Close returns.
 		await browser.size({ width: 820, height: 760, phone: false });
 		await gone(PANE);
+		await still(browser, `${CHAT} ${ACTIVITY}`);
 		await browser.click(`${CHAT} ${ACTIVITY}`);
 		await shows(`${PANE} [data-rocket-side]`);
 		await hidden(CHAT);
@@ -220,6 +222,7 @@ it(
 
 		// At phone width (PHONE): opening covers, Close returns to chat.
 		await browser.size(PHONE);
+		await still(browser, `${CHAT} ${ACTIVITY}`);
 		await browser.click(`${CHAT} ${ACTIVITY}`);
 		await shows("[data-transcript-steps]");
 		await shot("4-phone");

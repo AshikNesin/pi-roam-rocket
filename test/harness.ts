@@ -287,3 +287,29 @@ export class RocketHarness {
 		throw new Error(`the task never got a request (last=${await this.taskRequestOf(task)}, excluding=${excluding})`);
 	}
 }
+
+/**
+ * Waits until the first element `selector` matches has stood still for a moment. A press takes a mouse down and up: on
+ * a page still laying itself out (just resized, or a line loading in above) the two can land on different things.
+ */
+export async function still(
+	browser: { evaluate<T>(expression: string): Promise<T> },
+	selector: string,
+	ms = 300,
+): Promise<void> {
+	const place = () =>
+		browser.evaluate<string>(
+			`(() => { const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return box === undefined ? "" : [box.x, box.y, box.width, box.height].join(); })()`,
+		);
+	let last = "";
+	let since = Date.now();
+	for (const end = Date.now() + 15_000; Date.now() < end; ) {
+		const now = await place();
+		if (now === "" || now !== last) {
+			last = now;
+			since = Date.now();
+		} else if (Date.now() - since >= ms) return;
+		await new Promise((resolve) => setTimeout(resolve, 30));
+	}
+	throw new Error(`never stood still: ${selector}`);
+}

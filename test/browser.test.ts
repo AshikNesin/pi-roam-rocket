@@ -37,6 +37,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { MergeRequest, QuestionRequest, RocketRemote, TaskKind } from "../src/contract.ts";
 import { RocketStore } from "../src/server/store.ts";
+import { still } from "./harness.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PR = "https://github.com/acme/shop/pull/7";
@@ -575,6 +576,8 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		// A Pi Roam sign-in link for another browser or device, made on Login.
 		await browser.click(`[data-rocket-nav="login"]`);
 		await shows("[data-rocket-device-link] [data-device-link-make]");
+		// Lines about remote access load in above it.
+		await still(browser, "[data-device-link-make]");
 		await browser.click("[data-device-link-make]");
 		await shows("[data-device-link-url]");
 		const deviceLink = await browser.evaluate<string>(`document.querySelector("[data-device-link-url]").value`);

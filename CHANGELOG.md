@@ -1,3 +1,10 @@
+## [2.26.1]
+
+- In a project, an agent's steps open in the pane at the side, at its full width, with Back, Expand and Close, instead of
+  splitting the chat. Files, terminals and anything else opened from a chat go there too. Pressing the same line again,
+  or Escape, closes them.
+- On a task's page, steps opened beside the chat have their title and close button again.
+
 ## [2.26.0]
 
 - Projects are new: a project is one long conversation with a coordinator. Ask it something and it answers; hand it work
