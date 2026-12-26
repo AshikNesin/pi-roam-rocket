@@ -498,7 +498,7 @@ it("holds a thread to its workflow: a pull request, proof, a review that sends i
 	const [merged] = await until(
 		"the merge",
 		() => threads(space),
-		([one]) => one?.merged === true && one.status !== "working",
+		([one]) => one?.merged === true && one.status === "resolved",
 	);
 	assert.deepEqual([merged?.status, merged?.stage, merged?.report], ["resolved", "", "Fixed it."]);
 	assert.deepEqual(
