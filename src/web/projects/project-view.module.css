@@ -86,6 +86,45 @@
 	outline-offset: -1px;
 }
 
+.under,
+.side {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.under[hidden] {
+	display: none;
+}
+
+.side {
+	outline: none;
+}
+
+.sideTitle {
+	flex: 1;
+	min-inline-size: 0;
+	margin: 0;
+	padding-inline: 0.25rem;
+	overflow: hidden;
+	font-size: 0.875rem;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sideBody {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+	overflow: auto;
+	container-type: inline-size;
+}
+
 /*
  * Pi Roam's conversation, on top of a task page's look (`.task`): a thread's report stands on the page, not in a
  * bubble; what is offered stands over the composer (one column in the dock, so an order places it), and what
@@ -112,13 +151,6 @@
 
 .chat [data-main-foot] > [data-composer] {
 	order: 2;
-}
-
-.page [data-coding-here-share],
-.page [data-coding-strip]:not(:has([data-coding-strip-views] > *)),
-.chat [data-pane-tabs][data-pane-solo],
-.page:not([data-covered]) .pane [data-pane-tabs][data-pane-solo] {
-	display: none;
 }
 
 /* A started thread belongs to the words after it. */

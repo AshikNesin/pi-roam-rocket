@@ -2,8 +2,16 @@
 // thread opens in the pane, or over the whole page. Where the page is narrow the pane covers the chat instead.
 
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { CloseIcon, DockToRightIcon, ErrorLine, OpenInFullIcon } from "@earendil-works/pi-roam/v1/web";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	CloseIcon,
+	DockToRightIcon,
+	ErrorLine,
+	type OnPiece,
+	OpenInFullIcon,
+	useRegistry,
+} from "@earendil-works/pi-roam/v1/web";
+import { SessionParts, StepsPane } from "@earendil-works/pi-roam/v1/web/transcript";
+import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "../app.module.css";
 import type { Go, Screen } from "../route.ts";
 import { ProjectChatContext } from "./project-chat.tsx";
@@ -11,6 +19,7 @@ import { ProjectContext } from "./project-context.tsx";
 import { Conversation } from "./project-conversation.tsx";
 import { ProjectHead } from "./project-head.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
+import { type OpenSide, SidePane, type SidePart, type SideRequest } from "./project-side.tsx";
 import css from "./project-view.module.css";
 import { ThreadList } from "./thread-list.tsx";
 import { ThreadView } from "./thread-view.tsx";
@@ -140,14 +149,23 @@ function Opened({
 	const { space, coordinator, problem } = project;
 	const threads = useThreads(space);
 	const page = useRef<HTMLDivElement>(null);
+	const under = useRef<HTMLDivElement>(null);
+	const savedScroll = useRef<readonly { readonly el: HTMLElement; readonly top: number; readonly left: number }[]>([]);
 	const narrow = useNarrow(page);
+	const area = useId();
+	const registeredParts = useRegistry(SessionParts);
+	const sideParts = useMemo(
+		() => (registeredParts ?? []).filter((part): part is SidePart => part.slot === "side"),
+		[registeredParts],
+	);
 	const threadId = screen.thread;
 	const [tab, setTab] = useState<"threads" | "context">("threads");
 	const [beside, setBeside] = useState(paneKept);
 	// Over the chat it is a visit, not a choice to keep.
 	const [over, setOver] = useState(false);
 	const [wide, setWide] = useState(false);
-	const shown = threadId !== undefined || (narrow ? over : beside);
+	const [sideView, setSideView] = useState<OpenSide | undefined>(undefined);
+	const shown = threadId !== undefined || sideView !== undefined || (narrow ? over : beside);
 
 	const at = useCallback(
 		(thread?: string, diff?: boolean) =>
@@ -161,15 +179,102 @@ function Opened({
 	);
 	// A thread opened with the pane hidden shows it: Back is then to the list, not to nothing.
 	useEffect(() => {
-		if (threadId === undefined) return setWide(false);
-		setBeside(true);
+		if (threadId !== undefined) setBeside(true);
 	}, [threadId]);
+	useEffect(() => {
+		if (threadId === undefined && sideView === undefined) setWide(false);
+	}, [threadId, sideView]);
 	useEffect(() => {
 		if (threadId !== undefined) setOver(true);
 		else if (!narrow) setOver(false);
 	}, [threadId, narrow]);
+	// Switching or leaving a thread closes any side view open in the pane.
+	const [seenThread, setSeenThread] = useState(threadId);
+	if (seenThread !== threadId) {
+		setSeenThread(threadId);
+		if (sideView !== undefined) setSideView(undefined);
+	}
+
+	// Snapshot scrollable descendants before hiding the underlying pane body so Back returns to the same position.
+	const snapshotScroll = useCallback(() => {
+		const root = under.current;
+		if (root === null) return;
+		const kept: { readonly el: HTMLElement; readonly top: number; readonly left: number }[] = [];
+		for (const el of root.querySelectorAll<HTMLElement>("*")) {
+			if (el.scrollTop > 0 || el.scrollLeft > 0) kept.push({ el, top: el.scrollTop, left: el.scrollLeft });
+		}
+		savedScroll.current = kept;
+	}, []);
+
+	useLayoutEffect(() => {
+		if (sideView !== undefined || savedScroll.current.length === 0) return;
+		const toRestore = savedScroll.current;
+		savedScroll.current = [];
+		for (const { el, top, left } of toRestore) {
+			if (!el.isConnected) continue;
+			el.scrollTop = top;
+			el.scrollLeft = left;
+		}
+	}, [sideView]);
+
+	const sideLatest = useRef({ sideParts, sideView, snapshotScroll });
+	sideLatest.current = { sideParts, sideView, snapshotScroll };
+
+	const openSideFrom = useCallback((request: SideRequest, from: "coordinator" | "thread" | "side") => {
+		const { sideParts: entries, sideView: current, snapshotScroll: capture } = sideLatest.current;
+		if (request.kind === "part") {
+			const entry = entries.find((one) => one.part === request.part);
+			if (entry === undefined) return;
+			const piece = request.value === undefined ? [] : entry.pieceOf(request.value);
+			// Pressing the same steps line again closes the open steps view.
+			if (
+				current !== undefined &&
+				current.kind === "part" &&
+				request.part === StepsPane.part &&
+				current.part === StepsPane.part &&
+				current.session === request.session &&
+				current.piece[0] === piece[0] &&
+				current.piece[1] === piece[1] &&
+				(piece[2] === undefined || current.piece[2] === piece[2])
+			) {
+				setSideView(undefined);
+				return;
+			}
+			if (current === undefined) capture();
+			setSideView({
+				kind: "part",
+				session: request.session,
+				conversation: request.conversation,
+				part: request.part,
+				piece,
+				from: from === "side" ? (current?.from ?? "coordinator") : from,
+			});
+			return;
+		}
+		if (current === undefined) capture();
+		setSideView({
+			kind: "thing",
+			session: request.session,
+			conversation: request.conversation,
+			thing: request.thing,
+			piece: [],
+			from: from === "side" ? (current?.from ?? "coordinator") : from,
+		});
+	}, []);
+
+	const openFromCoordinator = useCallback(
+		(request: SideRequest) => openSideFrom(request, "coordinator"),
+		[openSideFrom],
+	);
+	const openFromThread = useCallback((request: SideRequest) => openSideFrom(request, "thread"), [openSideFrom]);
+	const openFromSide = useCallback((request: SideRequest) => openSideFrom(request, "side"), [openSideFrom]);
+	const closeSide = useCallback(() => setSideView(undefined), []);
+	const updateSidePiece = useCallback<OnPiece>((piece) => {
+		setSideView((current) => (current === undefined ? undefined : { ...current, piece }));
+	}, []);
 
 	const show = (next: boolean) => {
+		if (!next) setSideView(undefined);
 		if (narrow) setOver(next);
 		else {
 			setBeside(next);
@@ -179,6 +284,7 @@ function Opened({
 	};
 	const openThread = useCallback(
 		(thread: string) => {
+			setSideView(undefined);
 			setTab("threads");
 			at(thread);
 		},
@@ -186,8 +292,9 @@ function Opened({
 	);
 	const chat = useMemo(() => ({ project, threads, openThread }), [project, threads, openThread]);
 	const thread = threads?.find((one) => one.id === threadId);
-	const covered = shown && (narrow || (wide && threadId !== undefined));
+	const covered = shown && (narrow || (wide && (threadId !== undefined || sideView !== undefined)));
 	const needs = threads?.filter((one) => one.status === "needs").length ?? 0;
+	const sideEntry = sideView?.kind === "part" ? sideParts.find((one) => one.part === sideView.part) : undefined;
 
 	return (
 		<ProjectChatContext.Provider value={chat}>
@@ -209,8 +316,11 @@ function Opened({
 					{coordinator !== "" ? (
 						<>
 							<Conversation
+								area={area}
 								closed="This chat is private to the person who made the project."
 								key={coordinator}
+								onCloseSide={closeSide}
+								onOpenSide={openFromCoordinator}
 								session={coordinator as SessionId}
 							/>
 							{/* Nothing was said yet as the project knows it; the stylesheet also hides it over any message. */}
@@ -223,80 +333,106 @@ function Opened({
 					) : null}
 				</section>
 				{shown ? (
-					<aside aria-label="Threads and context" className={css.pane} data-rocket-project-pane={tab}>
-						<header className={css.paneHead}>
-							<div className={css.tabs} role="tablist">
-								{(["threads", "context"] as const).map((one) => (
+					<aside
+						aria-label="Threads and context"
+						className={css.pane}
+						data-rocket-project-pane={sideView !== undefined ? "side" : tab}
+					>
+						{sideView !== undefined ? (
+							<SidePane
+								area={area}
+								back={closeSide}
+								close={closeSide}
+								closeFullIcon={<CloseFullIcon />}
+								entry={sideEntry}
+								narrow={narrow}
+								onOpenSide={openFromSide}
+								onPiece={updateSidePiece}
+								toggleWide={() => setWide((was) => !was)}
+								view={sideView}
+								wide={wide}
+							/>
+						) : null}
+						<div className={css.under} hidden={sideView !== undefined} ref={under}>
+							<header className={css.paneHead}>
+								<div className={css.tabs} role="tablist">
+									{(["threads", "context"] as const).map((one) => (
+										<button
+											aria-selected={tab === one}
+											data-rocket-pane-tab={one}
+											key={one}
+											onClick={() => {
+												setTab(one);
+												if (threadId !== undefined) at();
+											}}
+											role="tab"
+											type="button"
+										>
+											{one === "threads" ? "Threads" : "Context"}
+											{one === "threads" && needs > 0 ? (
+												<span className={styles.pill} data-tone="warning" title={`${needs} need you`}>
+													{needs}
+												</span>
+											) : null}
+										</button>
+									))}
+								</div>
+								{threadId !== undefined && !narrow ? (
 									<button
-										aria-selected={tab === one}
-										data-rocket-pane-tab={one}
-										key={one}
-										onClick={() => {
-											setTab(one);
-											if (threadId !== undefined) at();
-										}}
-										role="tab"
+										aria-label={wide ? "Show the chat beside it" : "Give it the whole width"}
+										aria-pressed={wide}
+										className={styles.navIcon}
+										data-rocket-thread-expand=""
+										onClick={() => setWide((was) => !was)}
+										title={wide ? "Back to the side" : "Expand"}
 										type="button"
 									>
-										{one === "threads" ? "Threads" : "Context"}
-										{one === "threads" && needs > 0 ? (
-											<span className={styles.pill} data-tone="warning" title={`${needs} need you`}>
-												{needs}
-											</span>
-										) : null}
+										{wide ? <CloseFullIcon /> : <OpenInFullIcon />}
 									</button>
-								))}
-							</div>
-							{threadId !== undefined && !narrow ? (
+								) : null}
 								<button
-									aria-label={wide ? "Show the chat beside it" : "Give it the whole width"}
-									aria-pressed={wide}
+									aria-label={narrow ? "Back to the chat" : "Hide threads and context"}
 									className={styles.navIcon}
-									data-rocket-thread-expand=""
-									onClick={() => setWide((was) => !was)}
-									title={wide ? "Back to the side" : "Expand"}
+									data-rocket-pane-hide=""
+									onClick={() => show(false)}
+									title={narrow ? "Back to the chat" : "Hide"}
 									type="button"
 								>
-									{wide ? <CloseFullIcon /> : <OpenInFullIcon />}
+									{narrow ? <CloseIcon /> : <DockToRightIcon />}
 								</button>
-							) : null}
-							<button
-								aria-label={narrow ? "Back to the chat" : "Hide threads and context"}
-								className={styles.navIcon}
-								data-rocket-pane-hide=""
-								onClick={() => show(false)}
-								title={narrow ? "Back to the chat" : "Hide"}
-								type="button"
-							>
-								{narrow ? <CloseIcon /> : <DockToRightIcon />}
-							</button>
-						</header>
-						{threadId !== undefined ? (
-							thread !== undefined ? (
-								<ThreadView
-									back={() => at()}
-									diff={screen.tab === "diff"}
-									key={thread.id}
-									primary={project.repositories[0]}
-									setDiff={(diff) => at(thread.id, diff)}
-									thread={thread}
-								/>
+							</header>
+							{threadId !== undefined ? (
+								thread !== undefined ? (
+									<ThreadView
+										area={area}
+										back={() => at()}
+										diff={screen.tab === "diff"}
+										key={thread.id}
+										onCloseSide={closeSide}
+										onOpenSide={openFromThread}
+										primary={project.repositories[0]}
+										setDiff={(diff) => at(thread.id, diff)}
+										thread={thread}
+									/>
+								) : (
+									<div className={css.gone}>
+										<p>
+											{threads === undefined ? "Opening the thread…" : "This thread isn't here any more."}
+										</p>
+										{threads !== undefined ? (
+											<button className={styles.quiet} onClick={() => at()} type="button">
+												Show all threads
+											</button>
+										) : null}
+									</div>
+								)
+							) : tab === "threads" ? (
+								<ThreadList open={openThread} threads={threads} />
 							) : (
-								<div className={css.gone}>
-									<p>{threads === undefined ? "Opening the thread…" : "This thread isn't here any more."}</p>
-									{threads !== undefined ? (
-										<button className={styles.quiet} onClick={() => at()} type="button">
-											Show all threads
-										</button>
-									) : null}
-								</div>
-							)
-						) : tab === "threads" ? (
-							<ThreadList open={openThread} threads={threads} />
-						) : (
-							// Opened from here, a thread's Back leads here again.
-							<ProjectContext open={at} project={project} threads={threads} />
-						)}
+								// Opened from here, a thread's Back leads here again.
+								<ProjectContext open={at} project={project} threads={threads} />
+							)}
+						</div>
 					</aside>
 				) : null}
 			</div>

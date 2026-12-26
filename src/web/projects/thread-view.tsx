@@ -11,6 +11,7 @@ import styles from "../app.module.css";
 import { DiffView } from "../pages/diff.tsx";
 import type { Task } from "../types.ts";
 import { Conversation } from "./project-conversation.tsx";
+import type { SideRequest } from "./project-side.tsx";
 import { ChangesCount, PullLink, STATUS_LABEL, ThreadMark } from "./thread-parts.tsx";
 import css from "./thread-view.module.css";
 import { type Thread, useActionOn } from "./use-projects.ts";
@@ -56,6 +57,9 @@ export function ThreadView({
 	diff,
 	setDiff,
 	back,
+	area,
+	onOpenSide,
+	onCloseSide,
 }: {
 	readonly thread: Thread;
 	/** The project's primary repository: a thread names its own only where it is another. */
@@ -64,6 +68,9 @@ export function ThreadView({
 	readonly diff: boolean;
 	readonly setDiff: (diff: boolean) => void;
 	readonly back: () => void;
+	readonly area: string;
+	readonly onOpenSide: (request: SideRequest) => void;
+	readonly onCloseSide: () => void;
 }) {
 	const action = useActionOn(thread.held);
 	const { edit, status, changes, pr, tokens, micros } = thread;
@@ -160,10 +167,13 @@ export function ThreadView({
 				</div>
 			) : thread.session !== "" ? (
 				<Conversation
+					area={area}
 					closed={
 						thread.report !== "" ? plain(thread.report) : "This thread's chat is private to whoever started it."
 					}
 					key={thread.session}
+					onCloseSide={onCloseSide}
+					onOpenSide={onOpenSide}
 					session={thread.session as SessionId}
 				/>
 			) : (
