@@ -1,6 +1,6 @@
 # Projects, rebuilt: a coordinator per project
 
-Status: **decisions settled (§10), approved; phases 1-2 in 2.26.0-2.27.0, phase 3 reach in 2.28.0 with Home quick start in 2.30.0, phase 4 polish done in 2.29.0-2.30.1; `rocket.task` retirement remains**.
+Status: **done. Decisions settled (§10), approved; phases 1-2 in 2.26.0-2.27.0, phase 3 reach in 2.28.0-2.31.0 (Home quick start 2.30.0, `rocket.task` retired 2.31.0), phase 4 polish in 2.29.0-2.30.1.**
 
 ## 1. What we want
 
@@ -95,9 +95,9 @@ finishes?" with a "Merge now" button. When something is learned, a card says "Up
 | Coordinator and threads | Sessions are workspaces nested under it (`makeWorkspace(SessionWorkspace, { workspace: project })`). |
 | Instructions, memory and tools in every session of the project | **Thing harness parts** (`thingHarness(self, Kind, …)`): a thing held at a place gives the sessions below it prompt sections and tools. This is how Context tools reach every session. |
 | Waking the coordinator | `SessionControl.send(…, whenBusy: "followUp")`, which Rocket already uses as `tell`. |
-| Threads, and the optional review and merge steps | Rocket's task machine: builder → reviewer → PR → merge, Proof, Diff. Each step becomes optional. |
-| Asking the person | Rocket's requests (`MergeRequest`, `QuestionRequest`), shown in Inbox and as cards. |
-| Scheduling | Rocket's automations. |
+| Threads, and the optional review and merge steps | Rocket's task machine, rebuilt on `rocket.thread`: builder → reviewer → PR → merge, Proof, Diff. Each step becomes optional. |
+| Asking the person | A thread's `needs` status, shown in its project and in the Inbox. (The first draft reused Rocket's Pi Roam requests; it asks for a person each time a turn ends, which is wrong for work a coordinator follows.) |
+| Scheduling | A project's schedules, kept on the project (`ProjectReach`). |
 | Agent ↔ agent | The `agent-to-agent` plugin exists (networks per place). We use our own narrower tool so the switches are the project's (§5.6). |
 
 ### 2.4 What Rocket has today, and why we start over
@@ -109,7 +109,8 @@ Today a "project" is a repository string plus an instructions record. It has:
 - no project page beyond a composer and a thread list;
 - no pinning and no projects page.
 
-Threads are tasks keyed by repository name. We keep the task machine (it works) and build the project around it.
+Threads are tasks keyed by repository name. We rebuilt the task machine on a thread of its own kind and built the
+project around it.
 
 ## 3. The design in one picture
 
@@ -129,7 +130,7 @@ Rocket place (Pi Roam workspace)
 - The project's harness part reaches every session in it:
   - **all of them** get the instructions, the memory index, and the memory tools;
   - **only the coordinator** gets the project tools;
-  - **threads** keep their task tools (`rocket__task__done` and the rest).
+  - **threads** get `rocket__project__report`, and the reviewer `rocket__project__review`.
 
 ## 4. Experience
 
@@ -156,9 +157,8 @@ Recent
   - a live dot while any thread works;
   - an amber count while threads need you;
   - unread bold when the coordinator posted since you last looked.
-- Board is folded into the project page's thread pane (§4.3). The cross-project Board stays reachable from ⌘K until
-  we decide to drop it.
-- Settings, Automations, Stats and API stay where they are.
+- Board is folded into the project page's thread pane (§4.3). The cross-project Board went with the tasks (2.31.0).
+- Settings, Schedules (once Automations), Stats and API stay where they are, over threads.
 
 ### 4.2 Projects page (`/projects`)
 
@@ -205,8 +205,7 @@ was). Three extras sit inside it:
 - **Thread lines.** "↳ 💬 *title*" chips sit under the coordinator message that started or updated a thread. They show
   live state: dots while working, ✓ when merged, amber when it needs you. Clicking one opens the thread in the right
   pane.
-- **Decision cards.** These are Rocket requests: merge, question, or stopped. The card shows the question and its
-  buttons inline. The same request also appears in Inbox.
+- **Decision cards.** A thread that needs its person is a card in its project's thread list, and a row in Inbox.
 - **Memory notes.** "Updated project memory" folds open to show the line that was saved.
 
 **Right pane: tabs.**
@@ -378,8 +377,8 @@ the tool says which switch is off. No reading or managing another project's thre
 - `ProjectServer`: make, rename, archive, and delete projects. On make it creates the coordinator session. It maps
   sessions to roles (coordinator, builder, or reviewer of task X) with the existing attempt-scoped tracker.
 - `Reports`: turns task events into coordinator messages (§5.2), with batching.
-- Requests, automations, the HTTP API and MCP gain a `project` field. The HTTP API gets `GET /projects`,
-  `POST /projects`, and `POST /projects/:id/message`.
+- Schedules live on the project. The HTTP API has `GET /projects`, `POST /projects`, `POST /projects/:id/message`,
+  `GET /projects/:id/threads` and `POST /projects/:id/threads`; MCP has the same as tools.
 
 ### 6.3 Worker
 
@@ -402,8 +401,10 @@ the spike (§8).
 ## 7. What goes
 
 Nothing is migrated (decided 26 December 2026). The old per-repository view, once called Projects and then
-Repositories, is removed with its saved instructions and their API. Rocket's own tasks (`rocket.task`) stay until Home,
-schedules and the API start threads in projects; then they go too.
+Repositories, went in 2.27.0 with its saved instructions and their API. Rocket's own tasks (`rocket.task`) stayed
+until Home (2.30.0), schedules (2.28.0) and the API (2.28.0) started threads in projects, and went in 2.31.0: their
+kind, their Pi Roam requests, their pages, their tools and their automations. What the releases before stored is left
+where it is and never read.
 
 ## 8. Spike results
 
@@ -434,7 +435,7 @@ Not proven yet, to check in phase 1:
 | 0. Spike | §8 answered | **Done.** |
 | 1. Core | Project kind, coordinator, start/threads/read/tell tools, reports, projects page, project page with Threads pane, sidebar pins | You can create a project, ask for a change, watch a Direct thread do it, and hear back in the chat. |
 | 2. Context | Instructions and memory (tools, Context tab, settings), models, workflow settings, research reports | Corrections persist across threads; models are per project. |
-| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging; Home, schedules and the API start threads in projects, and `rocket.task` goes | **Partly done.** Multiple repositories, schedules, cross-project messaging, and Home quick start (2.28.0, 2.30.0) ship; the API and `rocket.task` retirement remain. |
+| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging; Home, schedules and the API start threads in projects, and `rocket.task` goes | **Done.** 2.28.0–2.31.0. |
 | 4. Polish | Thread pane animations, Board inside projects, empty states, phone layout, light mode pass | **Done.** Shipped in 2.29.0-2.30.1. |
 
 Each phase ends with browser tests (the existing suite extended) and screenshots in light and dark.

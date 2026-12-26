@@ -1,24 +1,23 @@
 // HTTP API & MCP settings page: curl/MCP quickstart, API key management, and endpoint reference.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import type { Scope } from "../../contract.ts";
-import { ago } from "../../domain/task-view.ts";
+import { ago } from "../../domain/readable.ts";
 import styles from "../app.module.css";
 import { useAdmin } from "../hooks/use-admin.ts";
 import { SettingsPage } from "./settings-page.tsx";
 
 const ENDPOINTS = [
-	["GET", "/tasks", "The tasks, newest first; ?repository=owner/name for one repository's"],
-	["POST", "/tasks", "Start a task: { goal, repository, quick }"],
-	["GET", "/tasks/:id", "One task"],
-	["POST", "/tasks/:id/reply", "Answer a task, request changes, or resume: { text }"],
-	["POST", "/tasks/:id/merge", "Merge a ready task; close a quick one"],
-	["POST", "/tasks/:id/stop", "Stop a task"],
-	["GET", "/stats", "What the factory did and spent"],
-	["GET", "/automations", "The automations"],
-	["POST", "/automations/:id/run", "Run an automation now"],
+	["GET", "/projects", "The projects, with their repositories, workflow and activity"],
+	["POST", "/projects", "Make a project: { name, repository?, repositories?, instructions? }"],
+	["POST", "/projects/:id/message", "Write to a project's coordinator: { text }"],
+	["GET", "/projects/:id/threads", "A project's threads, newest first"],
+	["POST", "/projects/:id/threads", "Start a thread in a project: { title, brief, type?, repository? }"],
+	["GET", "/stats", "What Rocket did and spent, counted from threads"],
+	["POST", "/mcp", "The same, as MCP tools"],
 ] as const;
 
 export function ApiPage({ place }: { readonly place: WorkspaceId }) {
@@ -46,10 +45,10 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 
 	return (
 		<SettingsPage
-			lede="Start, watch and merge tasks from a script or another tool. A key reaches the tasks of this place only."
+			lede="Make projects, start threads in them and follow their work from a script or another tool. A key reaches the projects of this place only."
 			title="API"
 		>
-			<pre className={styles.code} data-rocket-api-url="">{`curl ${url}/tasks \\
+			<pre className={styles.code} data-rocket-api-url="">{`curl ${url}/projects \\
   -H "Authorization: Bearer $ROCKET_KEY"`}</pre>
 			<h2 className={styles.heading}>MCP</h2>
 			<p className={styles.pageLede}>

@@ -1,4 +1,4 @@
-// Rocket's HTTP v1 API and MCP endpoint (`/x/rocket/v1/*`) plus CSP contribution for blob proof media.
+// Rocket's HTTP v1 API and MCP endpoint (`/x/rocket/v1/*`): projects, their threads, stats, to an API key.
 
 import {
 	type Context,
@@ -9,17 +9,8 @@ import {
 	type PiRoamPrincipal,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import {
-	Http,
-	type HttpRequest,
-	type HttpResponse,
-	makeThing,
-	ServerRuntime,
-	Things,
-} from "@earendil-works/pi-roam/v1/server";
-import { TaskKind } from "../contract.ts";
+import { Http, type HttpRequest, type HttpResponse, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { statsOf } from "../domain/stats.ts";
-import { titleOf } from "../domain/task-view.ts";
 import { VERSION } from "../domain/update.ts";
 import { rocketPlugin } from "../plugin.ts";
 import { answerMcp, type Operation } from "./mcp.ts";
@@ -29,21 +20,14 @@ import {
 	listProjectThreads,
 	messageProjectCoordinator,
 	startProjectThread,
+	threadStats,
 } from "./projects.ts";
-import { actOnTask, snapshot, snapshots } from "./sessions.ts";
 import { placeOf, RocketStore } from "./store.ts";
 
+/** Every endpoint: its method, its pattern, and the scope a key needs. */
 const ENDPOINTS = [
-	["GET", "/tasks", "read"],
-	["POST", "/tasks", "write"],
-	["GET", "/tasks/:id", "read"],
-	["POST", "/tasks/:id/merge", "write"],
-	["POST", "/tasks/:id/stop", "write"],
-	["POST", "/tasks/:id/reply", "write"],
 	["POST", "/mcp", "read"],
 	["GET", "/stats", "read"],
-	["GET", "/automations", "read"],
-	["POST", "/automations/:id/run", "write"],
 	["GET", "/projects", "read"],
 	["POST", "/projects", "write"],
 	["POST", "/projects/:id/message", "write"],
@@ -63,11 +47,6 @@ function jsonAnswer(status: number, value: unknown): HttpResponse {
 const refuseHttp = (status: number, code: string, message: string) => jsonAnswer(status, { error: { code, message } });
 
 export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string): void {
-	// Proof screenshots and recordings render from Blob URLs assembled in the browser from `task.evidence`.
-	contribute(host, rocketPlugin.id("proof-media"), (self) =>
-		self.contribute(Http, { csp: { "img-src": ["blob:"], "media-src": ["blob:"] } }),
-	);
-
 	contribute(host, rocketPlugin.id("http-v1"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		const store = self.get(RocketStore, {});
@@ -89,63 +68,16 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 			if (known[2] === "write" && key.scope !== "write")
 				return refuseHttp(403, "read_only", "This key only reads. Make one that can write.");
 
-			const id = path[1] ?? "";
 			const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 			const run = (does: Operation, args: Record<string, unknown>): Promise<unknown> =>
 				runtime.value.host.root(async (root): Promise<unknown> => {
 					const workspace = await placeOf(root, key.workspace);
-					const task = text(args.id);
+					// REST names the project in its path, which `args` is given; MCP's tools name it in their arguments.
+					const id = text(args.id);
 					switch (does) {
-						case "tasks.list": {
-							const all = await snapshots(root, workspace);
-							const only = typeof args.repository === "string" ? args.repository.toLowerCase() : null;
-							// Omit proof arrays on list reads to keep payloads compact; `tasks.get` returns full proof.
-							return all
-								.filter((one) => only === null || one.repository.toLowerCase() === only)
-								.map(({ proof: _proof, ...one }) => one);
-						}
 						case "stats":
-							return statsOf(await snapshots(root, workspace), Date.now());
-						case "tasks.get":
-							return snapshot(root, workspace, task);
-						case "tasks.start": {
-							const goal = text(args.goal).trim();
-							const quick = args.quick === true;
-							if (goal === "" || (!quick && typeof args.repository !== "string"))
-								throw invalid(
-									"args",
-									"rocket: give { goal, repository }; the repository is optional with quick: true",
-								);
-							const made = await makeThing(
-								await root.get(Things, {}),
-								TaskKind,
-								{
-									workspace,
-									name: titleOf(goal),
-									input: { goal, repository: text(args.repository), ...(quick ? { quick } : {}) },
-									by: { kind: "person", person: key.owner as PersonId },
-								},
-								root,
-							);
-							return snapshot(root, workspace, made.thing);
-						}
-						case "tasks.reply":
-							if (text(args.text).trim() === "") throw invalid("args", "rocket: give { text }");
-							await actOnTask(root, workspace, task, "reply", { text: text(args.text) });
-							return snapshot(root, workspace, task);
-						case "tasks.merge":
-						case "tasks.stop":
-							await actOnTask(root, workspace, task, does === "tasks.merge" ? "merge" : "stop");
-							return snapshot(root, workspace, task);
-						case "automations.list":
-							return store.automations.value.filter((one) => one.workspace === key.workspace);
-						case "automations.run": {
-							const one = store.automations.value.find((other) => other.id === task);
-							if (one === undefined || one.workspace !== key.workspace)
-								throw invalid("args", "rocket: no such automation");
-							return store.run({ id: task }, root);
-						}
+							return statsOf(await threadStats(root, workspace), Date.now());
 						case "projects.list": {
 							const all = await listProjects(root, workspace);
 							return all.map((one) => ({
@@ -187,30 +119,24 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 							};
 						}
 						case "projects.message": {
-							if (task === "" || text(args.text).trim() === "")
-								throw invalid("args", "rocket: give { id, text }");
-							return messageProjectCoordinator(
-								root,
-								task as WorkspaceId,
-								text(args.text),
-								key.owner as PersonId,
-							);
+							if (id === "" || text(args.text).trim() === "") throw invalid("args", "rocket: give { id, text }");
+							return messageProjectCoordinator(root, id as WorkspaceId, text(args.text), key.owner as PersonId);
 						}
 						case "projects.threads.list": {
-							if (task === "") throw invalid("args", "rocket: give project id");
-							return listProjectThreads(root, task as WorkspaceId);
+							if (id === "") throw invalid("args", "rocket: give project id");
+							return listProjectThreads(root, id as WorkspaceId);
 						}
 						case "projects.threads.start": {
 							const title = text(args.title).trim();
 							const brief = text(args.brief).trim();
-							if (task === "" || title === "" || brief === "")
+							if (id === "" || title === "" || brief === "")
 								throw invalid("args", "rocket: give { title, brief }");
 							const repositories = Array.isArray(args.repositories)
 								? args.repositories.filter((r): r is string => typeof r === "string")
 								: undefined;
 							return startProjectThread(
 								root,
-								task as WorkspaceId,
+								id as WorkspaceId,
 								{
 									title,
 									brief,
@@ -229,41 +155,25 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 					const reply = await answerMcp(await request.json(), key.scope, VERSION, run);
 					return reply === null ? jsonAnswer(202, {}) : jsonAnswer(200, reply);
 				}
+				// REST names the project in its path; MCP's tools name it in their arguments.
 				const body = request.method.toUpperCase() === "POST" ? await request.json().catch(() => ({})) : {};
-				const args = { ...(typeof body === "object" && body !== null ? body : {}), id } as Record<string, unknown>;
+				const sent = {
+					...(typeof body === "object" && body !== null ? body : {}),
+					id: path[1],
+				} as Record<string, unknown>;
 				switch (route) {
-					case "GET /tasks": {
-						const repository = request.query.get("repository");
-						return jsonAnswer(200, {
-							data: await run("tasks.list", repository === null ? {} : { repository }),
-						});
-					}
 					case "GET /stats":
 						return jsonAnswer(200, { data: await run("stats", {}) });
-					case "GET /tasks/:id":
-						return jsonAnswer(200, { data: await run("tasks.get", args) });
-					case "POST /tasks":
-						return jsonAnswer(201, { data: await run("tasks.start", args) });
-					case "POST /tasks/:id/merge":
-						return jsonAnswer(200, { data: await run("tasks.merge", args) });
-					case "POST /tasks/:id/stop":
-						return jsonAnswer(200, { data: await run("tasks.stop", args) });
-					case "POST /tasks/:id/reply":
-						return jsonAnswer(200, { data: await run("tasks.reply", args) });
-					case "GET /automations":
-						return jsonAnswer(200, { data: await run("automations.list", {}) });
-					case "POST /automations/:id/run":
-						return jsonAnswer(201, { data: await run("automations.run", args) });
 					case "GET /projects":
-						return jsonAnswer(200, { data: await run("projects.list", {}) });
+						return jsonAnswer(200, { data: await run("projects.list", sent) });
 					case "POST /projects":
-						return jsonAnswer(201, { data: await run("projects.create", args) });
+						return jsonAnswer(201, { data: await run("projects.create", sent) });
 					case "POST /projects/:id/message":
-						return jsonAnswer(200, { data: await run("projects.message", args) });
+						return jsonAnswer(200, { data: await run("projects.message", sent) });
 					case "GET /projects/:id/threads":
-						return jsonAnswer(200, { data: await run("projects.threads.list", args) });
+						return jsonAnswer(200, { data: await run("projects.threads.list", sent) });
 					default:
-						return jsonAnswer(201, { data: await run("projects.threads.start", args) });
+						return jsonAnswer(201, { data: await run("projects.threads.start", sent) });
 				}
 			} catch (error) {
 				const message = error instanceof Error ? error.message : "The request failed.";

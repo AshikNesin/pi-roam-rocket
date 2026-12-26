@@ -11,7 +11,7 @@ import type {
 	ThreadStatus,
 	Workflow,
 } from "../project-contract.ts";
-import { ago, pullOf } from "./task-view.ts";
+import { ago, pullOf } from "./readable.ts";
 import { plain } from "./words.ts";
 
 /** The workflows by name; `direct` is what a project starts with. */

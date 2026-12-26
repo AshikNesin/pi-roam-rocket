@@ -274,7 +274,7 @@ export function SidebarProjects({
 
 	const row = (one: ListedProject, more?: Pick<Parameters<typeof Row>[0], "moves" | "drag" | "shift">) => (
 		<Row
-			enter={() => go({ view: "projects", task: null, space: one.space })}
+			enter={() => go({ view: "projects", space: one.space })}
 			key={one.space}
 			open={screen.space === one.space}
 			pinned={pins.includes(one.space)}

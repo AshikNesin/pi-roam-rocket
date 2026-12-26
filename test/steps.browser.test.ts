@@ -1,14 +1,10 @@
 // Steps views in a real browser: on a project's page they open in the right pane (from the coordinator or from an
-// open thread) without splitting chat, support toggle/swap/Escape/Expand/hidden-pane/narrow/phone flows, and on the
-// task page a solo steps tab stays visible and closable.
+// open thread) without splitting chat, and support toggle/swap/Escape/Expand/hidden-pane/narrow/phone flows.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { BROWSER_SKIP, callAnswer, DESKTOP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
-import { TaskKind } from "../src/contract.ts";
 import { still } from "./harness.ts";
 import { openRocket, reports, startsThread } from "./projects-fixture.ts";
 
@@ -234,63 +230,3 @@ it(
 		assert.equal(browser.errors.join("\n"), "");
 	},
 );
-
-it("shows a visible title and close button for steps opened on the task page", { skip: BROWSER_SKIP }, async () => {
-	const { browser, server, pi, who } = rocket;
-	const model = await rocket.model("TaskBuilder", [
-		callAnswer("codemode", { code: 'return "ok";' }),
-		"Checked the build and everything passed.",
-	]);
-	const task = await server.host.root(async (ctx) => {
-		const things = await ctx.get(Things, {});
-		const made = await makeThing(
-			things,
-			TaskKind,
-			{
-				workspace: pi,
-				name: "Check the build",
-				input: { goal: "Check the build.", repository: "acme/shop", quick: true, model },
-				by: { kind: "person", person: who.person },
-			},
-			ctx,
-		);
-		return made.thing;
-	}, context);
-
-	await rocket.open(`t/${task}`);
-	await shows("[data-rocket-open]");
-	await says("[data-rocket-open]", "everything passed");
-	await shows(`[data-rocket-open] ${ACTIVITY}`);
-
-	// With only Chat open, its lone tab is hidden while its + button stays reachable.
-	await browser.wait(`document.querySelector('[data-pane-tabs][data-pane-solo="transcript"]') !== null`);
-
-	await browser.click(`[data-rocket-open] ${ACTIVITY}`);
-	await shows("[data-rocket-open] [data-transcript-steps]");
-	await shows('[data-pane-tab="side:pi.transcript.steps"] [data-pane-title]');
-	assert.equal((await browser.text('[data-pane-tab="side:pi.transcript.steps"] [data-pane-title]')).trim(), "Steps");
-
-	// The close button on the solo steps tab is visible and clickable.
-	const closeState = await browser.evaluate<{
-		readonly width: number;
-		readonly height: number;
-		readonly opacity: string;
-		readonly pointerEvents: string;
-	}>(`(() => {
-		const btn = document.querySelector('[data-pane-close="side:pi.transcript.steps"]');
-		if (!(btn instanceof HTMLElement)) return { width: 0, height: 0, opacity: "0", pointerEvents: "none" };
-		const box = btn.getBoundingClientRect();
-		const style = getComputedStyle(btn);
-		return { width: box.width, height: box.height, opacity: style.opacity, pointerEvents: style.pointerEvents };
-	})()`);
-	assert.ok(closeState.width > 0 && closeState.height > 0, "steps close button has non-zero size");
-	assert.notEqual(closeState.opacity, "0", "steps close button is visible");
-	assert.notEqual(closeState.pointerEvents, "none", "steps close button is clickable");
-
-	await new Promise((resolve) => setTimeout(resolve, 600));
-	await shot("5-task");
-
-	await browser.click('[data-pane-close="side:pi.transcript.steps"]');
-	await gone("[data-rocket-open] [data-transcript-steps]");
-	assert.equal(browser.errors.join("\n"), "");
-});

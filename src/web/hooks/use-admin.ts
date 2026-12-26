@@ -1,25 +1,14 @@
-// Owner-only `RocketAdmin` remote hook and automation failure selector, memoized for stable object identity.
+// Owner-only `RocketAdmin` remote hook, memoized for stable object identity.
 
-import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Context } from "@earendil-works/pi-roam/v1";
 import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useMemo } from "react";
-import {
-	type ApiKey,
-	type Automation,
-	type AutomationInput,
-	type Failure,
-	type Repository,
-	RocketAdmin,
-	type Scope,
-	type ToolAnswer,
-} from "../../contract.ts";
+import { type ApiKey, type Repository, RocketAdmin, type Scope, type ToolAnswer } from "../../contract.ts";
 
 const NONE = {} as const;
-const ADMIN_READ = ["automations", "failures", "keys", "base", "pushover"] as const;
+const ADMIN_READ = ["keys", "base", "pushover"] as const;
 
 export type AdminData = {
-	readonly automations: readonly Automation[];
-	readonly failures: readonly Failure[];
 	readonly keys: readonly ApiKey[];
 	readonly base: string;
 	readonly pushover: boolean;
@@ -34,9 +23,6 @@ export type AdminPlain = {
 	readonly repositories: (args: { readonly fresh?: boolean }, ctx: Context) => Promise<readonly Repository[]>;
 	readonly newest: (args: Record<string, never>, ctx: Context) => Promise<{ readonly version?: string }>;
 	readonly testPushover: (args: Record<string, never>, ctx: Context) => Promise<ToolAnswer>;
-	readonly saveAutomation: (args: AutomationInput, ctx: Context) => Promise<Automation>;
-	readonly removeAutomation: (args: { readonly id: string }, ctx: Context) => Promise<null>;
-	readonly runAutomation: (args: { readonly id: string }, ctx: Context) => Promise<{ readonly task: string }>;
 	readonly createKey: (
 		args: { readonly name: string; readonly scope: Scope; readonly workspace: string },
 		ctx: Context,
@@ -65,20 +51,4 @@ export function useAdmin(): AdminHold {
 		if (hold.kind === "loading") return { wait: "" };
 		return { wait: hold.kind === "failed" ? hold.error : "Only this Pi's owner sets this up." };
 	}, [hold]);
-}
-
-/** An automation in this workspace whose most recent scheduled/manual run failed to start. */
-export type FailedAutomation = Failure & { readonly goal: string };
-
-/** Lists failed automations for `place`; empty for non-owners. */
-export function useFailures(place: WorkspaceId): readonly FailedAutomation[] {
-	const admin = useAdmin();
-	return useMemo(() => {
-		const data = admin.data;
-		if (data === undefined) return [];
-		return data.failures.flatMap((failed) => {
-			const one = data.automations.find((other) => other.id === failed.id && other.workspace === place);
-			return one === undefined ? [] : [{ ...failed, goal: one.goal }];
-		});
-	}, [admin.data, place]);
 }

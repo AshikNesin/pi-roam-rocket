@@ -7,7 +7,7 @@ import { CloseIcon, CloseSmallIcon, ErrorLine } from "@earendil-works/pi-roam/v1
 import { useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { WORKFLOWS } from "../../domain/project.ts";
-import { nameOf, repositoryOf } from "../../domain/task-view.ts";
+import { nameOf, repositoryOf } from "../../domain/readable.ts";
 import {
 	INSTRUCTIONS_MAX,
 	type Preset,
@@ -18,7 +18,7 @@ import {
 import app from "../app.module.css";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
 import { RepoPicker } from "../components/repo-picker.tsx";
-import { useWorkspaceId } from "../hooks/use-tasks.ts";
+import { useWorkspaceId } from "../hooks/use-workspace-id.ts";
 import type { Go } from "../route.ts";
 import styles from "./new-project.module.css";
 import { Fold, ModelRow, presetName, Swatches, WorkflowCards } from "./project-form.tsx";
@@ -200,7 +200,7 @@ export function NewProject({
 	const land = (space: WorkspaceId) => {
 		landed.current = true;
 		close();
-		go({ view: "projects", task: null, space });
+		go({ view: "projects", space });
 	};
 	const leave = () => {
 		// The project is there: nothing written here can be lost any more.

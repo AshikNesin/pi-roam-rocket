@@ -4,8 +4,8 @@
 import { AddIcon, CloseSmallIcon, EditIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
+import { ago, repositoryOf } from "../../domain/readable.ts";
 import { inWords } from "../../domain/schedule.ts";
-import { ago, repositoryOf } from "../../domain/task-view.ts";
 import { INSTRUCTIONS_MAX, REPOSITORIES_MAX, SCHEDULES_MAX } from "../../project-contract.ts";
 import styles from "../app.module.css";
 import { Avatar } from "../components/avatar.tsx";

@@ -3,15 +3,7 @@
 
 /** Operations shared between the HTTP v1 endpoints and MCP tools. */
 export type Operation =
-	| "tasks.list"
-	| "tasks.get"
-	| "tasks.start"
-	| "tasks.reply"
-	| "tasks.merge"
-	| "tasks.stop"
 	| "stats"
-	| "automations.list"
-	| "automations.run"
 	| "projects.list"
 	| "projects.create"
 	| "projects.message"
@@ -28,91 +20,16 @@ type Tool = {
 	readonly required: readonly string[];
 };
 
-const ID = { id: { type: "string", description: "The task's id, as list_tasks gives it." } } as const;
-
 /** MCP tools in the order advertised to clients. */
 export const TOOLS: readonly Tool[] = [
-	{
-		name: "list_tasks",
-		does: "tasks.list",
-		scope: "read",
-		description:
-			"Lists Rocket's tasks, newest first, with their status, pull request and what each last said. `waiting: true` means a task is waiting on a person's answer.",
-		properties: {
-			repository: { type: "string", description: 'Only this repository\'s tasks (owner/name; "" for none).' },
-		},
-		required: [],
-	},
-	{
-		name: "get_task",
-		does: "tasks.get",
-		scope: "read",
-		description:
-			"Reads one task: its goal, status, pull request, cost, what it last said, and its proof: what the builder and each reviewer checked and saw, and the pull request's checks.",
-		properties: ID,
-		required: ["id"],
-	},
-	{
-		name: "start_task",
-		does: "tasks.start",
-		scope: "write",
-		description:
-			"Starts a task. By default an agent builds the goal in the repository, opens a pull request, a second agent reviews it, and a person merges. With `quick: true` the agent just does the small thing and comes back, with no review and nothing to merge; the repository is then optional.",
-		properties: {
-			goal: { type: "string", description: "What should be true when it is done." },
-			repository: { type: "string", description: "The GitHub repository, as owner/name." },
-			quick: { type: "boolean", description: "A small thing done directly, with no review and no merge." },
-		},
-		required: ["goal"],
-	},
-	{
-		name: "reply_to_task",
-		does: "tasks.reply",
-		scope: "write",
-		description:
-			"Answers a task that is waiting on a person, resumes a stopped task, requests changes on a ready task, or tells a working one something more.",
-		properties: { ...ID, text: { type: "string", description: "What to tell its agent." } },
-		required: ["id", "text"],
-	},
-	{
-		name: "merge_task",
-		does: "tasks.merge",
-		scope: "write",
-		description: "Merges a reviewed task's pull request. For a quick task: closes it as done.",
-		properties: ID,
-		required: ["id"],
-	},
-	{
-		name: "stop_task",
-		does: "tasks.stop",
-		scope: "write",
-		description: "Stops a task's agents. A reply starts it again.",
-		properties: ID,
-		required: ["id"],
-	},
 	{
 		name: "get_stats",
 		does: "stats",
 		scope: "read",
-		description: "What Rocket did and spent: tasks started and merged, how many passed review first time, cost.",
+		description:
+			"What Rocket did and spent, counted from every project's threads: started and merged, how many passed review first time, cost.",
 		properties: {},
 		required: [],
-	},
-	{
-		name: "list_automations",
-		does: "automations.list",
-		scope: "read",
-		description: "Lists the automations: goals that start a task on a schedule.",
-		properties: {},
-		required: [],
-	},
-	{
-		name: "run_automation",
-		does: "automations.run",
-		scope: "write",
-		description: "Starts an automation's task now.",
-		properties: { id: { type: "string", description: "The automation's id, as list_automations gives it." } },
-		required: ["id"],
 	},
 	{
 		name: "list_projects",
@@ -204,7 +121,7 @@ export async function answerMcp(
 				capabilities: { tools: {} },
 				serverInfo: { name: "rocket", title: "Rocket", version },
 				instructions:
-					"Rocket builds software changes with agents. Start a task with a goal; list or read tasks to follow it; reply to one that is waiting; merge one that is ready.",
+					"Rocket runs projects, each one a coordinator you talk to. List projects, start a thread in one with a self-contained brief, write to its coordinator, and read a project's threads to follow what became of the work.",
 			});
 		case "ping":
 			return done({});

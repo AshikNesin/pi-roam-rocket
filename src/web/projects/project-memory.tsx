@@ -3,7 +3,7 @@
 
 import { AddIcon, SearchIcon } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useId, useRef, useState } from "react";
-import { ago } from "../../domain/task-view.ts";
+import { ago } from "../../domain/readable.ts";
 import { NOTE_BODY, NOTE_TITLE, NOTES_MAX, type Note } from "../../project-contract.ts";
 import styles from "../app.module.css";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";

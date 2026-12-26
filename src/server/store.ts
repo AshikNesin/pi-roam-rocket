@@ -1,52 +1,35 @@
-// Pi-wide server store (`rocket.store` v6): automations and their scheduler clock, API keys, and Pushover
-// credentials. Stored table names and versions stay fixed across upgrades.
+// Pi-wide server store (`rocket.store` v7): API keys and Pushover credentials. (Version 6 also kept automations; a
+// project's schedules are kept on the project now, and the rows version 6 stored are left where they are.) Stored table
+// names and versions stay fixed across upgrades.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { rm } from "node:fs/promises";
 import {
 	arr,
-	BACKGROUND_CONTEXT,
 	bool,
-	type Context,
 	type Ctx,
 	type FacetHost,
-	invalid,
 	json,
 	method,
 	nul,
 	obj,
-	type PersonId,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	query,
 	type Static,
 	str,
-	uuidv7,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
-import { ApiKey, Automation, Failure, Scope, TaskKind } from "../contract.ts";
-import { dueAutomations, nextRun } from "../domain/schedule.ts";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import { ApiKey, Scope } from "../contract.ts";
 import { rocketPlugin } from "../plugin.ts";
-import { folderOf } from "./evidence.ts";
 
 /** Stored API key record: metadata visible to the owner plus SHA-256 of the raw token. */
 const StoredKey = obj({ key: ApiKey, hash: str() });
 type StoredKey = Static<typeof StoredKey>;
 
-const AutomationsTable = rocketPlugin.table("automations", {
-	version: 1,
-	columns: { id: str(), data: json(Automation, { version: 1 }) },
-	key: ["id"],
-});
 const KeysTable = rocketPlugin.table("keys", {
 	version: 1,
 	columns: { id: str(), data: json(StoredKey, { version: 1 }) },
-	key: ["id"],
-});
-const FailuresTable = rocketPlugin.table("automation-failures", {
-	version: 1,
-	columns: { id: str(), data: json(Failure, { version: 1 }) },
 	key: ["id"],
 });
 
@@ -65,16 +48,10 @@ const Sent = obj({ ok: bool(), message: str() });
 const Verified = obj({ ok: bool(), id: str(), scope: Scope, workspace: str(), owner: str() });
 
 export const RocketStore = rocketPlugin.local("store", {
-	version: 6,
+	version: 7,
 	params: {},
 	members: {
-		automations: arr(Automation),
-		failures: arr(Failure),
 		keys: arr(ApiKey),
-		putAutomation: method(Automation, nul()),
-		dropAutomation: method(obj({ id: str() }), nul()),
-		/** Runs an automation immediately and returns the created task id. */
-		run: method(obj({ id: str() }), obj({ task: str() })),
 		createKey: method(
 			obj({ name: str(), scope: Scope, workspace: str(), owner: str() }),
 			obj({ key: ApiKey, token: str() }),
@@ -84,8 +61,6 @@ export const RocketStore = rocketPlugin.local("store", {
 		pushover: bool(),
 		setPushover: method(Pushover, nul()),
 		removePushover: method(obj({}), nul()),
-		/** Removes proof media kept for a deleted task. */
-		forget: method(obj({ task: str() }), nul()),
 		/** Sends a Pushover notification if configured; never throws. */
 		push: method(obj({ title: str(), message: str() }), Sent),
 	},
@@ -97,31 +72,17 @@ export async function placeOf(root: Ctx<PiRoamPrincipal>, workspace: string): Pr
 	return (await root.get(Things, {})).pi({}, root);
 }
 
-const TICK_MS = 20_000;
 const PREFIX = "rocket";
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest();
 const NOBODY = sha("rocket: no such key");
 
-/** Re-export for unit tests and scheduler callers. */
-export const due = dueAutomations;
-
-/** Generates a new automation id. */
-export const newId = (): string => uuidv7();
-
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(RocketStore, (_params, self) => {
-		const automationsTable = self.table(AutomationsTable);
 		const keysTable = self.table(KeysTable);
-		const failuresTable = self.table(FailuresTable);
 		const settingsTable = self.table(SettingsTable);
 
-		const runtime = self.registry(ServerRuntime);
-		const automations = self.writable<readonly Automation[]>([]);
-		const failures = self.writable<readonly Failure[]>([]);
 		const keys = self.writable<readonly StoredKey[]>([]);
 		const pushover = self.writable<Pushover | null>(null);
-		const running = new Set<string>();
-		let clock: ReturnType<typeof setInterval> | undefined;
 
 		const push = async (title: string, message: string): Promise<Static<typeof Sent>> => {
 			const to = pushover.value;
@@ -149,109 +110,24 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		};
 
-		const put = async (one: Automation, ctx: Context) => {
-			await self.tx((tx) => tx.put(automationsTable, { id: one.id, data: one }), ctx);
-			automations.set([...automations.value.filter((other) => other.id !== one.id), one]);
-		};
-
-		const noteRun = async (id: string, error: string | undefined, ctx: Context) => {
-			if (error === undefined && !failures.value.some((one) => one.id === id)) return;
-			const failed = error === undefined ? undefined : { id, error, at: Date.now() };
-			await self.tx(
-				(tx) =>
-					failed === undefined ? tx.delete(failuresTable, { id }) : tx.put(failuresTable, { id, data: failed }),
-				ctx,
-			);
-			failures.set([...failures.value.filter((one) => one.id !== id), ...(failed === undefined ? [] : [failed])]);
-		};
-
-		const run = async (one: Automation, ctx: Context): Promise<string> => {
-			let task: string;
-			try {
-				task = await runtime.value.host.root(async (root) => {
-					const made = await makeThing(
-						await root.get(Things, {}),
-						TaskKind,
-						{
-							workspace: await placeOf(root, one.workspace),
-							name: one.goal.split("\n")[0]!,
-							input: { goal: one.goal, repository: one.repository, model: one.model },
-							by: { kind: "person", person: one.owner as PersonId },
-						},
-						root,
-					);
-					return made.thing as string;
-				}, ctx);
-			} catch (error) {
-				const why = String((error as Error).message ?? error);
-				await noteRun(one.id, why, ctx);
-				void push(`An automation could not run: ${one.goal.split("\n")[0]!}`, why);
-				throw error;
-			}
-			await noteRun(one.id, undefined, ctx);
-			const now = automations.value.find((other) => other.id === one.id);
-			if (now !== undefined) await put({ ...now, lastAt: Date.now(), lastTask: task, runs: now.runs + 1 }, ctx);
-			return task;
-		};
-
-		const tick = async () => {
-			const now = Date.now();
-			for (const one of dueAutomations(automations.value, now)) {
-				if (running.has(one.id)) continue;
-				running.add(one.id);
-				try {
-					// Persist the next run before starting this one so a restart never fires it twice.
-					await put({ ...one, nextAt: nextRun(one, now) }, BACKGROUND_CONTEXT);
-					await run(one, BACKGROUND_CONTEXT);
-				} catch (error) {
-					console.error(`rocket: the automation "${one.goal.slice(0, 60)}" could not run:`, error);
-				} finally {
-					running.delete(one.id);
-				}
-			}
-		};
-
 		self.open(
 			async (ctx) => {
-				const [savedAutomations, savedKeys, savedFailures, savedSettings] = await self.tx(
+				const [savedKeys, savedSettings] = await self.tx(
 					async (tx) =>
 						[
-							await tx.page(automationsTable, query(AutomationsTable), 500),
 							await tx.page(keysTable, query(KeysTable), 500),
-							await tx.page(failuresTable, query(FailuresTable), 500),
 							await tx.page(settingsTable, query(SettingsTable), 5),
 						] as const,
 					ctx,
 				);
-				failures.set(savedFailures.items.map((row) => row.data));
 				pushover.set(savedSettings.items.find((row) => row.id === "pushover")?.data ?? null);
-				automations.set(savedAutomations.items.map((row) => row.data));
 				keys.set(savedKeys.items.map((row) => row.data));
-				clock = setInterval(() => void tick(), TICK_MS);
-				clock.unref?.();
 			},
-			() => clearInterval(clock),
+			() => {},
 		);
 
 		return {
-			automations: self.derive([automations], ([list]) => [...list].sort((a, b) => a.id.localeCompare(b.id))),
-			failures: self.derive([failures], ([list]) => [...list]),
 			keys: self.derive([keys], ([list]) => list.map((stored) => stored.key)),
-			putAutomation: async (one, ctx) => {
-				await put(one, ctx);
-				return null;
-			},
-			dropAutomation: async ({ id }, ctx) => {
-				await self.tx((tx) => tx.delete(automationsTable, { id }), ctx);
-				automations.set(automations.value.filter((one) => one.id !== id));
-				await noteRun(id, undefined, ctx);
-				return null;
-			},
-			run: async ({ id }, ctx) => {
-				const one = automations.value.find((other) => other.id === id);
-				if (one === undefined) throw invalid("args", "rocket: no such automation");
-				return { task: await run(one, ctx) };
-			},
 			createKey: async ({ name, scope, workspace, owner }, ctx) => {
 				const id = randomBytes(6).toString("hex");
 				const secret = randomBytes(32).toString("base64url");
@@ -291,10 +167,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			removePushover: async (_args, ctx) => {
 				await self.tx((tx) => tx.delete(settingsTable, { id: "pushover" }), ctx);
 				pushover.set(null);
-				return null;
-			},
-			forget: async ({ task }) => {
-				await rm(folderOf(runtime.value.dataDir, task), { recursive: true, force: true });
 				return null;
 			},
 			push: ({ title, message }) => push(title, message),

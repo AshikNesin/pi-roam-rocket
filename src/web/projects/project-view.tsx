@@ -13,7 +13,7 @@ import {
 import { SessionParts, StepsPane } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "../app.module.css";
-import type { Go, Screen, TaskTab } from "../route.ts";
+import type { Go, Screen, ThreadTab } from "../route.ts";
 import { ProjectChatContext } from "./project-chat.tsx";
 import { ProjectContext } from "./project-context.tsx";
 import { Conversation } from "./project-conversation.tsx";
@@ -176,10 +176,9 @@ function Opened({
 	const shown = threadId !== undefined || sideView !== undefined || (narrow ? over : beside);
 
 	const at = useCallback(
-		(thread?: string, tab?: TaskTab) =>
+		(thread?: string, tab?: ThreadTab) =>
 			go({
 				view: "projects",
-				task: null,
 				space,
 				...(thread !== undefined ? { thread, ...(tab !== undefined ? { tab } : {}) } : {}),
 			}),
@@ -323,7 +322,7 @@ function Opened({
 	);
 	const thread = threads?.find((one) => one.id === threadId);
 	const covered = shown && (narrow || (wide && (threadId !== undefined || sideView !== undefined)));
-	const left = () => go({ view: "projects", task: null });
+	const left = () => go({ view: "projects" });
 	const needs = threads?.filter((one) => one.status === "needs").length ?? 0;
 	const sideEntry = sideView?.kind === "part" ? sideParts.find((one) => one.part === sideView.part) : undefined;
 
@@ -490,7 +489,7 @@ export function ProjectView({
 		return (
 			<div className={css.gone} data-rocket-project-missing="">
 				<p>This project isn't here. It may be archived, or not shared with you.</p>
-				<button className={styles.quiet} onClick={() => go({ view: "projects", task: null })} type="button">
+				<button className={styles.quiet} onClick={() => go({ view: "projects" })} type="button">
 					Show all projects
 				</button>
 			</div>

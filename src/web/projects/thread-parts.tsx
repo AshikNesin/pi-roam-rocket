@@ -4,7 +4,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { PullStatus } from "../../contract.ts";
 import { changesText } from "../../domain/project.ts";
-import { pullOf } from "../../domain/task-view.ts";
+import { pullOf } from "../../domain/readable.ts";
 import { messages } from "../../messages.ts";
 import type { Changes, ThreadHow, ThreadStatus } from "../../project-contract.ts";
 import css from "./thread-parts.module.css";

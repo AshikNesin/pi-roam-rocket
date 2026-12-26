@@ -1,3 +1,20 @@
+## [2.31.0]
+
+- **Rocket's own tasks are gone.** A project's threads do their work: Home starts projects (2.30.0), schedules start
+  threads in them, and the API and MCP do too. With them go the task page, the stand-alone composer, the cross-project
+  Board, the task lists in the sidebar and palette, the `rocket__task__done` and `rocket__task__review` tools, the old
+  automations, and the Pi Roam requests the tasks raised. What earlier releases stored is left where it is.
+- **Inbox** lists every thread that needs its person across projects, and the stopped ones; a row opens the thread in
+  its project. The sidebar's badge and the tab's title count them.
+- **Schedules** (under Settings, where Automations were) gathers every project's schedules: run now, pause, delete, the
+  runs upcoming across projects, and add one to the project picked.
+- **Stats** counts threads: started, merged, first review passed, time to merge, tokens and cost, by repository.
+- **API and MCP:** `/tasks*` and `/automations*` are gone, and `GET /stats` counts threads. The MCP tools are
+  `get_stats`, `list_projects`, `create_project`, `message_project`, `list_project_threads` and
+  `start_project_thread`.
+- Pushover reaches you when a thread needs its person, not only from its test button.
+- Old links to tasks (`/t/<id>`, `/p/<owner>/<name>`) land on Home.
+
 ## [2.30.1]
 
 - Board leaves the sidebar now that every project has its own thread board; the older cross-project Board stays reachable from the command palette for as long as legacy tasks remain.

@@ -1,22 +1,20 @@
-// The texts Pi Roam's own pages show for Rocket: its app, its kind, its ticks, its commands, and pull request labels.
+// The texts Pi Roam's own pages show for Rocket: its app, its kinds, their ticks, its command, and what its chat says
+// of a coordinator's tool calls.
 
 import { rocketPlugin } from "./plugin.ts";
 
 export const messages = rocketPlugin.messages({
 	en: {
 		app: "Rocket",
-		task: "Task",
 		tickRead: "Read",
-		tickEdit: "Merge and stop",
-		tickOps: "Rocket's own writes",
 		tickProject: "Change and talk to it",
 		tickThread: "Reply and stop",
+		tickOps: "Rocket's own writes",
 		space: "Project",
 		project: "Project settings",
 		thread: "Thread",
-		search: "Rocket: Search tasks and commands",
-		searchTerms: "Rocket palette, find task, jump to task",
-		newTask: "Rocket: New task",
+		search: "Rocket: Search projects and commands",
+		searchTerms: "Rocket palette, find project, jump to page",
 		pullMerged: "Merged",
 		pullClosed: "Closed",
 		pullFailing: "Failing",
@@ -28,8 +26,6 @@ export const messages = rocketPlugin.messages({
 		pullApproved: "Approved",
 		pullOpen: "Open",
 		pullName: (number: number, status: string) =>
-			status === "" ? `Pull request #${number}` : `Pull request #${number}: ${status}`,
-		pullBadge: (number: number, status: string) =>
 			status === "" ? `Pull request #${number}` : `Pull request #${number}: ${status}`,
 		pullChecksFailing: (count: number) => `${count} failing`,
 		pullChecksRunning: (count: number) => `${count} running`,
@@ -50,8 +46,5 @@ export const messages = rocketPlugin.messages({
 		noting: (title: string) => (title === "" ? "Noting something" : `Noting ${title}`),
 		notesKept: (count: number, place: "first" | "later") =>
 			`${place === "first" ? "Noted" : "noted"} ${count === 1 ? "something" : `${count} things`}`,
-		requestMergeTitle: "Ready to merge",
-		requestQuestionTitle: "Waiting on you",
-		requestStoppedTitle: "Stopped",
 	},
 });

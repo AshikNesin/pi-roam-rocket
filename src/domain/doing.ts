@@ -25,8 +25,8 @@ export function doingOf(parts: readonly Part[]): string {
 		(part): part is Extract<Part, { type: "toolCall" }> => part.type === "toolCall" && "name" in part,
 	);
 	if (call !== undefined) {
-		if (call.name === "rocket__task__done") return "Handing the pull request over for review";
-		if (call.name === "rocket__task__review") return "Giving its verdict";
+		if (call.name === "rocket__project__report") return "Reporting to the coordinator";
+		if (call.name === "rocket__project__review") return "Giving its verdict";
 		const verb = VERBS.find(([names]) => names.test(call.name))?.[1];
 		const given = ARGUMENTS.map((key) => call.arguments[key]).find(
 			(value) => typeof value === "string" && value !== "",

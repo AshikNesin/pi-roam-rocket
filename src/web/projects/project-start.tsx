@@ -58,7 +58,7 @@ function StartAt({
 		if (text === "") throw new Error("Write what to tell the project.");
 		const done = await action.run((ctx) => edit.say({ text }, ctx));
 		if (done.kind === "failed") throw new Error(done.error);
-		if (done.kind === "done") go({ view: "projects", task: null, space });
+		if (done.kind === "done") go({ view: "projects", space });
 	};
 
 	if (typeof project === "string") return <p className={styles.none}>Reading the project…</p>;

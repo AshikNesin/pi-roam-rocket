@@ -4,7 +4,7 @@
 import { SearchIcon } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
 import { type ThreadGroupName, threadGroups, threadLine } from "../../domain/project.ts";
-import { ago } from "../../domain/task-view.ts";
+import { ago } from "../../domain/readable.ts";
 import styles from "../app.module.css";
 import css from "./thread-list.module.css";
 import { ChangesCount, PullLink, STAND_LABEL, standOf, ThreadMark } from "./thread-parts.tsx";

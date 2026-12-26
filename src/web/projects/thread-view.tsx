@@ -5,14 +5,13 @@ import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { ArrowBackIcon } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
+import { nameOf } from "../../domain/readable.ts";
 import { costText, tokensText } from "../../domain/stats.ts";
-import { nameOf } from "../../domain/task-view.ts";
 import { plain } from "../../domain/words.ts";
 import styles from "../app.module.css";
 import { type ShownPull, usePull } from "../hooks/use-pull.ts";
 import { DiffView } from "../pages/diff.tsx";
-import type { TaskTab } from "../route.ts";
-import type { Task } from "../types.ts";
+import type { ThreadTab } from "../route.ts";
 import { Conversation } from "./project-conversation.tsx";
 import type { SideRequest } from "./project-side.tsx";
 import { Refused } from "./refused.tsx";
@@ -21,59 +20,40 @@ import { ThreadProofs } from "./thread-proof.tsx";
 import css from "./thread-view.module.css";
 import { type Thread, useActionOn } from "./use-projects.ts";
 
-/** The thread's changes, a file at a time, as a task's are drawn. */
+/** The thread's changes, a file at a time. */
 function ThreadDiff({ thread }: { readonly thread: Thread }) {
 	const { held, diff, pr, status, updatedAt } = thread;
 	const [none, setNone] = useState(false);
-	// The task page's diff, given what it reads of a task: it asks again when one of these changes.
-	const task = useMemo(
+	// Asked again when its pull request, its standing or its work may have moved on.
+	const asked = useMemo(() => `${pr}:${status}:${updatedAt}`, [pr, status, updatedAt]);
+	const read = useMemo(
 		() =>
-			({
-				held,
-				pr,
-				status,
-				round: updatedAt,
-				can: {
-					read: diff && {
-						diff: async (...args: Parameters<typeof diff>) => {
-							const files = await diff(...args);
-							setNone(files.length === 0);
-							return files;
-						},
+			diff === undefined
+				? undefined
+				: async (...args: Parameters<typeof diff>) => {
+						const files = await diff(...args);
+						setNone(files.length === 0);
+						return files;
 					},
-				},
-			}) as unknown as Task,
-		[held, diff, pr, status, updatedAt],
+		[diff],
 	);
 	const unseen = none && pr === "";
 	return (
 		<>
 			{unseen ? <p className={styles.empty}>These changes are too large to show here.</p> : null}
 			<div className={css.diff} hidden={unseen}>
-				<DiffView task={task} />
+				<DiffView asked={asked} diff={read} held={held} />
 			</div>
 		</>
 	);
 }
 
-/** Its pull request as GitHub has it, asked as a task's is; once it is merged there is nothing left to ask. */
+/** Its pull request as GitHub has it; once it is merged there is nothing left to ask. */
 function useThreadPull(thread: Thread): ShownPull | undefined {
-	const { id, held, pull, pr, status, stage, round, merged } = thread;
-	const task = useMemo(
-		() =>
-			({
-				id,
-				held,
-				pr: merged ? "" : pr,
-				status,
-				waiting: false,
-				said: stage,
-				round,
-				can: { read: pull && { pull } },
-			}) as unknown as Task,
-		[id, held, pull, pr, status, stage, round, merged],
-	);
-	return usePull(task);
+	const { held, pull, pr, status, stage, round, merged } = thread;
+	// The review it is in counts, not the round: a new one asks again.
+	const asked = useMemo(() => `${status}:${stage}:${round}`, [status, stage, round]);
+	return usePull({ held, pr: merged ? "" : pr, asked, pull });
 }
 
 const checksOf = ({ title, failing, running, passed }: ShownPull): string =>
@@ -100,8 +80,8 @@ export function ThreadView({
 	/** The project's primary repository: a thread names its own only where it is another. */
 	readonly primary: string | undefined;
 	/** What shows in place of its conversation, as the address has it. */
-	readonly shown: TaskTab | undefined;
-	readonly show: (tab: TaskTab | undefined) => void;
+	readonly shown: ThreadTab | undefined;
+	readonly show: (tab: ThreadTab | undefined) => void;
 	readonly back: () => void;
 	readonly area: string;
 	readonly onOpenSide: (request: SideRequest) => void;

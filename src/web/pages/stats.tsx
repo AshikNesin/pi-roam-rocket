@@ -1,10 +1,11 @@
-// Factory statistics page: headline tiles, 14-day started/merged chart, and per-project breakdown table.
+// Stats page: headline tiles, a 14-day started/merged chart, and a per-repository table, counted from every project's
+// threads.
 
 import { useMemo } from "react";
-import { costText, statsOf, tokensText, tookText } from "../../domain/stats.ts";
+import { costText, countedOf, statsOf, tokensText, tookText } from "../../domain/stats.ts";
 import styles from "../app.module.css";
 import { Avatar } from "../components/avatar.tsx";
-import type { Task } from "../types.ts";
+import type { Somewhere } from "../projects/thread-counts.tsx";
 import { SettingsPage } from "./settings-page.tsx";
 
 function Tile({ label, value, hint }: { readonly label: string; readonly value: string; readonly hint?: string }) {
@@ -17,21 +18,32 @@ function Tile({ label, value, hint }: { readonly label: string; readonly value: 
 	);
 }
 
-export function StatsPage({ tasks }: { readonly tasks: readonly Task[] }) {
-	const stats = useMemo(() => statsOf(tasks, Date.now()), [tasks]);
+export function StatsPage({ rows }: { readonly rows: readonly Somewhere[] | undefined }) {
+	const stats = useMemo(
+		() =>
+			statsOf(
+				(rows ?? []).map(({ thread }) => countedOf(thread)),
+				Date.now(),
+			),
+		[rows],
+	);
 	const most = Math.max(1, ...stats.days.map((day) => Math.max(day.started, day.merged)));
 
 	return (
-		<SettingsPage lede="What the factory has done here, counted from its tasks." title="Stats">
-			<div className={styles.tiles} data-rocket-stats={stats.tasks}>
-				<Tile hint={`${stats.working} working · ${stats.ready} ready`} label="Tasks" value={String(stats.tasks)} />
+		<SettingsPage lede="What Rocket has done here, counted from every project's threads." title="Stats">
+			<div className={styles.tiles} data-rocket-stats={stats.threads}>
 				<Tile
-					hint={stats.tasks > 0 ? `${Math.round((stats.merged / stats.tasks) * 100)}% of all` : undefined}
+					hint={`${stats.working} working · ${stats.ready} ready · ${stats.needs} ${stats.needs === 1 ? "needs" : "need"} you`}
+					label="Threads"
+					value={String(stats.threads)}
+				/>
+				<Tile
+					hint={stats.threads > 0 ? `${Math.round((stats.merged / stats.threads) * 100)}% of all` : undefined}
 					label="Merged"
 					value={String(stats.merged)}
 				/>
 				<Tile
-					hint="of merged tasks"
+					hint="of merged threads"
 					label="First review passed"
 					value={stats.firstPass === null ? "–" : `${Math.round(stats.firstPass * 100)}%`}
 				/>
@@ -66,32 +78,33 @@ export function StatsPage({ tasks }: { readonly tasks: readonly Task[] }) {
 			<p className={styles.legend}>
 				<span className={styles.barStarted} /> started <span className={styles.barMerged} /> merged
 			</p>
-			<h2 className={styles.heading}>Projects</h2>
+			<h2 className={styles.heading}>Repositories</h2>
 			<table className={styles.table}>
 				<thead>
 					<tr>
-						<th>Project</th>
-						<th>Tasks</th>
+						<th>Repository</th>
+						<th>Threads</th>
 						<th>Merged</th>
 						<th>Tokens</th>
 						<th>Cost</th>
 					</tr>
 				</thead>
 				<tbody>
-					{stats.projects.map((project) => (
-						<tr key={project.repository}>
+					{stats.repositories.map((repository) => (
+						<tr key={repository.repository}>
 							<td>
-								<Avatar repository={project.repository} /> {project.repository}
+								<Avatar repository={repository.repository} />{" "}
+								{repository.repository === "" ? "Scratch" : repository.repository}
 							</td>
-							<td>{project.tasks}</td>
-							<td>{project.merged}</td>
-							<td>{tokensText(project.tokens)}</td>
-							<td>{costText(project.micros)}</td>
+							<td>{repository.threads}</td>
+							<td>{repository.merged}</td>
+							<td>{tokensText(repository.tokens)}</td>
+							<td>{costText(repository.micros)}</td>
 						</tr>
 					))}
 				</tbody>
 			</table>
-			{stats.tasks === 0 ? <p className={styles.none}>Nothing to count yet.</p> : null}
+			{stats.threads === 0 ? <p className={styles.none}>Nothing to count yet.</p> : null}
 		</SettingsPage>
 	);
 }

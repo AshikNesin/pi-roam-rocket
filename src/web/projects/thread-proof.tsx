@@ -1,7 +1,7 @@
 // What stands behind a thread's work, newest first: each time it handed over, what it says it checked, and each verdict
 // of its reviewer.
 
-import { ago } from "../../domain/task-view.ts";
+import { ago } from "../../domain/readable.ts";
 import type { ThreadProof } from "../../project-contract.ts";
 import { Said } from "../components/said.tsx";
 import css from "./thread-proof.module.css";

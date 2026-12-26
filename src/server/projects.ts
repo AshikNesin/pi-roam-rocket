@@ -53,8 +53,10 @@ import {
 	suggestionsFor,
 	WORKFLOWS,
 } from "../domain/project.ts";
+import { repositoryOf } from "../domain/readable.ts";
 import { dueAutomations, knownZone, nextRun, parseTime } from "../domain/schedule.ts";
-import { repositoryOf } from "../domain/task-view.ts";
+import { type Counted, countedOf } from "../domain/stats.ts";
+import { plain } from "../domain/words.ts";
 import { rocketPlugin } from "../plugin.ts";
 import {
 	NOTES_MAX,
@@ -89,6 +91,7 @@ import { mergePr, parsePr, prChecks, prDiff, prView, sameCommit } from "./github
 import { findingsText, reviewOpening, threadOpening } from "./project-prompts.ts";
 import { Owed, ProjectThreads } from "./project-threads.ts";
 import { halt, type Root } from "./sessions.ts";
+import { RocketStore } from "./store.ts";
 
 const EMPTY_PROJECT: ProjectFields = {
 	icon: "box",
@@ -335,6 +338,15 @@ export async function createProject(
 	return { space: made.workspace, name: trimmed, fields };
 }
 
+/** The project's settings thing in `space`; undefined when there is no such project, or no such place. */
+async function projectThingOf(root: Root, space: WorkspaceId): Promise<string | undefined> {
+	try {
+		return (await thingsOf(root, space, ProjectKind.name))[0];
+	} catch {
+		return undefined;
+	}
+}
+
 /** Sends a message to a project's coordinator as `owner` (for HTTP API / MCP). */
 export async function messageProjectCoordinator(
 	root: Root,
@@ -342,7 +354,7 @@ export async function messageProjectCoordinator(
 	text: string,
 	owner: PersonId,
 ): Promise<{ readonly ok: true; readonly space: WorkspaceId }> {
-	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	const project = await projectThingOf(root, space);
 	if (project === undefined) throw invalid("args", `rocket: no such project ${space}`);
 	await within(root, ProjectKind, space, project, async (held) => {
 		const { coordinator } = held.fields();
@@ -355,7 +367,7 @@ export async function messageProjectCoordinator(
 
 /** Lists threads in a project (for HTTP API / MCP). */
 export async function listProjectThreads(root: Root, space: WorkspaceId): Promise<ThreadRow[]> {
-	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	const project = await projectThingOf(root, space);
 	if (project === undefined) throw invalid("args", `rocket: no such project ${space}`);
 	return threadsOf(root, space);
 }
@@ -367,7 +379,7 @@ export async function startProjectThread(
 	input: ThreadInput,
 	owner: PersonId,
 ): Promise<ThreadRow> {
-	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	const project = await projectThingOf(root, space);
 	if (project === undefined) throw invalid("args", `rocket: no such project ${space}`);
 	const made = await makeThing(
 		await root.get(Things, {}),
@@ -378,6 +390,21 @@ export async function startProjectThread(
 	return within(root, ThreadKind, space, made.thing as string, async (held) =>
 		rowOf(made.thing as string, held.fields()),
 	);
+}
+
+/**
+ * Every thread below `place` (or the Pi), as Stats counts it: where it stands, what it spent, and when it merged.
+ * A merged thread's merge is the last of its hand-overs, or its last change when none reviewed it.
+ */
+export async function threadStats(root: Root, place?: WorkspaceId): Promise<Counted[]> {
+	const counted: Counted[] = [];
+	for (const one of await listProjects(root, place)) {
+		for (const thread of await thingsOf(root, one.space, ThreadKind.name)) {
+			const fields = await within(root, ThreadKind, one.space, thread, async (held) => held.fields());
+			counted.push(countedOf(fields));
+		}
+	}
+	return counted;
 }
 
 /** Builds and validates a `ProjectSchedule` from `input`. */
@@ -1179,12 +1206,16 @@ async function handOver(
 			await held.ops.track({ stage: "" }, root);
 			const why = `The reviewer stopped without a verdict${words.trim() === "" ? "." : `:\n${words.trim()}`}`;
 			await held.ops.set({ status: "needs", doing: "", report: `${now.report}\n\n${why}`.trim() }, root);
+			await callFor(root, { ...now, report: `${now.report}\n\n${why}`.trim() });
 			return "tell";
 		}
 		if (now.status === "working" || failed) {
 			await held.ops.set({ status: failed ? "needs" : "done", doing: "", report: words.trim() }, root);
+			if (failed) await callFor(root, { ...now, status: "needs", report: words.trim() });
 			return "tell";
 		}
+		// It asked its person in its report, or could not be merged: its person hears of it.
+		if (now.status === "needs") await callFor(root, now);
 		if (now.status !== "done" || now.pr === "" || now.merged) return "tell";
 		if (now.workflow.review && !passedReview(now)) return "review";
 		if (now.workflow.merge !== "auto") return "tell";
@@ -1266,6 +1297,27 @@ async function sayMerged(root: Root, space: WorkspaceId, id: string): Promise<vo
 	});
 }
 
+/**
+ * Tells the owner's phone, where Pushover is set up, that a thread needs its person. Never in the way of the
+ * hand-over: a Pushover that can't be reached is left to the next one.
+ */
+async function callFor(root: Root, thread: ThreadWhole): Promise<void> {
+	const store = await root.get(RocketStore, {});
+	try {
+		await store.push(
+			{
+				title: `Needs you: ${thread.title}`,
+				message: plain(thread.report).slice(0, 900) || "Its report is empty.",
+			},
+			root,
+		);
+	} catch {
+		// Nothing rests on a notification.
+	} finally {
+		store.release();
+	}
+}
+
 /** Has a fresh session read the thread's pull request. False when it could not start: the thread then needs its person. */
 async function startReview(root: Root, space: WorkspaceId, project: string, id: string): Promise<boolean> {
 	const thread = await within(root, ThreadKind, space, id, async (held) => held.fields());
@@ -1282,8 +1334,10 @@ async function startReview(root: Root, space: WorkspaceId, project: string, id: 
 			return true;
 		} catch (error) {
 			const why = `The review could not start: ${String((error as Error).message)}`;
+			const report = `${thread.report}\n\n${why}`.trim();
 			await held.ops.track({ stage: "" }, root);
-			await held.ops.set({ status: "needs", doing: "", report: `${thread.report}\n\n${why}`.trim() }, root);
+			await held.ops.set({ status: "needs", doing: "", report }, root);
+			await callFor(root, { ...thread, report });
 			return false;
 		}
 	});

@@ -3,16 +3,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { it } from "node:test";
-import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import type { ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
-import type { Automation, TaskFields } from "../src/contract.ts";
 import { doingOf } from "../src/domain/doing.ts";
-import { preferredModel, storedModel } from "../src/domain/model-choice.ts";
 import { rank } from "../src/domain/rank.ts";
+import { repositoryOf } from "../src/domain/readable.ts";
 import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/schedule.ts";
-import { statsOf } from "../src/domain/stats.ts";
-import { askAgain, countChecks, keptAfter, pauseAfter, pullIn, pullViewOf, statusOf } from "../src/domain/status.ts";
-import { labelOf, repositoryOf, standOf } from "../src/domain/task-view.ts";
+import { countedOf, statsOf } from "../src/domain/stats.ts";
+import { askAgain, countChecks, keptAfter, pauseAfter, pullViewOf, statusOf } from "../src/domain/status.ts";
 import { isNewer, rocketIn, VERSION, versionIn, wayOf } from "../src/domain/update.ts";
 import { plain } from "../src/domain/words.ts";
 import { checksOf, parsePr, sameCommit } from "../src/server/github.ts";
@@ -29,57 +25,6 @@ it("says an agent's words without Markdown's marks", () => {
 	);
 	assert.equal(plain("```sh\nnpm test\n```"), "npm test");
 	assert.equal(plain("2 ** 3, snake_case, a[0] and [x] stay"), "2 ** 3, snake_case, a[0] and [x] stay");
-});
-
-/** One provider's rows as a picker lists them, for the model choice's tests. */
-function rows(provider: string, models: readonly string[]): ProviderRows {
-	return {
-		provider: provider as ProviderId,
-		name: "Faux",
-		providerName: "Faux",
-		models: models.map((id) => ({
-			model: id as ProviderRows["models"][number]["model"],
-			name: id,
-			reasoning: false,
-			contextWindow: 128_000,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		})),
-	};
-}
-
-it("shows the default model in the picker, else the one picked last time", () => {
-	const provider = "prov" as ProviderId;
-	const listed = [rows(provider, ["faux-1", "faux-thinking"])];
-	const model = (id: string, thinking: ModelChoice["thinking"] = "low"): ModelChoice => ({
-		provider,
-		model: id as ModelChoice["model"],
-		thinking,
-	});
-	// While the models load nothing is chosen yet.
-	assert.equal(preferredModel(undefined, model("faux-thinking"), model("faux-1")), null);
-	// Pi Roam's session defaults' model wins while it is offered, with its thinking level.
-	assert.deepEqual(preferredModel(listed, model("faux-thinking"), model("faux-1")), model("faux-thinking"));
-	// No default, or one no longer offered: the model picked here last time.
-	assert.deepEqual(preferredModel(listed, null, model("faux-1")), model("faux-1"));
-	assert.deepEqual(preferredModel(listed, model("gone"), model("faux-1")), model("faux-1"));
-	// Neither offered (nor picked): no preference, and the caller falls back to the first offered (`firstOffered`).
-	assert.equal(preferredModel(listed, null, null), null);
-	assert.equal(preferredModel(listed, model("gone"), model("gone")), null);
-	assert.equal(preferredModel([rows(provider, [])], null, null), null);
-});
-
-it("reads the model remembered on this device, and ignores what it cannot", () => {
-	assert.equal(storedModel(null), null);
-	assert.equal(storedModel("not json"), null);
-	assert.equal(storedModel("null"), null);
-	assert.equal(storedModel(JSON.stringify({ provider: "p" })), null);
-	assert.equal(storedModel(JSON.stringify({ provider: "", model: "m", thinking: "low" })), null);
-	assert.equal(storedModel(JSON.stringify({ provider: "p", model: "m", thinking: "wrong" })), null);
-	assert.deepEqual(storedModel(JSON.stringify({ provider: "p", model: "m", thinking: "low" })), {
-		provider: "p",
-		model: "m",
-		thinking: "low",
-	});
 });
 
 it("reads a pull request's URL and its checks", () => {
@@ -148,15 +93,9 @@ it("asks GitHub again on a pause that fits the last answer, and keeps the last g
 	assert.deepEqual(keptAfter(undefined, known, undefined), known);
 	assert.equal(keptAfter({ kind: "none" }, known, undefined), undefined);
 	assert.deepEqual(keptAfter({ kind: "read" }, known, { status: "approved" }), { status: "approved" });
-	assert.equal(
-		pullIn("Opened https://github.com/acme/shop/pull/9 for you.", "acme/shop"),
-		"https://github.com/acme/shop/pull/9",
-	);
-	assert.equal(pullIn("See https://github.com/other/repo/pull/1", "acme/shop"), undefined);
-	assert.equal(pullIn("Opened https://github.com/acme/notes/pull/3", ""), "https://github.com/acme/notes/pull/3");
 });
 
-it("finds an automation's next run in its own time zone, and the ones that are due", () => {
+it("finds a schedule's next run in its own time zone, and the ones that are due", () => {
 	const utc = (text: string) => Date.parse(text);
 	const daily = { every: "day", hours: 1, at: "09:00", zone: "America/New_York" } as const;
 	assert.equal(nextRun(daily, utc("2026-01-15T12:00:00Z")), utc("2026-01-15T14:00:00Z"));
@@ -169,44 +108,59 @@ it("finds an automation's next run in its own time zone, and the ones that are d
 	assert.equal(inWords(weekdays), "Weekdays at 09:00");
 	assert.equal(inWords({ ...daily, every: "hours", hours: 1 }), "Every hour");
 
-	const one = { enabled: true, nextAt: 500 } as Automation;
+	const one = { enabled: true, nextAt: 500, every: "day", hours: 1, at: "09:00", zone: "UTC" } as const;
 	assert.deepEqual(
 		dueAutomations([one, { ...one, enabled: false }, { ...one, nextAt: 0 }, { ...one, nextAt: 900 }], 600),
 		[one],
 	);
 });
 
-it("counts what the factory did", () => {
+it("counts what Rocket did from its threads", () => {
 	const hour = 3_600_000;
 	const now = Date.parse("2026-06-10T12:00:00");
-	const task = (status: TaskFields["status"], round: number, took: number, repository = "acme/shop") => ({
-		status,
-		repository,
-		round,
-		startedAt: now - took,
-		endedAt: status === "merged" ? now : 0,
-		tokens: 1000,
-		micros: 250_000,
-	});
+	const thread = (status: string, round: number, took: number, repository = "acme/shop") =>
+		countedOf({
+			status: status as "working" | "done",
+			repository,
+			round,
+			startedAt: now - took,
+			updatedAt: now,
+			tokens: 1000,
+			micros: 250_000,
+			merged: status === "merged",
+			stage: "",
+			proof:
+				status === "merged"
+					? [{ by: "reviewer", at: now, round, pass: true, commit: "", checked: [], note: "" }]
+					: [],
+		});
 	const stats = statsOf(
 		[
-			task("merged", 1, hour),
-			task("merged", 3, 3 * hour),
-			task("merged", 1, 2 * hour),
-			task("working", 0, hour, "acme/docs"),
+			thread("merged", 1, hour),
+			thread("merged", 3, 3 * hour),
+			thread("merged", 1, 2 * hour),
+			thread("working", 0, hour, "acme/docs"),
+			thread("needs", 0, hour),
 		],
 		now,
 	);
-	assert.equal(stats.tasks, 4);
+	assert.equal(stats.threads, 5);
 	assert.equal(stats.merged, 3);
 	assert.equal(stats.working, 1);
+	assert.equal(stats.needs, 1);
 	assert.equal(stats.firstPass, 2 / 3);
 	assert.equal(stats.medianMs, 2 * hour);
-	assert.equal(stats.tokens, 4000);
-	assert.equal(stats.micros, 1_000_000);
-	assert.deepEqual(stats.projects[0], { repository: "acme/shop", tasks: 3, merged: 3, tokens: 3000, micros: 750_000 });
+	assert.equal(stats.tokens, 5000);
+	assert.equal(stats.micros, 1_250_000);
+	assert.deepEqual(stats.repositories[0], {
+		repository: "acme/shop",
+		threads: 4,
+		merged: 3,
+		tokens: 4000,
+		micros: 1_000_000,
+	});
 	assert.equal(stats.days.length, 14);
-	assert.deepEqual(stats.days.at(-1), { day: "2026-06-10", started: 4, merged: 3 });
+	assert.deepEqual(stats.days.at(-1), { day: "2026-06-10", started: 5, merged: 3 });
 	assert.equal(statsOf([], now).firstPass, null);
 });
 
@@ -235,13 +189,13 @@ it("says what a session is doing from its model's last response", () => {
 	assert.equal(doingOf([call("read", { path: "src/a.ts" })]), "Reading src/a.ts");
 	assert.equal(doingOf([call("edit", { file_path: "src/a.ts" })]), "Editing src/a.ts");
 	assert.equal(doingOf([call("grep", { pattern: "charge" })]), "Searching charge");
-	assert.equal(doingOf([call("rocket__task__done", { pr: "x" })]), "Handing the pull request over for review");
+	assert.equal(doingOf([call("rocket__project__report", { summary: "x" })]), "Reporting to the coordinator");
 	assert.equal(doingOf([call("oddity", {})]), "Using oddity");
 	assert.equal(doingOf([{ type: "thinking" }]), "");
 	assert.equal(doingOf([call("bash", { command: "x".repeat(400) })]).length, "Running ".length + 120);
 });
 
-it("lists the next runs across the automations that are on", () => {
+it("lists the next runs across the schedules that are on", () => {
 	const hour = 3_600_000;
 	const base = { at: "09:00", zone: "UTC" } as const;
 	const runs = upcomingOf(
@@ -313,36 +267,40 @@ it("knows its version from plugin.json, whether another is newer, and how each i
 	assert.equal(wayOf(rocketIn([])).kind, "command");
 });
 
-it("normalizes repositories and classifies stands consistently", () => {
+it("normalizes repositories", () => {
 	assert.equal(repositoryOf("https://github.com/acme/shop.git"), "acme/shop");
 	assert.equal(repositoryOf("acme/shop/"), "acme/shop");
 	assert.equal(repositoryOf("not-a-repo"), undefined);
-
-	// Stale waiting=true never overrides terminal or stopped states; quick tasks use quick wording.
-	assert.equal(standOf({ status: "stopped", waiting: true }), "stopped");
-	assert.equal(standOf({ status: "merged", waiting: true }), "merged");
-	assert.equal(standOf({ status: "ready", waiting: true }), "ready");
-	assert.equal(labelOf({ status: "working", waiting: true, quick: true }), "Your turn");
-	assert.equal(labelOf({ status: "merged", waiting: false, quick: true }), "Done");
-	assert.equal(labelOf({ status: "working", waiting: true, quick: false }), "Waiting on you");
 });
 
-it("sends old /p/<owner>/<name> and /p/scratch links to Home or their task", () => {
-	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop"]), { value: { view: "home", task: null }, inner: [] });
-	assert.deepEqual(rocketRoute.parse(["p", "scratch"]), { value: { view: "home", task: null }, inner: [] });
-	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop", "t", "task-1"]), {
-		value: { view: "home", task: "task-1" },
-		inner: [],
-	});
-	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop", "t", "task-1", "diff"]), {
-		value: { view: "home", task: "task-1", tab: "diff" },
-		inner: [],
-	});
-	assert.deepEqual(rocketRoute.parse(["p", "scratch", "t", "task-2"]), {
-		value: { view: "home", task: "task-2" },
-		inner: [],
-	});
+it("sends old task and /p/<owner>/<name> links to Home, and keeps a project's thread and tab in its address", () => {
+	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop"]), { value: { view: "home" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["p", "scratch"]), { value: { view: "home" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["p", "acme", "shop", "t", "task-1"]), { value: { view: "home" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["t", "task-1", "diff"]), { value: { view: "home" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse([]), { value: { view: "home" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["inbox"]), { value: { view: "inbox" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["schedules"]), { value: { view: "schedules" }, inner: [] });
+	assert.equal(rocketRoute.parse(["board"]), undefined);
 	assert.equal(rocketRoute.parse(["repositories"]), undefined);
-	assert.deepEqual(rocketRoute.format({ view: "home", task: null }), []);
-	assert.deepEqual(rocketRoute.format({ view: "home", task: "task-1", tab: "proof" }), ["t", "task-1", "proof"]);
+	assert.deepEqual(rocketRoute.parse(["space", "s1"]), { value: { view: "projects", space: "s1" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["space", "s1", "t", "thread-2"]), {
+		value: { view: "projects", space: "s1", thread: "thread-2" },
+		inner: [],
+	});
+	assert.deepEqual(rocketRoute.parse(["space", "s1", "t", "thread-2", "proof"]), {
+		value: { view: "projects", space: "s1", thread: "thread-2", tab: "proof" },
+		inner: [],
+	});
+	assert.equal(rocketRoute.parse(["space", "s1", "t", "thread-2", "nope"]), undefined);
+	assert.deepEqual(rocketRoute.format({ view: "home" }), []);
+	assert.deepEqual(rocketRoute.format({ view: "inbox" }), ["inbox"]);
+	assert.deepEqual(rocketRoute.format({ view: "projects", space: "s1" }), ["space", "s1"]);
+	assert.deepEqual(rocketRoute.format({ view: "projects", space: "s1", thread: "thread-2", tab: "diff" }), [
+		"space",
+		"s1",
+		"t",
+		"thread-2",
+		"diff",
+	]);
 });

@@ -91,7 +91,7 @@ export function NotificationsPage({
 	};
 
 	return (
-		<SettingsPage lede="How Rocket reaches you when a task needs you." title="Notifications">
+		<SettingsPage lede="How Rocket reaches you when a thread needs you." title="Notifications">
 			<section aria-label="This browser" className={styles.settingsBlock}>
 				<h2 className={styles.heading}>This browser</h2>
 				<div className={styles.settingsRow}>

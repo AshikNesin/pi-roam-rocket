@@ -1,8 +1,8 @@
 # Rocket
 
-Rocket is a plugin for [Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) that builds changes to your
-GitHub repositories. Talk to a **project coordinator** that spins up background threads for real work, or start a
-standalone task with automated review and merge.
+Rocket is a plugin for [Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) that gets work done in your
+GitHub repositories. Each **project** is one long conversation with a coordinator: ask it something, or hand it work,
+and it spins up background **threads** that do the work and report back in the chat.
 
 [![Rocket demo](docs/demo/poster.jpg)](docs/demo/rocket.mp4)
 
@@ -34,8 +34,8 @@ the project to follow the answer.
   </tr>
 </table>
 
-1. Open **Projects** and create a project with a name, icon, colour, repositories, instructions, and models. Pin the
-   ones you use most to the sidebar.
+1. Open **Projects** (or press `N`) and create a project with a name, icon, colour, repositories, instructions, and
+   models. Pin the ones you use most to the sidebar.
 2. Talk to the coordinator. Threads appear as live lines in the chat; click any line to open the thread in the side pane
    with its **Chat**, **Diff**, **Proof**, and **Reviewer** tabs.
 3. When a thread finishes, one-tap suggestions appear above the composer (open a pull request, push to main, walk
@@ -68,58 +68,13 @@ the project to follow the answer.
   </tr>
 </table>
 
-## Build a change
+## When a thread needs you
 
-1. On **Home**, pick a repository, type what should be built, and press Enter. Add files with **+**, by pasting, or by
-   dropping them in.
-2. Wait. The task is built and reviewed by itself.
-3. When it says **Ready for you**, read the **Diff** and press **Merge**.
+A thread needs you when it asked something, could not go on, or its reviewer gave no verdict. Its project shows an
+amber count in the sidebar, and the **Inbox** lists every such thread across projects, with the stopped ones beside
+them. A row opens the thread in its project, where you answer in its own composer.
 
-![Home](docs/screenshots/home.webp)
-
-```text
-goal ──▶ Building ──done──▶ In review ──pass──▶ Ready for you ──Merge──▶ Merged
-            ▲                    │
-            └───── findings ─────┘
-```
-
-- **Building.** An agent clones the repository, makes the change with tests, and opens a pull request. It cannot hand
-  over while GitHub's checks are failing or still running.
-- **In review.** A second agent, which has not seen the first one's conversation, checks the latest commit against your
-  goal. What it finds goes back to the builder. After 3 rounds the task comes to you with the open findings.
-- **Merge.** Only a person can merge. If someone pushed after the review, the merge is refused.
-
-![Diff](docs/screenshots/diff.webp)
-
-### Proof
-
-Each task has a **Proof** page: screenshots and recordings of the change working, what the builder ran and what it did
-not test, GitHub's checks, and every review round.
-
-![Proof](docs/screenshots/proof.webp)
-
-### Pull request status
-
-An open task shows its pull request's number and GitHub's status, such as `#7 Waiting for review`, `Failing` or
-`Conflicts`. Press it to open the pull request. In the sidebar the same status is a small coloured icon.
-
-## Quick tasks
-
-For small things that don't need a review: a question about the code, a rename, a one-line fix.
-
-Press **Quick** under the composer before you send. The agent does it directly and comes back with **Your turn**. Reply
-to continue, or press **Done**. If it changes code, you get a pull request to merge on GitHub. The repository is
-optional.
-
-![Quick task](docs/screenshots/quick-task.webp)
-
-## When a task needs you
-
-A task needs you when it is ready to merge, when it stopped, or when its agent asked something. Answer on the task or
-in the **Inbox**, and it carries on. Rocket raises a Pi Roam request for each, so it shows in
-**Pi Roam's own Inbox** too, even with Rocket closed. Only people who may act on the task (`editor` or above) are asked.
-
-![Waiting on you](docs/screenshots/waiting.webp)
+![Inbox](docs/screenshots/inbox.webp)
 
 You find out from:
 
@@ -131,30 +86,31 @@ You find out from:
 
 | | |
 | --- | --- |
-| **Projects** | Long-running project coordinators, background threads, memory, and per-project workflows. |
-| **Inbox** | What waits for you, and what is closed. The same requests as Pi Roam's own Inbox. |
-| **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any task or page. `N` starts a new task. |
-| **Board** | Each project's thread pane has its own Board; the older cross-project Board is still in the command palette while legacy tasks remain. |
-| **Automations** | Tasks that start on a schedule. |
-| **Stats** | Tasks, merges, time to merge, tokens and cost. |
+| **Home** | A quick start: pick a project under the composer and send; Rocket opens that project to follow the answer. |
+| **Inbox** | The threads that need you across projects, and the stopped ones. |
+| **Projects** | Every project as a card: pin, search, sort, archive. |
+| **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any page or project. `N` makes a new project. |
+| **Board** | Each project's thread pane switches between a list and a board of columns by where each thread stands. |
+| **Schedules** | Every project's scheduled threads in one place: run now, pause, delete, add. |
+| **Stats** | Threads, merges, time to merge, tokens and cost, by repository. |
 | **Appearance** | System, Light or Dark. |
 | **Notifications** | This browser, and Pushover for your phone. |
 | **Login** | A one-time Pi Roam link that signs one more browser or device in as you. |
 
-Automations, Stats, Appearance, Notifications and Login are under **Settings**, the gear in the sidebar.
+Schedules, Stats, Appearance, Notifications and Login are under **Settings**, the gear in the sidebar.
 
 <table>
   <tr>
-    <td width="50%"><b>Board</b><br><br><img src="docs/screenshots/board.webp" alt="Board"></td>
-    <td width="50%"><b>Board, dark</b><br><br><img src="docs/screenshots/board-dark.webp" alt="Board, dark"></td>
+    <td width="50%"><b>Home</b><br><br><img src="docs/screenshots/home.webp" alt="Home"></td>
+    <td width="50%"><b>A project's board</b><br><br><img src="docs/screenshots/board.webp" alt="Board"></td>
   </tr>
   <tr>
-    <td width="50%"><b>Automations</b><br><br><img src="docs/screenshots/automations.webp" alt="Automations"></td>
+    <td width="50%"><b>Schedules</b><br><br><img src="docs/screenshots/schedules.webp" alt="Schedules"></td>
     <td width="50%"><b>Stats</b><br><br><img src="docs/screenshots/stats.webp" alt="Stats"></td>
   </tr>
   <tr>
+    <td width="50%"><b>API</b><br><br><img src="docs/screenshots/api.webp" alt="API"></td>
     <td width="50%"><b>Command palette</b><br><br><img src="docs/screenshots/palette.webp" alt="Command palette"></td>
-    <td width="50%"></td>
   </tr>
 </table>
 
@@ -165,14 +121,14 @@ shows the version you run, with **Check for updates**.
 
 ## API and MCP
 
-Rocket has an HTTP API and an MCP server, so scripts and other agents can start and follow tasks. Make a key under
-**Settings → API**, then see [API and MCP](docs/api.md).
+Rocket has an HTTP API and an MCP server, so scripts and other agents can make projects, start threads in them, write
+to their coordinators and follow the work. Make a key under **Settings → API**, then see [API and MCP](docs/api.md).
 
 ## Limits
 
 - GitHub only, through `gh`.
-- Each task is its own conversation.
-- Only the Pi's owner can edit automations, API keys and Pushover, and install updates.
+- Each thread is its own conversation, and never sees its coordinator's.
+- Only the Pi's owner can edit API keys and Pushover, and install updates.
 
 ## More
 

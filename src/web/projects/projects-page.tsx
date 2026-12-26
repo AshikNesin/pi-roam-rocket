@@ -280,7 +280,7 @@ export function ProjectsPage({
 					archive={archive === undefined ? undefined : () => void putAway(row)}
 					key={row.space}
 					now={now}
-					open={() => go({ view: "projects", task: null, space: row.space })}
+					open={() => go({ view: "projects", space: row.space })}
 					pinned={pins.pins.includes(row.space)}
 					row={row}
 					toggle={() => pins.toggle(row.space)}

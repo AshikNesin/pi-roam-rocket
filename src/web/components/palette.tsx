@@ -1,77 +1,60 @@
-// Command palette: jump to any page, task, or repository composer via `/`, Cmd+K, or Ctrl+K.
-// Uses unified `standOf` and `labelOf` from `src/domain/task-view.ts` so labels and status match the rest of Rocket.
+// Command palette: jump to any page or project via `/`, Cmd+K, or Ctrl+K.
 
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type ComponentType, useMemo, useState } from "react";
 import { rank } from "../../domain/rank.ts";
-import { labelOf, nameOf, type Stand, standOf, titleOf } from "../../domain/task-view.ts";
 import styles from "../app.module.css";
 import type { SwitchableApp } from "../hooks/use-apps.ts";
+import { ProjectIcon } from "../projects/project-icon.tsx";
+import { useProjects } from "../projects/use-projects.ts";
 import type { Go, View } from "../route.ts";
-import type { Task } from "../types.ts";
-import { Avatar } from "./avatar.tsx";
 
 type Command = {
 	readonly id: string;
-	readonly group: "Go to" | "New task" | "Switch app" | "Tasks";
+	readonly group: "Go to" | "Switch app" | "Projects";
 	readonly label: string;
 	readonly hint: string;
-	readonly repository?: string;
-	readonly stand?: Stand;
 	readonly icon?: ComponentType;
 	readonly run: () => void;
 };
 
 const PAGES: readonly (readonly [View, string])[] = [
 	["home", "Home"],
-	["feed", "Inbox"],
-	["board", "Board"],
-	["automations", "Automations"],
+	["inbox", "Inbox"],
+	["projects", "Projects"],
+	["schedules", "Schedules"],
 	["stats", "Stats"],
 	["api", "API"],
-	["projects", "Projects"],
 	["notifications", "Notifications"],
 	["login", "Login"],
 	["settings", "Settings"],
 ];
 
-const STAND_ORDER: readonly Stand[] = ["waiting", "ready", "stopped", "working", "reviewing", "merged"];
 const MAX_SHOWN = 50;
 
 export function Palette({
 	apps,
-	tasks,
-	repositories,
+	place,
 	go,
-	compose,
 	close,
 }: {
 	readonly apps: readonly SwitchableApp[];
-	readonly tasks: readonly Task[];
-	readonly repositories: readonly string[];
+	readonly place: WorkspaceId;
 	readonly go: Go;
-	readonly compose: (repository: string | null) => void;
 	readonly close: () => void;
 }) {
 	const [typed, setTyped] = useState("");
 	const [at, setAt] = useState(0);
+	const projects = useProjects(place);
 
 	const all = useMemo<readonly Command[]>(
 		() => [
-			{ id: "new", group: "New task", label: "New task", hint: "N", run: () => compose(null) },
-			...repositories.map((repository) => ({
-				id: `new:${repository}`,
-				group: "New task" as const,
-				label: `New task in ${nameOf(repository)}`,
-				hint: repository,
-				repository,
-				run: () => compose(repository),
-			})),
 			...PAGES.map(([view, label]) => ({
 				id: `page:${view}`,
 				group: "Go to" as const,
 				label,
 				hint: "Page",
-				run: () => go({ view, task: null }),
+				run: () => go({ view }),
 			})),
 			...apps
 				.filter((app) => !app.current)
@@ -83,31 +66,21 @@ export function Palette({
 					icon: app.icon,
 					run: () => app.open(),
 				})),
-			...[...tasks]
-				.sort(
-					(a, b) => STAND_ORDER.indexOf(standOf(a)) - STAND_ORDER.indexOf(standOf(b)) || b.startedAt - a.startedAt,
-				)
-				.map((task) => ({
-					id: `task:${task.id}`,
-					group: "Tasks" as const,
-					label: titleOf(task.goal),
-					hint: `${nameOf(task.repository)} · ${labelOf(task)}`,
-					repository: task.repository,
-					stand: standOf(task),
-					run: () => go({ view: "home", task: task.id }),
-				})),
+			...(projects ?? []).map((project) => ({
+				id: `project:${project.space}`,
+				group: "Projects" as const,
+				label: project.name,
+				hint: "Project",
+				run: () => go({ view: "projects", space: project.space }),
+			})),
 		],
-		[apps, tasks, repositories, go, compose],
+		[apps, projects, go],
 	);
 
 	const shown = useMemo(
 		() =>
 			all
-				.map((command, order) => ({
-					command,
-					order,
-					score: rank(`${command.label} ${command.repository ?? ""}`, typed),
-				}))
+				.map((command, order) => ({ command, order, score: rank(command.label, typed) }))
 				.filter((row) => row.score >= 0)
 				.sort((a, b) => (typed.trim() === "" ? 0 : a.score - b.score) || a.order - b.order)
 				.slice(0, MAX_SHOWN)
@@ -137,7 +110,7 @@ export function Palette({
 					aria-activedescendant={shown[active] !== undefined ? `rocket-command-${active}` : undefined}
 					aria-controls="rocket-commands"
 					aria-expanded="true"
-					aria-label="Search tasks, pages and commands"
+					aria-label="Search projects, pages and commands"
 					autoComplete="off"
 					// biome-ignore lint/a11y/noAutofocus: the palette opens specifically for immediate typing
 					autoFocus
@@ -163,7 +136,7 @@ export function Palette({
 							close();
 						}
 					}}
-					placeholder="Search tasks, pages and commands"
+					placeholder="Search projects, pages and commands"
 					role="combobox"
 					spellCheck={false}
 					value={typed}
@@ -185,15 +158,13 @@ export function Palette({
 								tabIndex={-1}
 								type="button"
 							>
-								{command.repository !== undefined ? (
-									<Avatar repository={command.repository} stand={command.stand} />
-								) : command.icon !== undefined ? (
-									<span className={styles.avatar}>
+								<span className={styles.avatar}>
+									{command.icon !== undefined ? (
 										<command.icon />
-									</span>
-								) : (
-									<span className={styles.avatar} />
-								)}
+									) : command.id.startsWith("project:") ? (
+										<ProjectIcon color="gray" icon="box" />
+									) : null}
+								</span>
 								<span className={styles.optionName}>{command.label}</span>
 								<span className={styles.optionAbout} />
 								<span className={styles.paletteHint}>{command.hint}</span>

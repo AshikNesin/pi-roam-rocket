@@ -1,0 +1,321 @@
+// The pages around the projects in a real browser: the Inbox lists the threads that need their person across projects
+// and opens one in its project; Schedules gathers every project's schedules and adds one; Stats counts threads; the
+// API page lists the endpoints and makes a key; the palette finds pages and projects, and old task links land on Home.
+
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { it } from "node:test";
+import { BACKGROUND_CONTEXT as context, ThingsList, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import { BROWSER_SKIP, DESKTOP, SHOTS } from "@earendil-works/pi-roam/v1/testing";
+import { ProjectKind, type ProjectScheduleInput } from "../src/project-contract.ts";
+import { openRocket } from "./projects-fixture.ts";
+
+const OPTIONS = { skip: BROWSER_SKIP, timeout: 90_000 } as const;
+type Rocket = Awaited<ReturnType<typeof openRocket>>;
+
+function on({ browser }: Rocket) {
+	const shows = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+	const gone = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) === null`);
+	const says = (selector: string, text: string) =>
+		browser.wait(`document.querySelector(${JSON.stringify(selector)})?.innerText.includes(${JSON.stringify(text)})`);
+	const theme = (to: "dark" | "light") =>
+		browser.evaluate(
+			`document.documentElement.dataset.colorScheme = ${JSON.stringify(to)}; new Promise((done) => setTimeout(done, 400))`,
+		);
+	return {
+		shows,
+		gone,
+		says,
+		theme,
+		/** A picture once every transition ended. */
+		async shot(name: string) {
+			await browser.wait(
+				`document.getAnimations().every((one) => one.playState !== "running" || one.effect.getTiming().iterations === Infinity)`,
+			);
+			await browser.screenshot(join(SHOTS, `settings-${name}.png`));
+		},
+		errors: () => browser.errors.filter((line) => !line.includes("reads ")),
+	};
+}
+
+/** Picks `option` in the select `selector`, as a person choosing it does. */
+const pick = (selector: string, option: string) => `{
+	const field = document.querySelector(${JSON.stringify(selector)});
+	field.value = [...field.options].find((one) => one.textContent.trim() === ${JSON.stringify(option)}).value;
+	field.dispatchEvent(new Event("change", { bubbles: true }));
+}`;
+
+/** Empties a field at once, as selecting all and deleting does. */
+const clear = (selector: string) => `{
+	const field = document.querySelector(${JSON.stringify(selector)});
+	Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "");
+	field.dispatchEvent(new Event("input", { bubbles: true }));
+}`;
+
+/** Adds a schedule to the project at `space`, as its person would. */
+async function schedule(rocket: Rocket, space: WorkspaceId, input: ProjectScheduleInput): Promise<string> {
+	return rocket.server.host.root(async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: space, kind: ProjectKind.name, from: "" });
+		const listed = await list.list.watch(ctx);
+		const thing = listed.value.rows[0]!.thing;
+		await listed.stop();
+		list.release();
+		const ref = await ctx.get(ProjectKind.contract, { workspace: space, thing: thing as never });
+		try {
+			const { id } = await withTicks(ref, "edit")!.putSchedule(input, ctx);
+			return id as string;
+		} finally {
+			ref.release();
+		}
+	}, context);
+}
+
+it(
+	"lists the threads that need their person across projects in the Inbox, and opens one in its project",
+	OPTIONS,
+	async () => {
+		const rocket = await openRocket();
+		const { browser } = rocket;
+		const { shows, gone, says, shot, errors } = on(rocket);
+		try {
+			const agents = await rocket.project("Tiny Agents", { repositories: ["acme/tiny-agents"] });
+			const distill = await rocket.project("Distill", { repositories: ["acme/distill"] });
+			const asking = await rocket.thread(
+				agents,
+				{ title: "Retry webhooks", brief: "Make a retried webhook never charge twice." },
+				{ status: "needs", report: "Which payment provider should I use?" },
+			);
+			const stopped = await rocket.thread(
+				agents,
+				{ title: "Tidy the README", brief: "Shorten the README." },
+				{ status: "stopped", report: "Stopped halfway." },
+			);
+			const other = await rocket.thread(
+				distill,
+				{ title: "Index the notes", brief: "Build the index." },
+				{ status: "needs", report: "Which folder holds the notes?" },
+			);
+			await rocket.thread(distill, { title: "Ship it", brief: "Ship." }, { status: "done", report: "Shipped." });
+
+			await rocket.open("inbox");
+			await shows(`[data-rocket-inbox-row="${asking}"]`);
+			await says(`[data-rocket-inbox-row="${asking}"]`, "Tiny Agents");
+			await says(`[data-rocket-inbox-row="${asking}"]`, "Retry webhooks");
+			await says(`[data-rocket-inbox-row="${asking}"]`, "Which payment provider should I use?");
+			await shows(`[data-rocket-inbox-row="${other}"]`);
+			await gone(`[data-rocket-inbox-row="${stopped}"]`);
+			assert.equal(await browser.evaluate("document.querySelectorAll('[data-rocket-inbox-row]').length"), 2);
+			// The sidebar's badge and the status line count them, and so does the tab's title.
+			await says('[data-rocket-nav="inbox"]', "2");
+			await shows('[data-rocket-need="2"]');
+			await browser.wait('document.title.startsWith("(2) ")');
+			await shot("inbox-dark");
+			await on(rocket).theme("light");
+			await shot("inbox-light");
+			await on(rocket).theme("dark");
+
+			// Stopped threads have their own tab.
+			await browser.click('[data-rocket-inbox-tab="stopped"]');
+			await shows(`[data-rocket-inbox-row="${stopped}"]`);
+			await gone(`[data-rocket-inbox-row="${asking}"]`);
+			await says(`[data-rocket-inbox-row="${stopped}"]`, "Stopped halfway.");
+
+			// A row opens its thread in its project.
+			await browser.click('[data-rocket-inbox-tab="needs"]');
+			await browser.click(`[data-rocket-inbox-row="${other}"]`);
+			await shows("[data-rocket-project-pane] [data-rocket-thread-open]");
+			await says("[data-rocket-project-pane] [data-rocket-thread-open]", "Index the notes");
+			await browser.wait(
+				`document.querySelector("[data-rocket-project-name]")?.textContent.trim() === ${JSON.stringify("Distill")}`,
+			);
+
+			assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
+		} finally {
+			await rocket.close();
+		}
+	},
+);
+
+it("gathers every project's schedules on one page: runs, pauses, deletes and adds one", OPTIONS, async () => {
+	const rocket = await openRocket();
+	const { browser } = rocket;
+	const { shows, gone, says, shot, errors } = on(rocket);
+	try {
+		const agents = await rocket.project("Tiny Agents", {
+			repositories: ["acme/tiny-agents"],
+			coordinatorModel: await rocket.model("Boss", ["Scheduled."]),
+			threadModel: await rocket.model("Hand", ["Checked."]),
+		});
+		const distill = await rocket.project("Distill", { repositories: ["acme/distill"] });
+
+		await rocket.open("schedules");
+		await shows("[data-rocket-schedules]");
+		await says("[data-rocket-schedules]", "No schedules yet");
+		const daily = await schedule(rocket, agents, {
+			title: "Daily triage",
+			brief: "Look at the open issues and report what is urgent.",
+			every: "day",
+			at: "09:00",
+			zone: "UTC",
+		});
+		const weekly = await schedule(rocket, distill, {
+			title: "Weekly dependencies",
+			brief: "Check the dependencies for updates.",
+			type: "research",
+			every: "hours",
+			hours: 168,
+			enabled: false,
+		});
+		await shows(`[data-rocket-schedule-card="${daily}"]`);
+		await shows(`[data-rocket-schedule-card="${weekly}"]`);
+		await says("[data-rocket-schedules]", "Daily triage");
+		await says("[data-rocket-schedules]", "Every day at 09:00");
+		await says(`[data-rocket-schedule-card="${weekly}"]`, "Paused");
+		await says("[data-rocket-schedules]", "Distill · research · Every 168 hours");
+		await shows("[data-rocket-upcoming]");
+		await says("[data-rocket-upcoming]", "Daily triage");
+		await shot("schedules-dark");
+		await on(rocket).theme("light");
+		await shot("schedules-light");
+		await on(rocket).theme("dark");
+
+		// Paused resumes; resumed pauses.
+		await browser.click(`[data-rocket-schedule-toggle="${weekly}"]`);
+		await gone(`[data-rocket-schedule-card="${weekly}"][data-rocket-schedule="off"]`);
+		await browser.wait(
+			`document.querySelector('[data-rocket-schedule-card="${weekly}"]').dataset.rocketSchedule === "on"`,
+		);
+		await says(`[data-rocket-schedule-card="${weekly}"]`, "Next run");
+		await browser.click(`[data-rocket-schedule-toggle="${weekly}"]`);
+		await browser.wait(
+			`document.querySelector('[data-rocket-schedule-card="${weekly}"]').dataset.rocketSchedule === "off"`,
+		);
+
+		// Run now starts a thread and opens it in its project.
+		await browser.click(`[data-rocket-schedule-run="${daily}"]`);
+		await shows("[data-rocket-project-pane]");
+		await browser.wait(
+			`document.querySelector("[data-rocket-project-name]")?.textContent.trim() === ${JSON.stringify("Tiny Agents")}`,
+		);
+		await rocket.open("schedules");
+		await says(`[data-rocket-schedule-card="${daily}"]`, "Ran 1 time");
+		await says(`[data-rocket-schedule-card="${daily}"]`, "Open its last thread");
+
+		// A new one, added here to the project picked.
+		await browser.click("[data-rocket-schedule-add]");
+		await browser.type("[data-rocket-schedule-title]", "Nightly report");
+		await browser.type("[data-rocket-schedule-brief]", "Summarise what changed today.");
+		await browser.evaluate(pick("[data-rocket-schedule-project]", "Distill"));
+		await browser.click("[data-rocket-schedule-save]");
+		await gone("[data-rocket-schedule-save]");
+		await says("[data-rocket-schedules]", "Nightly report");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-rocket-schedule-card]').length"), 3);
+
+		// Delete takes it away.
+		await browser.evaluate(`document.querySelector('[data-rocket-schedule-remove="${weekly}"]').click()`);
+		await gone(`[data-rocket-schedule-card="${weekly}"]`);
+		assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
+	} finally {
+		await rocket.close();
+	}
+});
+
+it(
+	"counts threads on Stats, lists the API's endpoints and makes a key, and finds pages and projects from the palette",
+	OPTIONS,
+	async () => {
+		const rocket = await openRocket();
+		const { browser } = rocket;
+		const { shows, gone, says, shot, errors } = on(rocket);
+		try {
+			const agents = await rocket.project("Tiny Agents", { repositories: ["acme/tiny-agents"] });
+			await rocket.thread(
+				agents,
+				{ title: "Retry webhooks", brief: "Make it so." },
+				{ status: "needs", report: "Which provider?" },
+			);
+			await rocket.thread(
+				agents,
+				{ title: "Tidy the README", brief: "Shorten it." },
+				{ status: "done", report: "Done." },
+			);
+			await rocket.thread(agents, { title: "Ship it", brief: "Ship." }, { status: "stopped", report: "" });
+
+			// Stats.
+			await rocket.open("stats");
+			await shows('[data-rocket-stats="3"]');
+			await says("[data-rocket-stats]", "Threads");
+			await says("[data-rocket-stats]", "1 needs you");
+			await says("table", "acme/tiny-agents");
+			await shot("stats-dark");
+			await on(rocket).theme("light");
+			await shot("stats-light");
+			await on(rocket).theme("dark");
+
+			// The API page.
+			await rocket.open("api");
+			await says("[data-rocket-api-url]", "/projects");
+			await says("table", "GET /projects");
+			await says("table", "POST /projects/:id/threads");
+			assert.equal((await browser.text("table")).includes("/tasks"), false, "tasks are gone from the API");
+			await browser.type("[data-rocket-key-name]", "From the test");
+			await browser.click("[data-rocket-key-add]");
+			await shows("[data-rocket-token]");
+			await browser.click("[data-rocket-token] button:last-child");
+			await gone("[data-rocket-token]");
+			await shows('[data-rocket-key="read"]');
+			await shot("api");
+			await browser.evaluate(`document.querySelector('[data-rocket-key="read"] button').click()`);
+			await gone('[data-rocket-key="read"]');
+
+			// The palette, from Home (Settings has no search button): pages and projects, and nothing of tasks.
+			await rocket.open();
+			await browser.click("[data-rocket-search]");
+			await shows("[data-rocket-palette]");
+			await browser.type("[data-rocket-palette-input]", "Board");
+			await browser.wait(
+				`document.querySelector("[data-rocket-palette]")?.getAttribute("data-rocket-palette") === "0"`,
+			);
+			await browser.evaluate(clear("[data-rocket-palette-input]"));
+			await browser.type("[data-rocket-palette-input]", "Schedules");
+			await shows('[data-rocket-command="page:schedules"]');
+			await shot("palette");
+			await browser.enter();
+			await shows("[data-rocket-schedules]");
+			await rocket.open();
+			await browser.click("[data-rocket-search]");
+			await browser.type("[data-rocket-palette-input]", "Tiny");
+			await shows(`[data-rocket-command="project:${agents}"]`);
+			await browser.enter();
+			await shows("[data-rocket-project-pane]");
+			await shot("palette-project");
+
+			// The sidebar says who is signed in, and an old task link lands on Home.
+			assert.equal((await browser.text("[data-rocket-who]")).trim(), rocket.who.name);
+			await rocket.open("t/some-old-task/diff");
+			await shows("[data-rocket-home-projects]");
+			await says("h1", "What should we build?");
+			assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
+		} finally {
+			await rocket.close();
+		}
+	},
+);
+
+it("keeps Notifications and Login under Settings, and old links to Home", OPTIONS, async () => {
+	const rocket = await openRocket(DESKTOP);
+	const { browser } = rocket;
+	const { shows, says } = on(rocket);
+	try {
+		await rocket.open("notifications");
+		await shows('[data-rocket-pushover="off"]');
+		await shows("[data-rocket-pushover-user]");
+		await says("h1", "Notifications");
+		await browser.click('[data-rocket-nav="login"]');
+		await shows("[data-rocket-device-link]");
+		await browser.click("[data-rocket-settings-back]");
+		await shows("[data-rocket-home-projects], [data-rocket-home-projects-empty]");
+	} finally {
+		await rocket.close();
+	}
+});

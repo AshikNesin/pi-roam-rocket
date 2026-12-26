@@ -4,7 +4,7 @@
 pnpm install --ignore-scripts
 pnpm run format
 pnpm run check
-pnpm test               # pure domain, server loop, and Pi Roam requests suites (GitHub offline)
+pnpm test               # domain, server (API, keys, Pushover), projects and upgrade suites (GitHub offline)
 pnpm run test:browser   # full Chromium E2E against a scripted gh (set CHROMIUM_BIN)
 ```
 
@@ -27,10 +27,10 @@ Rocket uses Pi Roam's `src/` plugin layout (`plugin.json` at the root, facet ent
 
 | Path | Responsibility |
 | --- | --- |
-| `src/plugin.ts`, `src/contract.ts`, `src/messages.ts` | Plugin name maker, public `TaskKind`/request/remote contracts, and message catalog. |
-| `src/domain/` | Pure side-effect-free logic: task status/labels, thread grouping, PR status polling, scheduling, stats, ranking, Inbox filtering, release version checks. |
-| `src/server.ts`, `src/server/` | Server facet: Pi-wide store, Pi Roam request coordinator, `TaskKind` server, agent dispatch remote, owner admin remote, HTTP v1 + MCP API, GitHub CLI wrapper, evidence storage, prompts. |
-| `src/worker.ts` | Session worker facet: usage/activity/idle reporting and `rocket__task__done` / `rocket__task__review` tools. |
-| `src/web.tsx`, `src/web/` | Page facet: routing, strongly-typed hooks (`useTasks`, `useTaskActions`, `useAdmin`, `useUpdates`, `useRepositories`, `usePull`), components, and pages. |
+| `src/plugin.ts`, `src/contract.ts`, `src/project-contract.ts`, `src/messages.ts` | Plugin name maker; what a project's pieces share (checks, pull request reads, diffs, the owner's remote); a project's place, settings, threads, schedules and its sessions' remote; the message catalog. |
+| `src/domain/` | Pure side-effect-free logic: how a thread's report is worded and grouped, PR status polling, scheduling, stats, ranking, what a session is doing, release version checks. |
+| `src/server.ts`, `src/server/` | Server facet: Pi-wide store (keys, Pushover), owner admin remote, HTTP v1 + MCP API, and projects (`projects.ts`: the place, coordinator, threads, reviews, merges, schedules, and the remote the sessions report through), GitHub CLI wrapper, diff renderer. |
+| `src/worker.ts`, `src/project-worker.ts` | Session worker facet: a project's part in every session below it (prompt sections, memory, the coordinator's tools, `report` and `review`), and what each turn tells the server. |
+| `src/web.tsx`, `src/web/` | Page facet: routing, hooks (`useAdmin`, `useUpdates`, `useRepositories`, `usePull`, and `use-projects.ts` for projects and threads), components, and pages; `web/projects/` is the projects page, a project's page, its thread pane and its settings. |
 | `scripts/draw-diff.mjs` | Subprocess diff renderer using `@pierre/diffs`. |
-| `test/` | `domain.test.ts` (pure unit tests), `server.test.ts` (server/HTTP/MCP/loop integration), `requests.test.ts` (Pi Roam Inbox & request lifecycle), `browser.test.ts` (Chromium E2E). |
+| `test/` | `domain.test.ts` (pure unit tests), `server.test.ts` (HTTP/MCP API, keys, Pushover, spending), `projects.test.ts` (projects end to end on a real server), `upgrade.test.ts` (what the last release stored still opens), and the `*.browser.test.ts` files (Chromium E2E of the projects page, a project, its settings, steps, and the pages around them). |
