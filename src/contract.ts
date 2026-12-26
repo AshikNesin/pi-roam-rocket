@@ -507,14 +507,6 @@ export const Scope = oneOf("read", "write");
 /** What an API key may do (see `Scope`). */
 export type Scope = Static<typeof Scope>;
 
-/**
- * A project's standing instructions: what every task in the repository is told besides its goal ("" is Scratch, the
- * tasks with no repository). At most 16,000 characters.
- */
-export const Project = obj({ repository: str({ max: 300 }), instructions: str({ max: 16000 }) });
-/** A project's standing instructions (see `Project`). */
-export type Project = Static<typeof Project>;
-
 /** An API key as the owner sees it: never the key itself, which is shown once when made. */
 export const ApiKey = obj({
 	id: str(),
@@ -542,7 +534,7 @@ export type Repository = Static<typeof Repository>;
  * keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 6,
+	version: 7,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -555,8 +547,6 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		base: str(),
 		/** Whether Pushover is set up. Its keys are never given back. */
 		pushover: bool(),
-		/** The projects with standing instructions. */
-		projects: arr(Project),
 	},
 	methods: {
 		/**
@@ -568,8 +558,6 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 			nul(),
 		),
 		removePushover: method(obj({}), nul()),
-		/** Sets a project's standing instructions; empty ones take them away. */
-		saveProject: method(Project, nul()),
 		/**
 		 * The GitHub repositories the Pi's own `gh` sign-in can reach, the ones pushed to last first: what the
 		 * repository field completes from. The owner's only, since they include private ones.

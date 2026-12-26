@@ -244,9 +244,9 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		// Later tasks hand over the same scripted pull request, which must be open again.
 		await rm(merged);
 
-		// Home again: the project's card starts the next task there, which needs only its goal.
+		// Home again: the composer defaults to the last repository, so the next task needs only its goal.
 		await browser.click(`[data-rocket-nav="home"]`);
-		await browser.click(`[data-rocket-project="acme/shop"]`);
+		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
 		await browser.wait(`document.querySelector("[data-rocket-repo]").value === "acme/shop"`);
 		await browser.type(
 			"[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea",
@@ -289,63 +289,12 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 			`document.querySelector('[data-rocket-open] [data-mention-type="pi.files.file"]')?.textContent.includes("spec.txt") === true`,
 		);
 
-		// The sidebar sorts by where a task stands; merged work is folded away.
+		// The sidebar sorts by where a task stands under Tasks; merged work is folded away.
 		await shows(`[data-rocket-section="ready"] [data-rocket-task="ready"]`);
 		await shows(`[data-rocket-section="ready"] [data-rocket-task="working"]`);
 		await browser.wait(`document.querySelector('[data-rocket-section="merged"] [data-rocket-task]') === null`);
-		// The Projects tab holds the same tasks by repository.
-		await browser.click(`[data-rocket-tab="projects"]`);
-		await shows(`[data-rocket-tree="acme/shop"] [data-rocket-task]`);
-		await shows(`[data-rocket-tree="acme/docs"] [data-rocket-task="working"]`);
-		await browser.screenshot(join(SHOTS, "rocket-4a-projects-tab.png"));
-		// A project's own page: its composer, its grouped threads at the side, a thread's chat beside them, its instructions.
-		await browser.click(`[data-rocket-open-project="acme/shop"]`);
-		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
-		await shows(
-			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="ready"] [data-rocket-task="ready"]`,
-		);
-		await shows(
-			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="ready"] [data-rocket-thread-pr="7"]`,
-		);
-		await shows(
-			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-task="merged"]`,
-		);
-		await browser.wait(
-			`document.querySelector('[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-thread-pr]') === null`,
-		);
-		await browser.screenshot(join(SHOTS, "rocket-4b-project.png"));
-		// Collapsible status groups toggle cleanly.
-		await browser.click(`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-toggle="resolved"]`);
-		await shows(
-			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-toggle="resolved"][aria-expanded="false"]`,
-		);
-		await browser.wait(
-			`document.querySelector('[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-task]') === null`,
-		);
-		await browser.click(`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-toggle="resolved"]`);
-		await shows(
-			`[data-rocket-project-page="acme/shop"] aside [data-rocket-thread-group="resolved"] [data-rocket-task="merged"]`,
-		);
-		await browser.click(`[data-rocket-project-page="acme/shop"] aside [data-rocket-task]`);
-		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-open]`);
-		await browser.wait(`location.pathname.includes("/p/acme/shop/t/")`);
-		await browser.screenshot(join(SHOTS, "rocket-4c-project-thread.png"));
-		await browser.click(`[data-rocket-project-tab="about"]`);
-		await shows(`[data-rocket-project-page="acme/shop"] aside [data-rocket-instructions="acme/shop"] textarea`);
-		const instructionsResize = await browser.evaluate<string>(
-			`getComputedStyle(document.querySelector('[data-rocket-project-page="acme/shop"] aside [data-rocket-instructions="acme/shop"] textarea')).resize`,
-		);
-		assert.equal(instructionsResize, "none");
-		await browser.click(`[data-rocket-project-new]`);
-		await shows(`[data-rocket-project-page="acme/shop"] [data-rocket-composer]`);
-		await browser.click(`[data-rocket-open-project="acme/docs"]`);
-		await shows(
-			`[data-rocket-project-page="acme/docs"] aside [data-rocket-thread-group="idle"] [data-rocket-session-badge]`,
-		);
-		await browser.click(`[role="tab"]:first-child`);
 		await shows(`[data-rocket-section="ready"] [data-rocket-quick="merge"]`);
 		await browser.click(`[data-rocket-nav="home"]`);
-		await shows(`[data-rocket-project="acme/docs"]`);
 		await shows(`[data-rocket-need="2"]`);
 		await browser.screenshot(join(SHOTS, "rocket-5-home.png"));
 
@@ -695,32 +644,6 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		})) as { result: { value: boolean } };
 		assert.equal(fits.result.value, true, "the picked repository's full name fits in the field");
 
-		// Projects: a project's standing instructions are written once and saved.
-		await browser.click(`[data-rocket-nav="settings"]`);
-		await browser.click(`[data-rocket-nav="repositories"]`);
-		await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
-		await browser.type(`[data-rocket-instructions="acme/shop"] textarea`, "Run npm test before a pull request.");
-		await browser.settled(`[data-rocket-instructions="acme/shop"] textarea`);
-		await browser.click(`[data-rocket-instructions="acme/shop"] [data-rocket-instructions-save]`);
-		await browser.wait(
-			`document.querySelector('[data-rocket-instructions="acme/shop"]').innerText.includes("Saved")`,
-		);
-		// The project's own page has them, and says so when they are saved there.
-		await browser.click(`[data-rocket-settings-back]`);
-		await browser.click(`[data-rocket-tab="projects"]`);
-		await browser.click(`[data-rocket-open-project="acme/shop"]`);
-		await browser.click(`[data-rocket-project-tab="about"]`);
-		const rules = `[data-rocket-project-page] [data-rocket-instructions="acme/shop"]`;
-		await browser.settled(`${rules} textarea`);
-		await browser.type(`${rules} textarea`, " Keep it small.");
-		await browser.settled(`${rules} textarea`);
-		await browser.click(`${rules} [data-rocket-instructions-save]`);
-		await browser.wait(`document.querySelector(${JSON.stringify(rules)}).innerText.includes("Saved")`);
-		await browser.click(`[role="tab"]:first-child`);
-		await browser.screenshot(join(SHOTS, "rocket-12a-projects.png"));
-		await browser.click(`[data-rocket-nav="home"]`);
-		await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
-
 		// Quick: a small thing, asked in the same composer. It is done and comes back; its person closes it.
 		await browser.click("[data-rocket-quick-mode]");
 		await shows(`[data-rocket-quick-mode][aria-pressed="true"]`);
@@ -902,7 +825,7 @@ it(
 );
 
 it(
-	"handles a fresh place with no projects: the add-project picker stays in view and a typed project opens and stays",
+	"handles a fresh place with no tasks, keeps the repository picker in view, and redirects old /p/ links",
 	{ skip: BROWSER_SKIP },
 	async () => {
 		const page = await openPage(
@@ -910,87 +833,74 @@ it(
 			context,
 		);
 		try {
-			const { browser } = page;
+			const { browser, server } = page;
 			const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
 			await page.open("/?app=rocket.app");
 			await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
-			await browser.click(`[data-rocket-tab="projects"]`);
-			await browser.wait(`document.querySelector("[data-rocket-projects]").dataset.rocketProjects === "0"`);
-			await browser.wait(`document.querySelector("nav").innerText.includes("No repositories yet.")`);
-			await browser.screenshot(join(SHOTS, "rocket-0a-no-projects.png"));
+			// With no tasks at all, the sidebar shows no Tasks heading or empty task list.
+			assert.equal(
+				await browser.evaluate(`document.querySelector("nav [data-rocket-section]") === null`),
+				true,
+				"no task sections when there are no tasks",
+			);
+			assert.equal(
+				await browser.evaluate(`!document.querySelector("nav").innerText.includes("Tasks")`),
+				true,
+				"no empty Tasks heading when there are no tasks",
+			);
 
-			// With no projects, adding one still shows its whole list inside the window.
-			await browser.click("[data-rocket-add-project]");
+			// The composer's repository picker stays inside the window on desktop and phone.
+			await browser.click("[data-rocket-repo]");
 			await shows(`[data-rocket-option="acme/shop"]`);
-			const fits = await browser.evaluate<boolean>(
-				`(() => {
-					const list = document.querySelector("[data-rocket-options]").getBoundingClientRect();
-					const option = document.querySelector('[data-rocket-option="acme/shop"]');
-					const box = option.getBoundingClientRect();
-					const y = box.top + box.height / 2;
-					return (
-						list.left >= 0 &&
-						list.right <= innerWidth &&
-						list.top >= 0 &&
-						list.bottom <= innerHeight &&
-						option.contains(document.elementFromPoint(box.left + 8, y)) &&
-						option.contains(document.elementFromPoint(box.right - 8, y))
-					);
-				})()`,
-			);
-			assert.equal(fits, true, "the add-project list stays inside the window");
-			await browser.screenshot(join(SHOTS, "rocket-0b-no-projects-picker.png"));
-
-			// A project typed by owner/name opens on Enter, even when GitHub's list has no match.
-			await browser.type("[data-rocket-add-project]", "acme/new-project");
-			await browser.wait(`document.querySelector("[data-rocket-options]").dataset.rocketOptions === "0"`);
-			await browser.enter();
-			await shows(`[data-rocket-project-page="acme/new-project"]`);
-			await browser.wait(`document.querySelector("[data-rocket-options]") === null`);
-			await shows(`[data-rocket-tree="acme/new-project"]`);
-			await browser.wait(`!document.querySelector("nav").innerText.includes("No repositories yet.")`);
-			await browser.screenshot(join(SHOTS, "rocket-0c-new-project-page.png"));
-
-			// Its instructions keep it listed after leaving its page, with no threads yet.
-			const rules = `[data-rocket-project-page="acme/new-project"] [data-rocket-instructions="acme/new-project"]`;
-			await browser.click(`[data-rocket-project-page="acme/new-project"] [data-rocket-project-tab="about"]`);
-			await browser.settled(`${rules} textarea`);
-			await browser.type(`${rules} textarea`, "Run npm test.");
-			await browser.settled(`${rules} textarea`);
-			await browser.click(`${rules} [data-rocket-instructions-save]`);
-			await browser.wait(`document.querySelector(${JSON.stringify(rules)}).innerText.includes("Saved")`);
-			await browser.click(`[data-rocket-nav="home"]`);
-			await shows(`[data-rocket-project="acme/new-project"]`);
-			const card = await browser.evaluate<string>(
-				`document.querySelector('[data-rocket-project="acme/new-project"]').innerText`,
-			);
-			assert.ok(card.includes("No threads yet"), card);
-			assert.ok(!/NaN|Infinity/.test(card), card);
-			await browser.screenshot(join(SHOTS, "rocket-0d-first-project-home.png"));
-
-			// On a phone the add-project list still fits the screen.
-			await browser.click(`[data-rocket-tab="projects"]`);
-			await browser.click("[data-rocket-add-project]");
-			await shows(`[data-rocket-option="acme/docs"]`);
+			const pickerFits = () =>
+				browser.evaluate<boolean>(
+					`(() => {
+						const list = document.querySelector("[data-rocket-options]").getBoundingClientRect();
+						const option = document.querySelector('[data-rocket-option="acme/shop"]');
+						const box = option.getBoundingClientRect();
+						const y = box.top + box.height / 2;
+						return (
+							list.left >= 0 &&
+							list.right <= innerWidth &&
+							list.top >= 0 &&
+							list.bottom <= innerHeight &&
+							option.contains(document.elementFromPoint(box.left + 8, y)) &&
+							option.contains(document.elementFromPoint(box.right - 8, y))
+						);
+					})()`,
+				);
+			assert.equal(await pickerFits(), true, "the repository picker stays inside the desktop window");
 			await browser.size(PHONE);
-			const phoneFits = await browser.evaluate<boolean>(
-				`(() => {
-					const list = document.querySelector("[data-rocket-options]").getBoundingClientRect();
-					const option = document.querySelector('[data-rocket-option="acme/docs"]');
-					const box = option.getBoundingClientRect();
-					const y = box.top + box.height / 2;
-					return (
-						list.left >= 0 &&
-						list.right <= innerWidth &&
-						list.top >= 0 &&
-						list.bottom <= innerHeight &&
-						option.contains(document.elementFromPoint(box.left + 8, y)) &&
-						option.contains(document.elementFromPoint(box.right - 8, y))
-					);
-				})()`,
+			assert.equal(await pickerFits(), true, "the repository picker stays inside a phone screen");
+			await browser.size(DESKTOP);
+
+			// Old per-repository links land on Home instead of an error page, and a task link lands on that task.
+			await page.open("/-/p/acme/shop?app=rocket.app");
+			await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+			await shows(`[data-rocket-nav="home"]`);
+
+			const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+			const provider = await testModelProvider(server, { workspace: pi, by: page.as, script: ["Ok."] }, context);
+			const model: ModelChoice = { provider, model: ids.model("faux-1"), thinking: "off" };
+			const task = await server.host.root(async (ctx) => {
+				const made = await makeThing(
+					await ctx.get(Things, {}),
+					TaskKind,
+					{
+						workspace: pi,
+						name: "Linked task",
+						input: { goal: "Reachable from an old repository task link.", repository: "acme/shop", model },
+						by: { kind: "person", person: page.as.person },
+					},
+					ctx,
+				);
+				return made.thing;
+			}, context);
+			await page.open(`/-/p/acme/shop/t/${task}?app=rocket.app`);
+			await shows(`[data-rocket-open]`);
+			await browser.wait(
+				`document.querySelector("[data-rocket-open] h1").textContent.includes("Reachable from an old repository task link.")`,
 			);
-			assert.equal(phoneFits, true, "the add-project list stays inside a phone screen");
-			await browser.screenshot(join(SHOTS, "rocket-0e-no-projects-picker-phone.png"));
 		} finally {
 			await page.close(context);
 		}

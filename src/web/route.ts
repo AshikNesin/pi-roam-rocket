@@ -7,7 +7,6 @@ export const VIEWS = [
 	"feed",
 	"board",
 	"projects",
-	"repositories",
 	"automations",
 	"stats",
 	"api",
@@ -23,12 +22,10 @@ const TASK_TABS = ["diff", "proof", "reviewer"] as const;
 export type TaskTab = (typeof TASK_TABS)[number];
 const tabOf = (segment: string | undefined): TaskTab | undefined => TASK_TABS.find((one) => one === segment);
 
-/** Rocket's piece of the browser URL: Home, a named page, a task (`t/<id>[/diff|/proof|/reviewer]`), or a project. */
+/** Rocket's piece of the browser URL: Home, a named page, a task (`t/<id>[/diff|/proof|/reviewer]`), or a project (`space/<id>`). */
 export type Screen = {
 	readonly view: View;
 	readonly task: string | null;
-	/** Repository (`owner/name`) or `""` for Scratch when viewing a project page. */
-	readonly project?: string | null;
 	readonly tab?: TaskTab;
 	/** A project's place (`space/<id>`): its coordinator, and the thread open beside it (`/t/<thread>[/diff|/proof|/reviewer]`). */
 	readonly space?: string;
@@ -36,8 +33,6 @@ export type Screen = {
 };
 
 export type Go = (screen: Screen) => void;
-
-const projectPath = (project: string) => (project === "" ? ["p", "scratch"] : ["p", ...project.split("/")]);
 
 export const rocketRoute: RouteShape<Screen> = {
 	parse: (segments) => {
@@ -59,16 +54,21 @@ export const rocketRoute: RouteShape<Screen> = {
 			if (thread !== undefined && segments.length === 5 && tab !== undefined)
 				return { value: { ...at, thread, tab }, inner: [] };
 		}
+		// Old per-repository links (`/p/<owner>/<name>` or `/p/scratch`, optionally with `/t/<task>[/<tab>]`) land on Home or that task.
 		if (segments[0] === "p") {
 			const names = segments[1] === "scratch" ? 2 : 3;
-			const project = names === 2 ? "" : `${segments[1]}/${segments[2]}`;
 			if (segments.length === names && segments[names - 1] !== undefined)
-				return { value: { view: "home", task: null, project }, inner: [] };
-			if (segments.length === names + 2 && segments[names] === "t")
-				return { value: { view: "home", task: segments[names + 1] ?? null, project }, inner: [] };
+				return { value: { view: "home", task: null }, inner: [] };
+			if (segments.length === names + 2 && segments[names] === "t" && segments[names + 1] !== undefined)
+				return { value: { view: "home", task: segments[names + 1]! }, inner: [] };
 			const tab = tabOf(segments[names + 2]);
-			if (segments.length === names + 3 && segments[names] === "t" && tab !== undefined)
-				return { value: { view: "home", task: segments[names + 1] ?? null, project, tab }, inner: [] };
+			if (
+				segments.length === names + 3 &&
+				segments[names] === "t" &&
+				segments[names + 1] !== undefined &&
+				tab !== undefined
+			)
+				return { value: { view: "home", task: segments[names + 1]!, tab }, inner: [] };
 		}
 		return undefined;
 	},
@@ -80,7 +80,6 @@ export const rocketRoute: RouteShape<Screen> = {
 				...(value.thread !== undefined ? ["t", value.thread, ...(value.tab !== undefined ? [value.tab] : [])] : []),
 			];
 		const task = value.task === null ? [] : ["t", value.task, ...(value.tab !== undefined ? [value.tab] : [])];
-		if (value.project !== undefined && value.project !== null) return [...projectPath(value.project), ...task];
 		return value.task !== null ? task : value.view === "home" ? [] : [value.view];
 	},
 };
@@ -89,7 +88,6 @@ export const UNDER_SETTINGS = [
 	["settings", "General"],
 	["notifications", "Notifications"],
 	["login", "Login"],
-	["repositories", "Repositories"],
 	["automations", "Automations"],
 	["stats", "Stats"],
 	["api", "API"],
@@ -97,13 +95,10 @@ export const UNDER_SETTINGS = [
 
 export const SETTINGS_GROUPS: readonly { readonly label: string; readonly views: readonly View[] }[] = [
 	{ label: "You", views: ["settings", "notifications", "login"] },
-	{ label: "Rocket", views: ["repositories", "automations", "stats", "api"] },
+	{ label: "Rocket", views: ["automations", "stats", "api"] },
 ];
 
 export const settingsLabel = (view: View): string => UNDER_SETTINGS.find(([one]) => one === view)?.[1] ?? view;
 
 export const isUnderSettings = (screen: Screen): boolean =>
-	screen.space === undefined &&
-	(screen.project ?? null) === null &&
-	screen.task === null &&
-	UNDER_SETTINGS.some(([view]) => view === screen.view);
+	screen.space === undefined && screen.task === null && UNDER_SETTINGS.some(([view]) => view === screen.view);

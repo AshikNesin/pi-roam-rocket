@@ -1,5 +1,5 @@
-// `RocketAdmin` (`rocket.admin` v6): owner-only control plane for automations, API keys, project instructions,
-// Pushover notifications, GitHub repository listing, and release checks.
+// `RocketAdmin` (`rocket.admin` v7): owner-only control plane for automations, API keys, Pushover notifications,
+// GitHub repository listing, and release checks.
 
 import {
 	type Admission,
@@ -53,8 +53,6 @@ export function serveAdminRemote(host: FacetHost<PiRoamPrincipal>, apiBase: stri
 				keys: store.keys,
 				base: constant(apiBase),
 				pushover: store.pushover,
-				projects: store.projects,
-				saveProject: (given, ctx) => store.putProject(given, ctx),
 				setPushover: (given, ctx) => store.setPushover(given, ctx),
 				removePushover: (_args, ctx) => store.removePushover({}, ctx),
 				repositories: async ({ fresh }) => {

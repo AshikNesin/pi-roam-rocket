@@ -11,7 +11,7 @@ import { RocketNewTask, RocketSearch } from "./commands.ts";
 import { Palette } from "./components/palette.tsx";
 import { SettingsNav, Sidebar } from "./components/sidebar.tsx";
 import { UpdateNotice } from "./components/update-notice.tsx";
-import { useFailures, useSavedProjects } from "./hooks/use-admin.ts";
+import { useFailures } from "./hooks/use-admin.ts";
 import { useSwitchableApps } from "./hooks/use-apps.ts";
 import { RepositoriesProvider } from "./hooks/use-repositories.tsx";
 import { placeOf, TasksRefContext, useTasks, useWorkspaceId } from "./hooks/use-tasks.ts";
@@ -21,8 +21,6 @@ import { AutomationsPage } from "./pages/automations.tsx";
 import { BoardPage } from "./pages/board.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { RocketInboxPage, useRocketInbox } from "./pages/inbox.tsx";
-import { ProjectPage } from "./pages/project.tsx";
-import { ProjectsPage as RepositoriesPage } from "./pages/projects.tsx";
 import { GeneralSettingsPage, LoginPage, NotificationsPage } from "./pages/settings.tsx";
 import { StatsPage } from "./pages/stats.tsx";
 import { TaskPage } from "./pages/task.tsx";
@@ -65,18 +63,10 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 	const [picked, setPicked] = useState<string | null>(null);
 	const { value: screen, go } = route;
 	const open = tasks.find((task) => task.id === screen.task);
-	const inProject = screen.project ?? null;
-	const savedProjects = useSavedProjects();
-	// Repositories worked in, instructed, or open now: a project is visible before its first task.
-	const projects = useMemo(
-		() => [
-			...new Set([
-				...tasks.map((task) => task.repository),
-				...savedProjects,
-				...(inProject !== null ? [inProject] : []),
-			]),
-		],
-		[tasks, savedProjects, inProject],
+	// Repositories seen in tasks, newest first, for quick picking in the composer, automations, and palette.
+	const repositories = useMemo(
+		() => [...new Set(tasks.map((task) => task.repository).filter((name) => name !== ""))],
+		[tasks],
 	);
 	const threads = useThreadCounts(place);
 	const working = tasks.filter(isMoving).length + threads.working;
@@ -180,7 +170,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								close={() => setPalette(false)}
 								compose={compose}
 								go={go}
-								projects={projects}
+								repositories={repositories}
 								tasks={tasks}
 							/>
 						) : null}
@@ -197,7 +187,6 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								go={go}
 								makeProject={() => setMaking(true)}
 								place={place}
-								projects={projects}
 								screen={screen}
 								search={() => setPalette(true)}
 								searchKeys={paletteKeys}
@@ -210,16 +199,6 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 							<main className={settingsOpen ? `${styles.main} ${styles.settingsMain}` : styles.main}>
 								{screen.space !== undefined ? (
 									<ProjectView go={go} key={screen.space} place={place} screen={screen} space={screen.space} />
-								) : inProject !== null ? (
-									<ProjectPage
-										go={go}
-										key={inProject}
-										open={open}
-										place={place}
-										project={inProject}
-										screen={screen}
-										tasks={tasks}
-									/>
 								) : open !== undefined ? (
 									<TaskPage go={(tab) => go({ ...screen, tab })} key={open.id} tab={screen.tab} task={open} />
 								) : screen.view === "feed" ? (
@@ -233,10 +212,8 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 									<BoardPage go={go} tasks={tasks} />
 								) : screen.view === "projects" ? (
 									<ProjectsPage go={go} make={() => setMaking(true)} place={place} />
-								) : screen.view === "repositories" ? (
-									<RepositoriesPage projects={projects} />
 								) : screen.view === "automations" ? (
-									<AutomationsPage go={go} place={place} projects={projects} />
+									<AutomationsPage go={go} place={place} repositories={repositories} />
 								) : screen.view === "stats" ? (
 									<StatsPage tasks={tasks} />
 								) : screen.view === "api" ? (
@@ -248,7 +225,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								) : screen.view === "login" ? (
 									<LoginPage />
 								) : (
-									<HomePage go={go} picked={picked} place={place} projects={projects} tasks={tasks} />
+									<HomePage go={go} picked={picked} place={place} repositories={repositories} tasks={tasks} />
 								)}
 							</main>
 

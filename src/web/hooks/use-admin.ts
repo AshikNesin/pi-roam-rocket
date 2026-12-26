@@ -8,7 +8,6 @@ import {
 	type Automation,
 	type AutomationInput,
 	type Failure,
-	type Project,
 	type Repository,
 	RocketAdmin,
 	type Scope,
@@ -16,7 +15,7 @@ import {
 } from "../../contract.ts";
 
 const NONE = {} as const;
-const ADMIN_READ = ["automations", "failures", "keys", "base", "pushover", "projects"] as const;
+const ADMIN_READ = ["automations", "failures", "keys", "base", "pushover"] as const;
 
 export type AdminData = {
 	readonly automations: readonly Automation[];
@@ -24,7 +23,6 @@ export type AdminData = {
 	readonly keys: readonly ApiKey[];
 	readonly base: string;
 	readonly pushover: boolean;
-	readonly projects: readonly Project[];
 };
 
 export type AdminPlain = {
@@ -33,7 +31,6 @@ export type AdminPlain = {
 		ctx: Context,
 	) => Promise<null>;
 	readonly removePushover: (args: Record<string, never>, ctx: Context) => Promise<null>;
-	readonly saveProject: (args: Project, ctx: Context) => Promise<null>;
 	readonly repositories: (args: { readonly fresh?: boolean }, ctx: Context) => Promise<readonly Repository[]>;
 	readonly newest: (args: Record<string, never>, ctx: Context) => Promise<{ readonly version?: string }>;
 	readonly testPushover: (args: Record<string, never>, ctx: Context) => Promise<ToolAnswer>;
@@ -68,15 +65,6 @@ export function useAdmin(): AdminHold {
 		if (hold.kind === "loading") return { wait: "" };
 		return { wait: hold.kind === "failed" ? hold.error : "Only this Pi's owner sets this up." };
 	}, [hold]);
-}
-
-/** Repositories that have standing instructions, so they are projects before their first task. */
-export function useSavedProjects(): readonly string[] {
-	const admin = useAdmin();
-	return useMemo(
-		() => (admin.data?.projects ?? []).map((one) => one.repository).filter((name) => name !== ""),
-		[admin.data],
-	);
 }
 
 /** An automation in this workspace whose most recent scheduled/manual run failed to start. */

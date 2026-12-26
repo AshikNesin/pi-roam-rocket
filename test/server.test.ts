@@ -1,5 +1,5 @@
 // Server integration tests on a real Pi Roam test server (ROCKET_OFFLINE=1): build/review/merge loop, evidence,
-// spending, activity, quick tasks, project instructions, automations, HTTP/MCP API, Pushover, and PR reads.
+// spending, activity, quick tasks, automations, HTTP/MCP API, Pushover, and PR reads.
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -336,15 +336,7 @@ it("runs an automation's task, and serves the loop over HTTP and MCP to an API k
 	assert.equal((await call(`/tasks/${quick.json.data.id}/reply`, writer.token, { text: "And taxes?" })).status, 200);
 	assert.equal((await call(`/tasks/${quick.json.data.id}/merge`, writer.token, {})).json.data.status, "merged");
 	assert.equal((await call("/tasks?repository=acme/shop", reader.token)).json.data.length, 4);
-	assert.equal((await call("/projects", reader.token, { repository: "acme/shop", instructions: "x" })).status, 403);
-	assert.equal((await call("/projects", writer.token, { repository: "nope", instructions: "x" })).status, 400);
-	const set = await call("/projects", writer.token, { repository: "acme/shop", instructions: " Run npm test. " });
-	assert.deepEqual(set.json.data, { repository: "acme/shop", instructions: "Run npm test." });
-	const shop = (await call("/projects", reader.token)).json.data.find(
-		(one: { repository: string }) => one.repository === "acme/shop",
-	);
-	assert.deepEqual([shop.instructions, shop.tasks], ["Run npm test.", 4]);
-	await call("/projects", writer.token, { repository: "acme/shop", instructions: "" });
+	assert.equal((await call("/projects", reader.token)).status, 404);
 
 	// MCP over streamable HTTP.
 	const mcp = async (token: string | undefined, method: string, params?: unknown, id: number | null = 1) =>
@@ -358,11 +350,9 @@ it("runs an automation's task, and serves the loop over HTTP and MCP to an API k
 	assert.equal((await mcp(reader.token, "notifications/initialized", undefined, null)).status, 202);
 	assert.equal((await mcp(reader.token, "nope")).json.error.code, -32601);
 	const tools = (await mcp(reader.token, "tools/list")).json.result.tools.map((tool: { name: string }) => tool.name);
-	assert.ok(
-		["list_tasks", "start_task", "reply_to_task", "merge_task", "set_project_instructions"].every((name) =>
-			tools.includes(name),
-		),
-	);
+	assert.ok(["list_tasks", "start_task", "reply_to_task", "merge_task"].every((name) => tools.includes(name)));
+	assert.equal(tools.includes("list_projects"), false);
+	assert.equal(tools.includes("set_project_instructions"), false);
 	const tool = async (token: string, name: string, args: unknown = {}) => {
 		const said = (await mcp(token, "tools/call", { name, arguments: args })).json.result;
 		return { failed: said.isError as boolean, text: said.content[0].text as string };
@@ -543,26 +533,6 @@ it("does a quick task without a repository, a review or a merge: it comes back, 
 
 	const built = await h.start();
 	assert.equal(await h.onTask("server", built.task, ({ read: now }) => now.quick.value), false);
-});
-
-it("gives a project's standing instructions to its tasks, whatever the repository's case, and to the owner alone to set", async () => {
-	const brief = (task: string) => h.onTask("server", task, ({ ops }, ctx) => ops.brief({}, ctx));
-	const before = await h.start("acme/shop");
-	assert.equal(await brief(before.task), "");
-
-	await h.admin(h.owner, (remote, ctx) =>
-		remote.saveProject({ repository: "Acme/Shop", instructions: "  Run npm test before a pull request.  " }, ctx),
-	);
-	assert.equal(await brief(before.task), "Run npm test before a pull request.");
-	assert.equal(await brief((await h.start("acme/docs")).task), "");
-	await h.admin(h.owner, (remote, ctx) =>
-		remote.saveProject({ repository: "", instructions: "Answer in a line." }, ctx),
-	);
-	assert.equal(await brief((await h.start("", true)).task), "Answer in a line.");
-
-	await assert.rejects(h.onTask(h.agent(before.state.session), before.task, ({ ops }, ctx) => ops.brief({}, ctx)));
-	await h.admin(h.owner, (remote, ctx) => remote.saveProject({ repository: "acme/shop", instructions: "" }, ctx));
-	assert.equal(await brief(before.task), "");
 });
 
 it("reads a task's pull request for whoever may read the task, and a quick task keeps one its agent named", async () => {
