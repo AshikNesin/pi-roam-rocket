@@ -24,6 +24,8 @@ Open **Rocket** from Pi Roam's app switcher, or go to `/?app=rocket.app`.
 
 A **project** is one long-running conversation with a coordinator. Ask it a question and it answers directly; hand it
 work and it starts background **threads** that work in their own copy of the repository and report back in the chat.
+Once you have a project, **Home** is a quick start for it: pick the project under the composer and send; Rocket opens
+the project to follow the answer.
 
 <table>
   <tr>
@@ -131,8 +133,8 @@ You find out from:
 | --- | --- |
 | **Projects** | Long-running project coordinators, background threads, memory, and per-project workflows. |
 | **Inbox** | What waits for you, and what is closed. The same requests as Pi Roam's own Inbox. |
-| **Board** | Every task in a column by state. |
 | **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any task or page. `N` starts a new task. |
+| **Board** | Each project's thread pane has its own Board; the older cross-project Board is still in the command palette while legacy tasks remain. |
 | **Automations** | Tasks that start on a schedule. |
 | **Stats** | Tasks, merges, time to merge, tokens and cost. |
 | **Appearance** | System, Light or Dark. |

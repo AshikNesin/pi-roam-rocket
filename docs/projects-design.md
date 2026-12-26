@@ -1,6 +1,6 @@
 # Projects, rebuilt: a coordinator per project
 
-Status: **decisions settled (§10), approved; phase 1 in 2.26.0, phase 2 in 2.27.0, phase 3 in 2.28.0**.
+Status: **decisions settled (§10), approved; phases 1-2 in 2.26.0-2.27.0, phase 3 reach in 2.28.0 with Home quick start in 2.30.0, phase 4 polish done in 2.29.0-2.30.1; `rocket.task` retirement remains**.
 
 ## 1. What we want
 
@@ -434,8 +434,8 @@ Not proven yet, to check in phase 1:
 | 0. Spike | §8 answered | **Done.** |
 | 1. Core | Project kind, coordinator, start/threads/read/tell tools, reports, projects page, project page with Threads pane, sidebar pins | You can create a project, ask for a change, watch a Direct thread do it, and hear back in the chat. |
 | 2. Context | Instructions and memory (tools, Context tab, settings), models, workflow settings, research reports | Corrections persist across threads; models are per project. |
-| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging; Home, schedules and the API start threads in projects, and `rocket.task` goes | Everything starts in a project; two projects can talk. |
-| 4. Polish | Thread pane animations, Board inside projects, empty states, phone layout, light mode pass | Feels as slick as claude.ai/code on desktop and phone. |
+| 3. Reach | Multiple repositories, schedules from the coordinator, cross-project messaging; Home, schedules and the API start threads in projects, and `rocket.task` goes | **Partly done.** Multiple repositories, schedules, cross-project messaging, and Home quick start (2.28.0, 2.30.0) ship; the API and `rocket.task` retirement remain. |
+| 4. Polish | Thread pane animations, Board inside projects, empty states, phone layout, light mode pass | **Done.** Shipped in 2.29.0-2.30.1. |
 
 Each phase ends with browser tests (the existing suite extended) and screenshots in light and dark.
 
