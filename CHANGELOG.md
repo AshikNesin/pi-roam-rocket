@@ -1,3 +1,7 @@
+## [2.30.0]
+
+- Home is a quick start for projects: the composer sends straight to the coordinator of the project picked under it, and opens that project to follow the answer. A place with no projects keeps the stand-alone composer for now.
+
 ## [2.29.1]
 
 - Home says how to make the first project when there are none, with a New project button, instead of showing nothing above a stand-alone composer.

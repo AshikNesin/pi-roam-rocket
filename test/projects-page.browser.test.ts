@@ -407,6 +407,41 @@ it("starts a project from Home and folds the sidebar on a phone", OPTIONS, async
 	}
 });
 
+it("quick-starts into the project picked on Home", OPTIONS, async () => {
+	const rocket = await openRocket();
+	const { browser } = rocket;
+	const { shows, shot, errors } = on(rocket);
+	try {
+		await rocket.project("Alpha", { coordinatorModel: await rocket.model("Alpha guide", ["Not that one."]) });
+		const beta = await rocket.project("Beta", {
+			coordinatorModel: await rocket.model("Beta guide", ["Here for Beta."]),
+		});
+		await rocket.open("home");
+		await shows("[data-rocket-home-project-pick]");
+		await browser.evaluate(
+			`(() => { const one = document.querySelector("[data-rocket-home-project-pick]"); one.value = ${JSON.stringify(beta)}; one.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+		);
+		await browser.wait(
+			`document.querySelector("[data-rocket-home-quick]")?.dataset.rocketHomeQuick === ${JSON.stringify(beta)}`,
+		);
+		await browser.settled("[data-rocket-home-composer] [contenteditable]");
+		await shot("home-quick");
+		await browser.type("[data-rocket-home-composer] [contenteditable]", "Plan the launch.");
+		await browser.enter();
+		await shows("[data-rocket-project-view]");
+		await browser.wait(`location.pathname.includes("/space/${beta}")`);
+		await browser.wait(
+			`document.querySelector("[data-rocket-coordinator]")?.innerText.includes("Plan the launch.") === true`,
+		);
+		await browser.wait(
+			`document.querySelector("[data-rocket-coordinator]")?.innerText.includes("Here for Beta.") === true`,
+		);
+		assert.deepEqual(errors(), []);
+	} finally {
+		await rocket.close();
+	}
+});
+
 it("makes a project with the models picked for its coordinator and its threads", OPTIONS, async () => {
 	const rocket = await openRocket();
 	const { browser } = rocket;

@@ -6,6 +6,7 @@ import { ago, isMoving, labelOf, nameOf, needsPerson, standOf, titleOf } from ".
 import styles from "../app.module.css";
 import { Avatar } from "../components/avatar.tsx";
 import { Composer } from "../components/composer.tsx";
+import { ProjectStart } from "../projects/project-start.tsx";
 import { useProjects } from "../projects/use-projects.ts";
 import type { Go } from "../route.ts";
 import type { Task } from "../types.ts";
@@ -62,12 +63,16 @@ export function HomePage({
 					? "Nothing running."
 					: `${working} building${ready > 0 ? `, ${ready} ${ready === 1 ? "needs" : "need"} you` : ""}.`}
 			</p>
-			<Composer
-				key={picked ?? ""}
-				onStarted={(task) => go({ view: "home", task })}
-				place={place}
-				repositories={[...new Set([...(picked !== null ? [picked] : []), ...repositories])]}
-			/>
+			{projects !== undefined && projects.length > 0 ? (
+				<ProjectStart go={go} projects={projects} />
+			) : (
+				<Composer
+					key={picked ?? ""}
+					onStarted={(task) => go({ view: "home", task })}
+					place={place}
+					repositories={[...new Set([...(picked !== null ? [picked] : []), ...repositories])]}
+				/>
+			)}
 			{projects !== undefined && projects.length > 0 ? (
 				<div className={styles.homeProjects} data-rocket-home-projects="">
 					<span className={styles.homeProjectsLabel}>Projects</span>
