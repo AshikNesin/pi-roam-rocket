@@ -23,6 +23,9 @@ import { rocketPlugin } from "./plugin.ts";
 /** The Rocket app (`rocket.app`). */
 export const RocketApp = rocketPlugin.app("app");
 
+/** The longest instructions a project or Rocket's global instructions keep. */
+export const INSTRUCTIONS_MAX = 16_000;
+
 /** One thing an agent checked: what should hold, how it looked (the command, or what it did), and what it saw. */
 export const Checked = obj({ what: str({ max: 2000 }), how: str({ max: 2000 }), saw: str({ max: 4000 }) });
 /** One thing an agent checked (see `Checked`). */
@@ -113,11 +116,11 @@ export const Repository = obj({ name: str(), private: bool(), about: str() });
 export type Repository = Static<typeof Repository>;
 
 /**
- * The owner's side of Rocket: API keys, Pushover, GitHub's repositories and release checks. Only a signed-in owner of
- * the Pi is let in; agents and API keys never are.
+ * The owner's side of Rocket: API keys, Pushover, GitHub's repositories, release checks and the instructions every
+ * project's sessions get. Only a signed-in owner of the Pi is let in; agents and API keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 9,
+	version: 10,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -127,6 +130,8 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		base: str(),
 		/** Whether Pushover is set up. Its keys are never given back. */
 		pushover: bool(),
+		/** The owner's standing instructions for every project's sessions; "" for none. */
+		globalInstructions: str(),
 	},
 	methods: {
 		/**
@@ -138,6 +143,10 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 			nul(),
 		),
 		removePushover: method(obj({}), nul()),
+		/** Saves the instructions added to every project's sessions, on top of each project's own. */
+		setGlobalInstructions: method(obj({ text: str({ max: INSTRUCTIONS_MAX }) }), nul()),
+		/** Clears the global instructions. */
+		clearGlobalInstructions: method(obj({}), nul()),
 		/**
 		 * The GitHub repositories the Pi's own `gh` sign-in can reach, the ones pushed to last first: what the
 		 * repository field completes from. The owner's only, since they include private ones.
@@ -166,5 +175,21 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 			}),
 			obj({ space: str(), thread: str() }),
 		),
+	},
+});
+
+/**
+ * What a session's worker reads of Rocket's Pi-wide settings: the owner's global instructions, live, so an edit reaches
+ * sessions already running at their next request. Any session's worker may read it; only the owner changes it
+ * (`RocketAdmin`).
+ */
+export const RocketGlobal = rocketPlugin.remote("global", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		/** The owner's standing instructions for every project's sessions; "" for none. */
+		globalInstructions: str(),
 	},
 });

@@ -6,12 +6,13 @@ import { useMemo } from "react";
 import { type ApiKey, type Repository, RocketAdmin, type Scope, type ToolAnswer } from "../../contract.ts";
 
 const NONE = {} as const;
-const ADMIN_READ = ["keys", "base", "pushover"] as const;
+const ADMIN_READ = ["keys", "base", "pushover", "globalInstructions"] as const;
 
 export type AdminData = {
 	readonly keys: readonly ApiKey[];
 	readonly base: string;
 	readonly pushover: boolean;
+	readonly globalInstructions: string;
 };
 
 export type AdminPlain = {
@@ -20,6 +21,8 @@ export type AdminPlain = {
 		ctx: Context,
 	) => Promise<null>;
 	readonly removePushover: (args: Record<string, never>, ctx: Context) => Promise<null>;
+	readonly setGlobalInstructions: (args: { readonly text: string }, ctx: Context) => Promise<null>;
+	readonly clearGlobalInstructions: (args: Record<string, never>, ctx: Context) => Promise<null>;
 	readonly repositories: (args: { readonly fresh?: boolean }, ctx: Context) => Promise<readonly Repository[]>;
 	readonly newest: (args: Record<string, never>, ctx: Context) => Promise<{ readonly version?: string }>;
 	readonly testPushover: (args: Record<string, never>, ctx: Context) => Promise<ToolAnswer>;

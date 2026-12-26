@@ -8,11 +8,12 @@ import { PinnedProjects } from "./project-contract.ts";
 import { serveAdminRemote } from "./server/admin-remote.ts";
 import { serveHttpApi } from "./server/http-api.ts";
 import { serveProjects } from "./server/projects.ts";
-import { serveStore } from "./server/store.ts";
+import { serveGlobal, serveStore } from "./server/store.ts";
 
 export default defineFacet((host, self) => {
 	const apiBase = rocketPlugin.route("v1");
 	serveStore(host);
+	serveGlobal(host);
 	serveAdminRemote(host, apiBase);
 	serveHttpApi(host, apiBase);
 	serveProjects(host);

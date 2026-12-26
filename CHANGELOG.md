@@ -6,6 +6,21 @@
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.35.0]
+
+- **Global instructions.** **Settings → General** has a Global instructions block for the Pi's owner: up to 16,000
+  characters, saved to the Pi-wide store (survives restarts, applies to every project), with Save, Clear and a length
+  counter. Every project session Rocket runs (coordinator, work and research threads, reviewers) gets the text as a
+  `global_instructions` prompt section on top of the project's own instructions; empty text adds no section. An edit
+  reaches sessions already running at their next request, without a restart. The project's Context tab still edits only
+  the project's own instructions.
+- `rocket.store` is v9 (new `global-instructions` table and members), `rocket.admin` is v10 (`globalInstructions`,
+  `setGlobalInstructions`, `clearGlobalInstructions`), and `rocket.global` v1 is the live read model a session's worker
+  reads. Existing stored tables and rows are unchanged.
+- Tests: server checks saving, trimming, the length limit, owner-only access, persistence across restarts, and the
+  prompt section appearing, updating live, and disappearing when cleared; browser checks save, reload, clear and the
+  limit in Settings.
+
 ## [2.34.0]
 
 - **Rocket updates itself.** When a newer release is found and Pi Roam can install it with a press, Rocket runs the
@@ -13,6 +28,7 @@
   setting. A failed, blocked or stuck automatic update is remembered for that release (across reloads too), so it does
   not retry every minute or reload in a loop; the visible notice and Settings keep **Try again** / **Update**, and a
   later release is tried automatically. Folder and pinned installs still show the command to run.
+
 
 ## [2.33.0]
 

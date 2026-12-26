@@ -1,14 +1,20 @@
-// Personal Settings pages: General (Theme & Version), Notifications (Browser & Pushover), and Login (device link).
+// Personal Settings pages: General (Theme, Global instructions & Version), Notifications (Browser & Pushover), and
+// Login (device link).
 
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SignInAnotherDevice } from "@earendil-works/pi-roam/v1/web/sign-in";
 import { useState } from "react";
+import { INSTRUCTIONS_MAX } from "../../contract.ts";
 import styles from "../app.module.css";
+import { GrowingTextarea } from "../components/growing-textarea.tsx";
 import { VersionSetting } from "../components/update-notice.tsx";
 import { useAdmin } from "../hooks/use-admin.ts";
 import { SettingsPage } from "./settings-page.tsx";
+
+/** The count of what is written shows from here on. */
+const COUNT_FROM = INSTRUCTIONS_MAX - 2_000;
 
 const THEMES = [
 	["system", "System"],
@@ -48,10 +54,108 @@ function ThemeSetting() {
 	);
 }
 
+/** The owner's instructions added to every project's sessions, set in the Pi-wide store. */
+function GlobalInstructionsSetting() {
+	const admin = useAdmin();
+	const action = useAction(admin.held as never);
+	const [draft, setDraft] = useState<string | undefined>(undefined);
+	const [saved, setSaved] = useState("");
+	const stored = admin.data?.globalInstructions ?? "";
+	const shown = draft ?? stored;
+	const length = shown.trim().length;
+	const tooLong = length > INSTRUCTIONS_MAX;
+
+	const save = async () => {
+		if (admin.plain === undefined || draft === undefined || tooLong) return;
+		const done = await action.run((ctx) => admin.plain!.setGlobalInstructions({ text: draft }, ctx));
+		if (done.kind !== "done") return;
+		setDraft(undefined);
+		setSaved("Saved.");
+	};
+
+	const clear = async () => {
+		if (admin.plain === undefined) return;
+		const done = await action.run((ctx) => admin.plain!.clearGlobalInstructions({}, ctx));
+		if (done.kind !== "done") return;
+		setDraft(undefined);
+		setSaved("Cleared.");
+	};
+
+	return (
+		<section aria-label="Global instructions" className={styles.settingsBlock} data-rocket-global-instructions="">
+			<h2 className={styles.heading}>Global instructions</h2>
+			{admin.data === undefined || admin.plain === undefined ? (
+				<p className={styles.none}>{admin.wait}</p>
+			) : (
+				<>
+					<p className={styles.pageLede}>
+						Standing instructions for every project's sessions on this Pi: coordinators, threads and reviewers all
+						get them, on top of each project's own instructions.
+					</p>
+					<GrowingTextarea
+						aria-label="Global instructions"
+						className={styles.settingsWrite}
+						data-rocket-global-instructions-text=""
+						onChange={(event) => {
+							setDraft(event.currentTarget.value);
+							setSaved("");
+						}}
+						placeholder="Conventions to keep everywhere, such as checks to run before reporting or what to leave alone."
+						rows={7}
+						value={shown}
+					/>
+					<div className={styles.settingsActions}>
+						{length >= COUNT_FROM ? (
+							<span
+								className={tooLong ? styles.settingsCountOver : styles.settingsCount}
+								data-rocket-global-instructions-count={length}
+							>
+								{length.toLocaleString("en")} of {INSTRUCTIONS_MAX.toLocaleString("en")}
+							</span>
+						) : (
+							<span className={styles.grow} />
+						)}
+						{saved !== "" ? (
+							<span className={styles.savedNote} data-rocket-global-instructions-saved="">
+								{saved}
+							</span>
+						) : null}
+						{stored !== "" ? (
+							<button
+								className={`${styles.quiet} ${styles.danger}`}
+								data-rocket-global-instructions-clear=""
+								disabled={action.pending}
+								onClick={() => void clear()}
+								type="button"
+							>
+								Clear
+							</button>
+						) : null}
+						<button
+							className={styles.primary}
+							data-rocket-global-instructions-save=""
+							disabled={action.pending || tooLong || draft === undefined || shown.trim() === stored}
+							onClick={() => void save()}
+							type="button"
+						>
+							{action.pending ? "Saving…" : "Save"}
+						</button>
+					</div>
+					<ErrorLine text={action.error} />
+				</>
+			)}
+		</section>
+	);
+}
+
 export function GeneralSettingsPage() {
 	return (
-		<SettingsPage lede="How Rocket looks, and which version this Pi runs." title="General">
+		<SettingsPage
+			lede="How Rocket looks, what every project's sessions are told, and which version this Pi runs."
+			title="General"
+		>
 			<ThemeSetting />
+			<GlobalInstructionsSetting />
 			<VersionSetting />
 		</SettingsPage>
 	);

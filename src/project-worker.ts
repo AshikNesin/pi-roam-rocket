@@ -15,6 +15,7 @@ import {
 	opt,
 	type PiRoamPrincipal,
 	str,
+	until,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -33,7 +34,7 @@ import {
 	type HarnessTool,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { Checked, ToolAnswer } from "./contract.ts";
+import { Checked, RocketGlobal, ToolAnswer } from "./contract.ts";
 import { doingOf } from "./domain/doing.ts";
 import { countChanges, fromPerson, memoryIndex } from "./domain/project.ts";
 import { rocketPlugin } from "./plugin.ts";
@@ -75,9 +76,24 @@ const TELL_MS = 2_000;
 /** The longest `report` waits for git, in seconds. */
 const GIT_SECONDS = 60;
 
+/** The owner's standing instructions, as every project's session gets them; empty text adds no section. */
+function globalInstructionsSection(text: string): string | undefined {
+	if (text === "") return undefined;
+	return `The owner's standing instructions for all work on this Pi, which apply to every project:\n\n${text}`;
+}
+
 export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, rocketPlugin.id("project-part"), (self) => {
 		const session = self.registry(WorkerRuntime).value.session;
+		// The owner's global instructions come from the Pi-wide store through a live read model: mirror them into
+		// writables so the part follows edits without restart, and know when the first value has arrived.
+		const globalRead = self.get(RocketGlobal, {});
+		const globalText = self.writable("");
+		const globalLoaded = self.writable(false);
+		self.on(globalRead.globalInstructions, ({ value }) => {
+			globalText.set(value);
+			globalLoaded.set(true);
+		});
 		// What the session said last, and its calls to the server in order: a turn's end never overtakes its report. A step's
 		// hooks wait for theirs, since a step's context ends with it, but never longer than `TELL_MS`.
 		let last = "";
@@ -163,6 +179,7 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 								? REVIEWER_ROLE
 								: THREAD_ROLE,
 					),
+					section("global_instructions", () => globalInstructionsSection(globalText.value)),
 					section("project_instructions", () => (instructions === "" ? undefined : instructions)),
 					section("project_memory", () =>
 						index === ""
@@ -187,7 +204,11 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 					againWhen([read.connections], (c) => `${c.canSend}:${c.canReceive}`),
 					// A note rewritten keeps its id: when it was written tells the two apart.
 					againWhen([read.notes], (list) => list.map((one) => `${one.id}:${one.at}`).join()),
+					againWhen([globalText], (text) => text),
 				),
+				ready: async (context) => {
+					await until(globalLoaded, (on) => on, context);
+				},
 			};
 		});
 	});

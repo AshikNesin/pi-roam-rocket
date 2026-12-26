@@ -60,6 +60,9 @@ the project to follow the answer.
   switch or choose between **Ask me** and **Merge by itself** in the **Settings** tab.
 - **Memory &amp; Context:** Agents save notes on what future threads should know, and you can read, edit, add, or delete
   notes and instructions in the **Context** tab (or switch agent note-taking off).
+- **Global instructions:** Set standing words for every project under **Settings → General**. Every coordinator, thread
+  and reviewer on this Pi gets them, on top of its project's own instructions, and edits reach running sessions at their
+  next request.
 - **Models:** Pick separate models for the coordinator, threads, and reviewer, and change them at any time.
 
 <table>
@@ -95,6 +98,7 @@ You find out from:
 | **Schedules** | Every project's scheduled threads in one place: run now, pause, delete, add. |
 | **Stats** | Threads, merges, time to merge, tokens and cost, by repository. |
 | **Appearance** | System, Light or Dark. |
+| **Global instructions** | Standing words for every project's sessions on this Pi (**Settings → General**). |
 | **Notifications** | This browser, and Pushover for your phone. |
 | **Login** | A one-time Pi Roam link that signs one more browser or device in as you. |
 
