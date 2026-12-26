@@ -1,7 +1,16 @@
 // Pure project logic: what the coordinator is told when a thread reports, what is offered next, and how a thread's
 // place in the list is worded. No I/O, so the server, the worker and the page share it.
 
-import type { Changes, Note, Preset, Suggestion, ThreadFields, ThreadStatus, Workflow } from "../project-contract.ts";
+import type {
+	Changes,
+	Note,
+	Preset,
+	Suggestion,
+	ThreadFields,
+	ThreadHow,
+	ThreadStatus,
+	Workflow,
+} from "../project-contract.ts";
 import { ago, pullOf } from "./task-view.ts";
 import { plain } from "./words.ts";
 
@@ -166,7 +175,10 @@ export function threadGroups<T extends Pick<ThreadFields, "status" | "updatedAt"
 }
 
 /** The one line under a thread's title: what it does now, else the start of its report. */
-export function threadLine(thread: Pick<ThreadFields, "status" | "doing" | "report">): string {
+export function threadLine(
+	thread: Pick<ThreadFields, "status" | "doing" | "report"> & Partial<Pick<ThreadHow, "stage" | "round">>,
+): string {
+	if (thread.stage === "reviewing") return (thread.round ?? 1) > 1 ? `In review · round ${thread.round}` : "In review";
 	if (thread.status === "working") return thread.doing !== "" ? thread.doing : "Starting…";
 	const first = plain(thread.report)
 		.split("\n")

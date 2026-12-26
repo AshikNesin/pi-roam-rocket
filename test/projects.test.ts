@@ -729,6 +729,10 @@ it("words a report, what is offered, and a project's lines", () => {
 		],
 	);
 	assert.equal(threadLine({ status: "working", doing: "", report: "old" }), "Starting…");
+	assert.equal(
+		threadLine({ status: "working", doing: "Reading", report: "", stage: "reviewing", round: 2 }),
+		"In review · round 2",
+	);
 	assert.equal(threadLine({ status: "done", doing: "", report: "\n**Fixed** it.\nMore." }), "Fixed it.");
 	assert.equal(projectLine([{ status: "working" }, { status: "needs" }], 0), "1 working · 1 needs you");
 	assert.equal(projectLine([], 0, 3 * 3_600_000), "Active 3h ago");
