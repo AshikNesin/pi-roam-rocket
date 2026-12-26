@@ -5,17 +5,19 @@ import {
 	AddIcon,
 	ArrowBackIcon,
 	ChevronRightIcon,
+	CloseIcon,
 	ErrorLine,
 	ExpandMoreIcon,
 	FolderIcon,
 	HomeIcon,
 	InboxIcon,
+	MenuIcon,
 	SearchIcon,
 	SettingsIcon,
 	useMe,
 	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ago, isMoving, labelOf, nameOf, type Stand, standOf, titleOf } from "../../domain/task-view.ts";
 import styles from "../app.module.css";
 import type { SwitchableApp } from "../hooks/use-apps.ts";
@@ -126,6 +128,12 @@ export function Sidebar({
 	readonly searchKeys: string | null;
 }) {
 	const [folded, setFolded] = useState<readonly string[]>(["merged"]);
+	const [open, setOpen] = useState(false);
+	// On a phone the extra lists fold back once a page is picked.
+	const where = `${screen.view}/${screen.space ?? ""}/${screen.task ?? ""}/${screen.thread ?? ""}`;
+	useEffect(() => {
+		if (where !== "") setOpen(false);
+	}, [where]);
 
 	const fold = (key: string) =>
 		setFolded(folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
@@ -157,8 +165,20 @@ export function Sidebar({
 	const inbox = tasks.filter((task) => SECTIONS[0]!.has.includes(standOf(task)));
 
 	return (
-		<nav className={styles.side}>
+		<nav className={styles.side} data-open={open ? "" : undefined}>
 			<div className={styles.brand}>
+				<button
+					aria-controls="rocket-side-more"
+					aria-expanded={open}
+					aria-label={open ? "Close sidebar" : "Open sidebar"}
+					className={`${styles.navIcon} ${styles.sideToggle}`}
+					data-rocket-side-toggle=""
+					onClick={() => setOpen((was) => !was)}
+					title={open ? "Close sidebar" : "Open sidebar"}
+					type="button"
+				>
+					{open ? <CloseIcon /> : <MenuIcon />}
+				</button>
 				<AppSwitcher apps={apps} />
 				<button
 					aria-label="New task"
@@ -197,7 +217,10 @@ export function Sidebar({
 						}
 						data-rocket-nav={view}
 						key={view}
-						onClick={() => go({ view, task: null })}
+						onClick={() => {
+							setOpen(false);
+							go({ view, task: null });
+						}}
 						type="button"
 					>
 						{icon}
@@ -207,19 +230,21 @@ export function Sidebar({
 				))}
 			</div>
 
-			<SidebarProjects go={go} make={makeProject} place={place} screen={screen} />
+			<div className={styles.sideMore} id="rocket-side-more">
+				<SidebarProjects go={go} make={makeProject} place={place} screen={screen} />
 
-			{tasks.length === 0 ? null : (
-				<div className={styles.lists}>
-					<h2 className={styles.section}>Tasks</h2>
-					<section data-rocket-section="ready">
-						{rows(inbox)}
-						{inbox.length === 0 ? <p className={styles.none}>Nothing needs you.</p> : null}
-					</section>
-					{group(SECTIONS[1]!, false)}
-					{group(SECTIONS[2]!, true)}
-				</div>
-			)}
+				{tasks.length === 0 ? null : (
+					<div className={styles.lists}>
+						<h2 className={styles.section}>Tasks</h2>
+						<section data-rocket-section="ready">
+							{rows(inbox)}
+							{inbox.length === 0 ? <p className={styles.none}>Nothing needs you.</p> : null}
+						</section>
+						{group(SECTIONS[1]!, false)}
+						{group(SECTIONS[2]!, true)}
+					</div>
+				)}
+			</div>
 
 			<div className={styles.sideFoot}>
 				<SideWho />

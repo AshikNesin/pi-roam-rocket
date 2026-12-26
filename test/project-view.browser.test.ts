@@ -273,6 +273,33 @@ it("renames, pins and hides from its head, groups its threads, and fits a phone"
 	await browser.escape();
 	await browser.wait(`document.querySelectorAll("[data-rocket-thread-row]").length === 4`);
 
+	// The board shows the same threads in columns by where they stand.
+	await browser.click(`[data-rocket-threads-mode="board"]`);
+	await shows("[data-rocket-threads-board]");
+	await browser.wait(`document.querySelectorAll("[data-rocket-board-col]").length === 4`);
+	assert.deepEqual(
+		await browser.evaluate(
+			`[...document.querySelectorAll("[data-rocket-board-col]")].map((one) => ({ name: one.dataset.rocketBoardCol, count: one.querySelectorAll("[data-rocket-thread]").length, head: one.querySelector("header").innerText.replace(/\\s+/g, " ").trim() }))`,
+		),
+		[
+			{ name: "needs", count: 1, head: "Needs you 1" },
+			{ name: "working", count: 1, head: "Working 1" },
+			{ name: "done", count: 2, head: "Done 2" },
+			{ name: "resolved", count: 1, head: "Resolved 1" },
+		],
+	);
+	await shot("8a-board-dark");
+	await theme("light");
+	await shot("8a-board-light");
+	await theme("dark");
+	await browser.type("[data-rocket-thread-search]", "setting");
+	await browser.wait(`document.querySelectorAll("[data-rocket-board-col]").length === 1`);
+	await browser.wait(`document.querySelectorAll("[data-rocket-board-col] [data-rocket-thread]").length === 1`);
+	await browser.escape();
+	await browser.wait(`document.querySelectorAll("[data-rocket-board-col]").length === 4`);
+	await browser.click(`[data-rocket-threads-mode="list"]`);
+	await shows("[data-rocket-threads]");
+
 	// Stopped at the side, it is stopped in the chat.
 	await browser.click(`[data-rocket-thread-row="working"] [data-rocket-thread]`);
 	await browser.click("[data-rocket-thread-stop]");
@@ -303,11 +330,32 @@ it("renames, pins and hides from its head, groups its threads, and fits a phone"
 
 	await browser.size(PHONE);
 	await gone(PANE);
+	await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length === 0`);
 	await shot("10-phone-chat");
+	await browser.click("[data-rocket-side-toggle]");
+	await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length > 0`);
+	await shows('#rocket-side-more [data-rocket-side-name="Small Agents"]');
+	assert.equal(
+		await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+		true,
+		"the open sidebar fits a phone",
+	);
+	await shot("10a-phone-menu");
+	await browser.click("[data-rocket-side-toggle]");
+	await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length === 0`);
 	await browser.click("[data-rocket-pane-show]");
 	await shows(PANE);
 	assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
 	await shot("11-phone-threads");
+	await browser.click(`[data-rocket-threads-mode="board"]`);
+	await shows("[data-rocket-threads-board]");
+	assert.equal(
+		await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+		true,
+		"the board scrolls inside the pane, not the page",
+	);
+	await shot("11a-phone-board");
+	await browser.click(`[data-rocket-threads-mode="list"]`);
 	await browser.click(`[data-rocket-thread-row="done"] [data-rocket-thread]`);
 	await shows("[data-rocket-thread-open]");
 	await shot("12-phone-thread");

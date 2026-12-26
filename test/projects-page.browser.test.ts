@@ -344,6 +344,52 @@ it("says which projects need their person and which work, on the page and in the
 	}
 });
 
+it("starts a project from Home and folds the sidebar on a phone", OPTIONS, async () => {
+	const rocket = await openRocket();
+	const { browser } = rocket;
+	const { shows, shot, errors } = on(rocket);
+	try {
+		await rocket.project("Alpha", { icon: "orbit", color: "orange" });
+		const beta = await rocket.project("Beta", { icon: "flask", color: "blue" });
+		await rocket.open("home");
+		await shows("[data-rocket-home-projects]");
+		assert.deepEqual(
+			await browser.evaluate(
+				`[...document.querySelectorAll("[data-rocket-home-project]")].map((one) => one.textContent.trim())`,
+			),
+			["Alpha", "Beta"],
+		);
+		await shot("home-projects");
+
+		// A chip opens the project, and its empty pane says how threads arrive.
+		await browser.click(`[data-rocket-home-project="${beta}"]`);
+		await shows("[data-rocket-project-view]");
+		await shows("[data-rocket-threads-empty]");
+		assert.equal(await browser.evaluate(`document.querySelector("[data-rocket-threads-mode]")`), null);
+
+		// On a phone the nav stays, the lists fold behind the toggle, and picking a project folds them again.
+		await browser.size(PHONE);
+		await browser.click(`[data-rocket-nav="home"]`);
+		await shows("[data-rocket-home-projects]");
+		await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length === 0`);
+		await browser.click("[data-rocket-side-toggle]");
+		await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length > 0`);
+		await shows(`#rocket-side-more ${side("Beta")}`);
+		assert.equal(
+			await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+			true,
+			"the open sidebar fits a phone",
+		);
+		await shot("phone-menu");
+		await browser.click(`#rocket-side-more ${side("Beta")}`);
+		await shows("[data-rocket-project-view]");
+		await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length === 0`);
+		assert.deepEqual(errors(), []);
+	} finally {
+		await rocket.close();
+	}
+});
+
 it("makes a project with the models picked for its coordinator and its threads", OPTIONS, async () => {
 	const rocket = await openRocket();
 	const { browser } = rocket;

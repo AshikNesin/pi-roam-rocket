@@ -344,17 +344,17 @@ function ConnectionsPart({ project }: { readonly project: Editable }) {
 		<Part name="connections" saved={[connections]} title="Connections">
 			<SwitchRow
 				about="Allows this project's coordinator to send messages to other projects that accept them."
-				checked={canSend}
 				label="Message other projects"
 				name="can-send"
-				onChange={(next) => connections.set({ canSend: next, canReceive })}
+				on={canSend}
+				set={(next) => connections.set({ canSend: next, canReceive })}
 			/>
 			<SwitchRow
 				about="Allows other projects' coordinators to send messages to this project."
-				checked={canReceive}
 				label="Accept messages from other projects"
 				name="can-receive"
-				onChange={(next) => connections.set({ canSend, canReceive: next })}
+				on={canReceive}
+				set={(next) => connections.set({ canSend, canReceive: next })}
 			/>
 		</Part>
 	);

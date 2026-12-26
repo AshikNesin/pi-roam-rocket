@@ -285,11 +285,35 @@
 @keyframes arrive {
 	from {
 		opacity: 0;
+		transform: translateY(4px);
+	}
+}
+
+.pane {
+	animation: paneIn 0.18s ease backwards;
+}
+
+.page[data-covered] .pane {
+	animation-name: paneUp;
+}
+
+@keyframes paneIn {
+	from {
+		opacity: 0;
+		transform: translateX(12px);
+	}
+}
+
+@keyframes paneUp {
+	from {
+		opacity: 0;
+		transform: translateY(12px);
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.greeting {
+	.greeting,
+	.pane {
 		animation: none;
 	}
 }

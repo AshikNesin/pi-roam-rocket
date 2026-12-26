@@ -1,3 +1,11 @@
+## [2.29.0]
+
+- Quick-start project chips on Home open a project in one press.
+- A project's thread pane switches between a list and a board of columns by where each thread stands.
+- On a phone the sidebar folds its projects and tasks behind a menu button, keeping the nav in view.
+- The project pane slides in from the side, or up from the bottom on a phone.
+- The Settings → Connections switches for project messaging now save when pressed.
+
 ## [2.28.0]
 
 - **Multi-repository threads:** The coordinator can pass additional `repositories` to clone alongside a thread's primary

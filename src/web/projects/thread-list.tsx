@@ -74,6 +74,7 @@ export function ThreadList({
 	readonly open: (thread: string) => void;
 }) {
 	const [search, setSearch] = useState("");
+	const [mode, setMode] = useState<"list" | "board">("list");
 	const [turned, setTurned] = useState<readonly ThreadGroupName[]>([]);
 	const now = useNow();
 	const wanted = search.trim().toLowerCase();
@@ -102,61 +103,126 @@ export function ThreadList({
 
 	return (
 		<>
-			<label className={css.search}>
-				<SearchIcon />
-				<input
-					aria-label="Search threads"
-					data-rocket-thread-search=""
-					onChange={(event) => setSearch(event.currentTarget.value)}
-					onKeyDown={(event) => {
-						if (event.key !== "Escape" || search === "") return;
-						event.preventDefault();
-						setSearch("");
-					}}
-					placeholder="Search threads"
-					type="text"
-					value={search}
-				/>
-			</label>
-			<div className={css.list} data-rocket-threads={threads.length}>
-				{groups.length === 0 ? <p className={css.none}>No thread matches “{search.trim()}”.</p> : null}
-				{groups.map((group) => {
-					// Resolved starts folded, the others open; a search looks into every one.
-					const folded = wanted === "" && (group.name === "resolved") !== turned.includes(group.name);
-					return (
-						<section data-rocket-thread-group={group.name} key={group.name}>
-							<button
-								aria-expanded={!folded}
-								className={css.head}
-								data-rocket-thread-toggle={group.name}
-								onClick={() =>
-									setTurned((was) =>
-										was.includes(group.name) ? was.filter((one) => one !== group.name) : [...was, group.name],
-									)
-								}
-								type="button"
-							>
-								{group.title} · {group.threads.length}
-								<svg aria-hidden="true" viewBox="0 0 12 12">
-									<path
-										d="M3 4.5 6 7.5 9 4.5"
-										fill="none"
-										stroke="currentColor"
-										strokeLinecap="round"
-										strokeLinejoin="round"
-										strokeWidth="1.4"
-									/>
-								</svg>
-							</button>
-							{folded
-								? null
-								: group.threads.map((thread) => (
-										<ThreadRow key={thread.id} now={now} open={open} thread={thread} />
-									))}
-						</section>
-					);
-				})}
+			<div className={css.toolbar}>
+				<label className={css.search}>
+					<SearchIcon />
+					<input
+						aria-label="Search threads"
+						data-rocket-thread-search=""
+						onChange={(event) => setSearch(event.currentTarget.value)}
+						onKeyDown={(event) => {
+							if (event.key !== "Escape" || search === "") return;
+							event.preventDefault();
+							setSearch("");
+						}}
+						placeholder="Search threads"
+						type="text"
+						value={search}
+					/>
+				</label>
+				<fieldset aria-label="View mode" className={css.modeToggle}>
+					<button
+						aria-pressed={mode === "list"}
+						className={mode === "list" ? css.modeOn : css.modeOff}
+						data-rocket-threads-mode="list"
+						onClick={() => setMode("list")}
+						type="button"
+					>
+						List
+					</button>
+					<button
+						aria-pressed={mode === "board"}
+						className={mode === "board" ? css.modeOn : css.modeOff}
+						data-rocket-threads-mode="board"
+						onClick={() => setMode("board")}
+						type="button"
+					>
+						Board
+					</button>
+				</fieldset>
 			</div>
+			{mode === "board" ? (
+				<div className={css.board} data-rocket-threads-board="">
+					{groups.length === 0 ? <p className={css.none}>No thread matches “{search.trim()}”.</p> : null}
+					{groups.map((group) => (
+						<section className={css.col} data-rocket-board-col={group.name} key={group.name}>
+							<header className={css.colHead}>
+								<span>{group.title}</span>
+								<span className={css.colCount}>{group.threads.length}</span>
+							</header>
+							<div className={css.colCards}>
+								{group.threads.map((thread) => {
+									const stand = standOf(thread);
+									const line = threadLine(thread);
+									return (
+										<button
+											className={css.card}
+											data-rocket-thread={thread.id}
+											key={thread.id}
+											onClick={() => open(thread.id)}
+											type="button"
+										>
+											<span className={css.cardTop}>
+												<ThreadMark stand={stand} />
+												<span className={css.title}>{thread.title}</span>
+											</span>
+											{line !== "" ? <span className={css.line}>{line}</span> : null}
+											<span className={css.cardMeta}>
+												<ChangesCount changes={thread.changes} />
+												<span className={styles.age}>
+													{ago(thread.updatedAt, Math.max(now, thread.updatedAt))}
+												</span>
+											</span>
+										</button>
+									);
+								})}
+							</div>
+						</section>
+					))}
+				</div>
+			) : (
+				<div className={css.list} data-rocket-threads={threads.length}>
+					{groups.length === 0 ? <p className={css.none}>No thread matches “{search.trim()}”.</p> : null}
+					{groups.map((group) => {
+						// Resolved starts folded, the others open; a search looks into every one.
+						const folded = wanted === "" && (group.name === "resolved") !== turned.includes(group.name);
+						return (
+							<section data-rocket-thread-group={group.name} key={group.name}>
+								<button
+									aria-expanded={!folded}
+									className={css.head}
+									data-rocket-thread-toggle={group.name}
+									onClick={() =>
+										setTurned((was) =>
+											was.includes(group.name)
+												? was.filter((one) => one !== group.name)
+												: [...was, group.name],
+										)
+									}
+									type="button"
+								>
+									{group.title} · {group.threads.length}
+									<svg aria-hidden="true" viewBox="0 0 12 12">
+										<path
+											d="M3 4.5 6 7.5 9 4.5"
+											fill="none"
+											stroke="currentColor"
+											strokeLinecap="round"
+											strokeLinejoin="round"
+											strokeWidth="1.4"
+										/>
+									</svg>
+								</button>
+								{folded
+									? null
+									: group.threads.map((thread) => (
+											<ThreadRow key={thread.id} now={now} open={open} thread={thread} />
+										))}
+							</section>
+						);
+					})}
+				</div>
+			)}
 		</>
 	);
 }

@@ -136,11 +136,11 @@ const EMPTY_THREAD_HOW: ThreadHow = {
 	proof: [],
 };
 const ThreadExtra = obj({ repositories: arr(str()) });
-const EMPTY_THREAD_EXTRA: { readonly repositories: readonly string[] } = { repositories: [] };
+const EMPTY_THREAD_EXTRA: { repositories: string[] } = { repositories: [] };
 
 /** Everything a project's or a thread's thing holds, whichever of its values keeps it. */
 type ProjectWhole = ProjectFields & ProjectHow & ProjectMemory & ProjectReach;
-type ThreadWhole = ThreadFields & ThreadHow & { readonly repositories: readonly string[] };
+type ThreadWhole = ThreadFields & ThreadHow & { repositories: string[] };
 const PROJECT_KEYS = Object.keys({ ...EMPTY_PROJECT, ...EMPTY_HOW, ...EMPTY_MEMORY, ...EMPTY_REACH });
 const THREAD_KEYS = Object.keys({ ...EMPTY_THREAD, ...EMPTY_THREAD_HOW, ...EMPTY_THREAD_EXTRA });
 
@@ -539,13 +539,13 @@ async function setSessionModel(root: Root, session: string, model: ProjectFields
 }
 
 /** The last word on a thread's pull request: whether a reviewer passed it since the thread last handed it over. */
-const passedReview = ({ proof }: ThreadHow): boolean => {
+const passedReview = ({ proof }: Pick<ThreadHow, "proof">): boolean => {
 	const last = proof.at(-1);
 	return last?.by === "reviewer" && last.pass;
 };
 
 /** Merges a thread's pull request on GitHub: exactly the commit its reviewer passed, where one did. */
-async function mergeThread(thread: ThreadWhole): Promise<void> {
+async function mergeThread(thread: Pick<ThreadWhole, "pr" | "proof">): Promise<void> {
 	const pr = parsePr(thread.pr);
 	if (pr === undefined) throw invalid("args", "rocket: the thread has no pull request to merge");
 	const reviewed = passedReview(thread) ? (thread.proof.at(-1)?.commit ?? "") : "";
