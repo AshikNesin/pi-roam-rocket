@@ -252,12 +252,6 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 										Notify me
 									</button>
 								) : null}
-								<span className={styles.keys}>
-									<button className={styles.keyHint} onClick={() => setPalette(true)} type="button">
-										<kbd>{paletteKeys ?? "/"}</kbd> tasks and commands
-									</button>
-									<kbd>N</kbd> new task
-								</span>
 								<UpdateNotice settings={() => go({ view: "settings", task: null })} />
 							</footer>
 						</div>

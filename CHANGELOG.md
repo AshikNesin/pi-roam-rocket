@@ -1,3 +1,8 @@
+## [2.25.2]
+
+- The status line no longer shows the "tasks and commands" and "new task" key hints. The keys still work: ⌘K or Ctrl+K
+  (or /) opens the command palette and N starts a new task.
+
 ## [2.25.1]
 
 - A cleaner model picker while Rocket is open: search on top, providers as quiet tabs, one plain row per model with its

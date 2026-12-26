@@ -644,24 +644,12 @@
 	font-weight: 500;
 }
 
-.keys {
-	margin-inline-start: auto;
-}
-
-.keys kbd {
-	margin-inline-start: 0.75rem;
-	padding: 0.05rem 0.35rem;
-	border: 1px solid var(--line);
-	border-radius: 4px;
-	font: inherit;
-	font-size: 0.75rem;
-}
-
 /* A newer Rocket: at the status line's end, in its own quiet words. */
 .update {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.5rem;
+	margin-inline-start: auto;
 	padding-inline-start: 1rem;
 	border-inline-start: 1px solid var(--line);
 }
@@ -679,16 +667,6 @@
 .updateHow pre {
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
-}
-
-/* In a narrow window the keys give way first, so what is out always shows. */
-@media (max-width: 64rem) {
-	.keys {
-		display: none;
-	}
-	.update {
-		margin-inline-start: auto;
-	}
 }
 
 /* Home */
@@ -2499,17 +2477,12 @@
 	margin-inline-start: auto;
 }
 
-.paletteFoot kbd,
-.keyHint kbd {
+.paletteFoot kbd {
 	padding: 0.05rem 0.35rem;
 	border: 1px solid var(--line);
 	border-radius: 4px;
 	font: inherit;
 	font-size: 0.75rem;
-}
-
-.keyHint {
-	color: inherit;
 }
 
 /* Automations: a card each, with a switch */
@@ -2942,7 +2915,6 @@
 		padding: 1.25rem 1rem 2.5rem;
 	}
 
-	.keys,
 	.rowMeta,
 	.meta > :not(.title, .dot, .pullChip) {
 		display: none;
