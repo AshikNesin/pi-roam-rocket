@@ -320,8 +320,11 @@ it("builds, reviews, shows the diff and merges, from one typed goal", { skip: BR
 		await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("spec.txt")`);
 		await browser.screenshot(join(SHOTS, "rocket-6a-waiting-task.png"));
 
-		// Board: every task in the column of where it stands.
-		await browser.click(`[data-rocket-nav="board"]`);
+		// Board lives behind the command palette now, not the sidebar.
+		await browser.click("[data-rocket-search]");
+		await browser.type("[data-rocket-palette-input]", "Board");
+		await browser.wait(`document.querySelector('[aria-selected="true"][data-rocket-command="page:board"]') !== null`);
+		await browser.enter();
 		await shows(`[data-rocket-column="waiting"] [data-rocket-ticket="waiting"]`);
 		await shows(`[data-rocket-column="ready"] [data-rocket-ticket="ready"]`);
 		await shows(`[data-rocket-column="merged"] [data-rocket-ticket="merged"]`);

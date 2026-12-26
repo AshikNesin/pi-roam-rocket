@@ -1,4 +1,4 @@
-// Primary sidebar (Home, Inbox, Projects, Board, projects, task list with quick actions) and Settings navigation sidebar.
+// Primary sidebar (Home, Inbox, Projects, projects, task list with quick actions) and Settings navigation sidebar.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
@@ -15,7 +15,6 @@ import {
 	SearchIcon,
 	SettingsIcon,
 	useMe,
-	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import { ago, isMoving, labelOf, nameOf, type Stand, standOf, titleOf } from "../../domain/task-view.ts";
@@ -207,7 +206,6 @@ export function Sidebar({
 					["home", "Home", <HomeIcon key="home" />, 0] as const,
 					["feed", "Inbox", <InboxIcon key="feed" />, waiting] as const,
 					["projects", "Projects", <FolderIcon key="projects" />, 0] as const,
-					["board", "Board", <ViewAgendaIcon key="board" />, 0] as const,
 				].map(([view, label, icon, badge]) => (
 					<button
 						className={

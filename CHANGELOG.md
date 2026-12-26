@@ -1,3 +1,7 @@
+## [2.30.1]
+
+- Board leaves the sidebar now that every project has its own thread board; the older cross-project Board stays reachable from the command palette for as long as legacy tasks remain.
+
 ## [2.30.0]
 
 - Home is a quick start for projects: the composer sends straight to the coordinator of the project picked under it, and opens that project to follow the answer. A place with no projects keeps the stand-alone composer for now.
