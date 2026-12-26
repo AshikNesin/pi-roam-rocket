@@ -1,3 +1,9 @@
+## [2.24.1]
+
+- A place with no projects handles its first one: the add-project picker stays inside the window and opens a typed
+  owner/name on Enter, and a project with standing instructions or open now shows in the sidebar and on Home before its
+  first task.
+
 ## [2.24.0]
 
 - Refactored Rocket into Pi Roam's `src/` plugin layout (`src/domain/`, `src/server/`, `src/web/`, `scripts/draw-diff.mjs`) with strict typing, attempt-scoped server/worker state, React-scoped page contexts, and split domain/server/requests/browser test suites.

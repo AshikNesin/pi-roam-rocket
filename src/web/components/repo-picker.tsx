@@ -85,6 +85,7 @@ export function RepoPicker({
 			pick(options[active].one.name);
 		} else if (event.key === "Enter") {
 			onEnter?.(event);
+			if (event.defaultPrevented) setOpen(false);
 		}
 	};
 
