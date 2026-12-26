@@ -5,11 +5,43 @@ import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RocketAdmin } from "../../contract.ts";
-import { isNewer, LOOK_EVERY, rocketIn, type Source, VERSION, type Way, wayOf } from "../../domain/update.ts";
+import {
+	AUTO_ATTEMPT_KEY,
+	type AutoAttempt,
+	autoAttemptOf,
+	autoAttemptText,
+	isNewer,
+	LOOK_EVERY,
+	rocketIn,
+	type Source,
+	shouldAutoUpdate,
+	type UpdatesBusy,
+	VERSION,
+	type Way,
+	wayOf,
+} from "../../domain/update.ts";
 
 const NONE = {} as const;
-const ADMIN_BASE = ["base"] as const;
+const ADMIN_BASE = [] as const;
 const PLUGIN_SOURCES = ["sources", "updates"] as const;
+
+/** The automatic attempt kept across reloads of this tab, if the browser lets us read it. */
+function readAttempt(): AutoAttempt | undefined {
+	try {
+		return autoAttemptOf(window.sessionStorage.getItem(AUTO_ATTEMPT_KEY));
+	} catch {
+		return undefined;
+	}
+}
+
+/** Keeps the automatic attempt across reloads of this tab, so a stuck update cannot reload in a loop. */
+function keepAttempt(attempt: AutoAttempt): void {
+	try {
+		window.sessionStorage.setItem(AUTO_ATTEMPT_KEY, autoAttemptText(attempt));
+	} catch {
+		// Storage can be unavailable; the ref still prevents retrying within this page.
+	}
+}
 
 export type Updates = {
 	/** Latest released version found; `null` until checked. */
@@ -18,7 +50,7 @@ export type Updates = {
 	readonly newer: string | undefined;
 	readonly way: Way | undefined;
 	readonly automatic: boolean;
-	readonly busy: "looking" | "updating" | undefined;
+	readonly busy: UpdatesBusy;
 	/** Whether the last check could not reach GitHub. */
 	readonly missed: boolean;
 	/** Error from the last update attempt, if any. */
@@ -39,6 +71,8 @@ export function UpdatesProvider({ children }: { readonly children: ReactNode }) 
 	const [stood, setStood] = useState<string | null>(null);
 	const [missed, setMissed] = useState(false);
 	const lookedAt = useRef(0);
+	const attempted = useRef<AutoAttempt | undefined | null>(null);
+	if (attempted.current === null) attempted.current = readAttempt();
 
 	const ready = admin.kind === "ready" && plugins.kind === "ready";
 	const adminPlain = admin.kind === "ready" ? admin.held.plain : undefined;
@@ -65,27 +99,53 @@ export function UpdatesProvider({ children }: { readonly children: ReactNode }) 
 		if (version !== undefined) setOut(version);
 	}, [adminPlain, runLook]);
 
+	const newer = out !== null && isNewer(out, VERSION) ? out : undefined;
 	const { run: runUpdate } = updating;
+	const startUpdate = useCallback(
+		async (version?: string) => {
+			if (controlPlain === undefined || way?.kind !== "press") return;
+			const remember = (outcome: AutoAttempt["outcome"]) => {
+				if (version === undefined) return;
+				attempted.current = { version, outcome };
+				keepAttempt(attempted.current);
+			};
+			setStood(null);
+			remember("running");
+			const done = await runUpdate(async (ctx) => {
+				const checked = (await controlPlain.checkUpdates({}, ctx)) as unknown as readonly Source[];
+				const found = rocketIn(checked)?.update?.result;
+				if (found?.kind === "available")
+					return await controlPlain.update(
+						{ source: way.source as Parameters<typeof controlPlain.update>[0]["source"] },
+						ctx,
+					);
+				if (found?.kind === "blocked") return `It needs Pi Roam ${found.needs}. Update Pi Roam first.`;
+				return found?.why ?? "Pi Roam doesn't see the new version yet. Try again in a few minutes.";
+			});
+			if (done.kind !== "done") {
+				remember("failed");
+				return;
+			}
+			if (typeof done.value === "string") {
+				remember("failed");
+				setStood(done.value);
+				return;
+			}
+			const outcome = (done.value as { sources?: { outcome: { kind: string; why?: string } }[] }).sources?.[0]
+				?.outcome;
+			if (outcome?.kind === "updated" || outcome?.kind === "installed") {
+				remember(outcome.kind === "updated" ? "updated" : "installed");
+				window.location.reload();
+			} else {
+				remember("failed");
+				setStood(outcome?.why ?? "The update didn't go through.");
+			}
+		},
+		[controlPlain, way, runUpdate],
+	);
 	const update = useCallback(async () => {
-		if (controlPlain === undefined || way?.kind !== "press") return;
-		setStood(null);
-		const done = await runUpdate(async (ctx) => {
-			const checked = (await controlPlain.checkUpdates({}, ctx)) as unknown as readonly Source[];
-			const found = rocketIn(checked)?.update?.result;
-			if (found?.kind === "available")
-				return await controlPlain.update(
-					{ source: way.source as Parameters<typeof controlPlain.update>[0]["source"] },
-					ctx,
-				);
-			if (found?.kind === "blocked") return `It needs Pi Roam ${found.needs}. Update Pi Roam first.`;
-			return found?.why ?? "Pi Roam doesn't see the new version yet. Try again in a few minutes.";
-		});
-		if (done.kind !== "done") return;
-		if (typeof done.value === "string") return setStood(done.value);
-		const outcome = (done.value as { sources?: { outcome: { kind: string; why?: string } }[] }).sources?.[0]?.outcome;
-		if (outcome?.kind === "updated" || outcome?.kind === "installed") window.location.reload();
-		else setStood(outcome?.why ?? "The update didn't go through.");
-	}, [controlPlain, way, runUpdate]);
+		await startUpdate(newer);
+	}, [startUpdate, newer]);
 
 	const busy: Updates["busy"] = updating.pending ? "updating" : looking.pending ? "looking" : undefined;
 
@@ -107,11 +167,28 @@ export function UpdatesProvider({ children }: { readonly children: ReactNode }) 
 		};
 	}, [ready]);
 
+	// A newer release that can be installed with a press updates itself once: a failed/blocked/stuck attempt for this
+	// version is remembered above and waits for a newer release or the person's Try again.
+	useEffect(() => {
+		if (newer === undefined) return;
+		if (
+			!shouldAutoUpdate({
+				newer,
+				way,
+				automatic,
+				busy,
+				attempted: attempted.current ?? undefined,
+			})
+		)
+			return;
+		void startUpdate(newer);
+	}, [newer, way, automatic, busy, startUpdate]);
+
 	const value = useMemo<Updates | undefined>(() => {
 		if (!ready) return undefined;
 		return {
 			out,
-			newer: out !== null && isNewer(out, VERSION) ? out : undefined,
+			newer,
 			way,
 			automatic,
 			busy,
@@ -120,7 +197,7 @@ export function UpdatesProvider({ children }: { readonly children: ReactNode }) 
 			look,
 			update,
 		};
-	}, [ready, out, way, automatic, busy, missed, updating.error, stood, look, update]);
+	}, [ready, out, newer, way, automatic, busy, missed, updating.error, stood, look, update]);
 
 	return <UpdatesContext.Provider value={value}>{children}</UpdatesContext.Provider>;
 }

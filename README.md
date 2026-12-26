@@ -123,8 +123,10 @@ The sidebar lists your pinned and recent projects, then the latest threads acros
 
 ## Updates
 
-When a newer Rocket is out, **Update available** shows at the bottom right. Press **Update** to install it. **Settings**
-shows the version you run, with **Check for updates**.
+When a newer Rocket is out and Pi Roam can update it with a press, Rocket updates itself and reloads. This follows Pi
+Roam's automatic update-check setting. If the update fails or is blocked, **Update available** stays at the bottom right
+with **Try again** (and it will not retry the same release by itself). Folder and pinned installs are not updated
+automatically: **Settings** shows the version you run, with **Check for updates** and the command to run.
 
 ## API and MCP
 

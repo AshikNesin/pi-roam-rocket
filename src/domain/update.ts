@@ -68,3 +68,59 @@ export function wayOf(source: Source | undefined): Way {
 		};
 	return { kind: "press", source: source.source };
 }
+
+/** How the last automatic update attempt for a release went. */
+export type AutoAttempt = {
+	readonly version: string;
+	readonly outcome: "running" | "updated" | "installed" | "failed";
+};
+
+/** Where the browser keeps the last automatic update attempt, across reloads of the same tab. */
+export const AUTO_ATTEMPT_KEY = "rocket:auto-update";
+
+/** Reads the remembered automatic update attempt, ignoring absent or malformed browser storage values. */
+export function autoAttemptOf(text: string | null | undefined): AutoAttempt | undefined {
+	if (text === null || text === undefined) return undefined;
+	try {
+		const found = JSON.parse(text) as { readonly version?: unknown; readonly outcome?: unknown };
+		const outcomes: readonly AutoAttempt["outcome"][] = ["running", "updated", "installed", "failed"];
+		if (
+			typeof found?.version === "string" &&
+			typeof found.outcome === "string" &&
+			outcomes.includes(found.outcome as AutoAttempt["outcome"])
+		)
+			return { version: found.version, outcome: found.outcome as AutoAttempt["outcome"] };
+	} catch {
+		// A malformed value is forgotten, as if nothing was attempted.
+	}
+	return undefined;
+}
+
+/** Formats the remembered automatic update attempt for browser storage. */
+export function autoAttemptText(attempt: AutoAttempt): string {
+	return JSON.stringify({ version: attempt.version, outcome: attempt.outcome });
+}
+
+/**
+ * Whether a check's result calls for an automatic update now: the install can be pressed, automatic checks are on, no
+ * other update work is under way, and this release version has not already been tried automatically (a failed,
+ * blocked or stuck update waits for a newer release or a manual Try again).
+ */
+export function shouldAutoUpdate(input: {
+	readonly newer: string | undefined;
+	readonly way: Way | undefined;
+	readonly automatic: boolean;
+	readonly busy: UpdatesBusy;
+	readonly attempted: AutoAttempt | undefined;
+}): boolean {
+	return (
+		input.automatic &&
+		input.busy === undefined &&
+		input.way?.kind === "press" &&
+		input.newer !== undefined &&
+		input.attempted?.version !== input.newer
+	);
+}
+
+/** What the update state is doing now (`undefined`: idle). */
+export type UpdatesBusy = "looking" | "updating" | undefined;

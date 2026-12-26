@@ -3,6 +3,7 @@
 // API page lists the endpoints and makes a key; the palette finds pages and projects, and old task links land on Home.
 
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, ThingsList, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
@@ -298,6 +299,38 @@ it(
 			assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
 		} finally {
 			await rocket.close();
+		}
+	},
+);
+
+it(
+	"shows a newer release in the status bar and Version settings, and leaves a folder install alone",
+	OPTIONS,
+	async () => {
+		const releases = createServer((_request, response) => response.end('{"version":"99.0.0"}'));
+		await new Promise<void>((resolve) => releases.listen(0, "127.0.0.1", resolve));
+		const before = process.env.ROCKET_RELEASE_URL;
+		process.env.ROCKET_RELEASE_URL = `http://127.0.0.1:${(releases.address() as { readonly port: number }).port}/`;
+		const rocket = await openRocket();
+		const { browser } = rocket;
+		const { shows, says, errors } = on(rocket);
+		try {
+			await rocket.open();
+			await browser.click('[data-rocket-nav="settings"]');
+			await shows("[data-rocket-check]");
+			await browser.click("[data-rocket-check]");
+			await shows("[data-rocket-update]");
+			await says("[data-rocket-update]", "99.0.0");
+			await says("[data-rocket-update-now]", "How");
+			await shows("[data-rocket-update-how]");
+			await says("[data-rocket-update-how]", "git pull");
+			await says("[data-rocket-version]", "99.0.0 is out");
+			assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
+		} finally {
+			await rocket.close();
+			if (before === undefined) delete process.env.ROCKET_RELEASE_URL;
+			else process.env.ROCKET_RELEASE_URL = before;
+			await new Promise<void>((resolve) => releases.close(() => resolve()));
 		}
 	},
 );
