@@ -1,8 +1,8 @@
 # Rocket
 
 Rocket is a plugin for [Pi Roam](https://www.npmjs.com/package/@earendil-works/pi-roam) that builds changes to your
-GitHub repositories. You type what you want. One agent builds it and opens a pull request, a second agent reviews it,
-and you merge.
+GitHub repositories. Talk to a **project coordinator** that spins up background threads for real work, or start a
+standalone task with automated review and merge.
 
 [![Rocket demo](docs/demo/poster.jpg)](docs/demo/rocket.mp4)
 
@@ -19,6 +19,52 @@ pi-roam plugin install git:github.com/AshikNesin/pi-roam-rocket --yes
 ```
 
 Open **Rocket** from Pi Roam's app switcher, or go to `/?app=rocket.app`.
+
+## Projects
+
+A **project** is one long-running conversation with a coordinator. Ask it a question and it answers directly; hand it
+work and it starts background **threads** that work in their own copy of the repository and report back in the chat.
+
+<table>
+  <tr>
+    <td width="50%"><b>Projects</b><br><br><img src="docs/screenshots/projects.webp" alt="Projects"></td>
+    <td width="50%"><b>Projects, dark</b><br><br><img src="docs/screenshots/projects-dark.webp" alt="Projects, dark"></td>
+  </tr>
+</table>
+
+1. Open **Projects** and create a project with a name, icon, colour, repositories, instructions, and models. Pin the
+   ones you use most to the sidebar.
+2. Talk to the coordinator. Threads appear as live lines in the chat; click any line to open the thread in the side pane
+   with its **Chat**, **Diff**, **Proof**, and **Reviewer** tabs.
+3. When a thread finishes, one-tap suggestions appear above the composer (open a pull request, push to main, walk
+   through the changes, or merge).
+
+<table>
+  <tr>
+    <td width="50%"><b>Coordinator chat &amp; threads</b><br><br><img src="docs/screenshots/project-chat.webp" alt="Project coordinator chat"></td>
+    <td width="50%"><b>Coordinator chat, dark</b><br><br><img src="docs/screenshots/project-chat-dark.webp" alt="Project coordinator chat, dark"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Thread diff in side pane</b><br><br><img src="docs/screenshots/project-diff.webp" alt="Thread diff in side pane"></td>
+    <td width="50%"><b>Reviewed thread proof &amp; merge</b><br><br><img src="docs/screenshots/project-proof.webp" alt="Reviewed thread proof and merge"></td>
+  </tr>
+</table>
+
+### Workflows, memory and settings
+
+- **Workflows:** Choose **Direct** (changes stay in the thread's copy until you decide), **Pull request** (every change
+  opens a PR with green checks), or **Reviewed** (a second agent reviews each PR for up to 3 rounds, with proof). Fine-tune
+  each switch or choose between **Ask me** and **Merge by itself** in the **Settings** tab.
+- **Memory &amp; Context:** Agents save notes on what future threads should know, and you can read, edit, add, or delete
+  notes and instructions in the **Context** tab (or switch agent note-taking off).
+- **Models:** Pick separate models for the coordinator, threads, and reviewer, and change them at any time.
+
+<table>
+  <tr>
+    <td width="50%"><b>Context &amp; memory</b><br><br><img src="docs/screenshots/project-memory.webp" alt="Project context and memory"></td>
+    <td width="50%"><b>Project settings &amp; workflows</b><br><br><img src="docs/screenshots/project-settings.webp" alt="Project settings and workflows"></td>
+  </tr>
+</table>
 
 ## Build a change
 
@@ -83,6 +129,7 @@ You find out from:
 
 | | |
 | --- | --- |
+| **Projects** | Long-running project coordinators, background threads, memory, and per-project workflows. |
 | **Inbox** | What waits for you, and what is closed. The same requests as Pi Roam's own Inbox. |
 | **Board** | Every task in a column by state. |
 | **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any task or page. `N` starts a new task. |
