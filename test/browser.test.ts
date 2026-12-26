@@ -29,7 +29,7 @@ import {
 	TEST_PLACES,
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
-import { MergeRequest, QuestionRequest, RocketRemote } from "../contract.ts";
+import { MergeRequest, QuestionRequest, RocketRemote } from "../src/contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PR = "https://github.com/acme/shop/pull/7";
@@ -764,7 +764,7 @@ it(
 			// Create a task and move it to ready entirely on the server, without Rocket ever being opened.
 			const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 			const { makeThing } = await import("@earendil-works/pi-roam/v1/server");
-			const { TaskKind } = await import("../contract.ts");
+			const { TaskKind } = await import("../src/contract.ts");
 			const { withTicks } = await import("@earendil-works/pi-roam/v1");
 			const provider = await testModelProvider(server, { workspace: pi, by: page.as, script: ["Ok."] }, context);
 			const model = {
@@ -859,7 +859,7 @@ it(
 
 			// An automation that cannot start (it names no repository) has no task to ask with: Rocket's Inbox says so and counts it.
 			await server.host.root(async (ctx) => {
-				const store = await ctx.get((await import("../factory.ts")).RocketStore, {});
+				const store = await ctx.get((await import("../src/server/store.ts")).RocketStore, {});
 				const when = { every: "day", hours: 1, at: "09:00", zone: "UTC" } as const;
 				const lost = { id: "lost", workspace: PI_WORKSPACE, goal: "Tidy the changelog.", repository: "", model };
 				const never = { enabled: false, nextAt: 0, lastAt: 0, lastTask: "", runs: 0 };
@@ -927,3 +927,114 @@ it("shows the signed-in person's name in the sidebar, however long it is", { ski
 		await page.close(context);
 	}
 });
+
+it(
+	"supports Reviewer tab, Request changes in TaskView, Resume on stopped tasks, Automation editing, and RepoPicker refresh",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await rm(merged, { force: true });
+		const page = await openPage(
+			{ plugins: [ROOT], shipped: [faux, places], builtIn, as: machineOwner, viewport: DESKTOP },
+			context,
+		);
+		try {
+			const { browser, server } = page;
+			const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
+			const remote = async (session: string) => {
+				const client = await server.client({ kind: "worker", session: session as SessionId }, context);
+				return <T>(call: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => client.root(call, context);
+			};
+
+			await page.open("/?app=rocket.app");
+			await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+
+			// 1. RepoPicker offers a live Refresh GitHub list action.
+			await browser.click("[data-rocket-repo]");
+			await shows("[data-rocket-repo-refresh]");
+			await browser.click("[data-rocket-repo-refresh]");
+			await shows(`[data-rocket-option="acme/shop"]`);
+			await browser.click(`[data-rocket-option="acme/shop"]`);
+			await browser.type(
+				"[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea",
+				"Verify end-to-end UX flows.",
+			);
+			await browser.enter();
+			await shows(`[data-rocket-open="working"]:not([data-rocket-session=""])`);
+
+			const builder = await browser.evaluate<string>(
+				`document.querySelector("[data-rocket-open]").dataset.rocketSession`,
+			);
+
+			// 2. While reviewing, the Reviewer tab opens the reviewer's live session.
+			await (await remote(builder))(async (ctx) => (await ctx.get(RocketRemote, {})).done(BUILT, ctx));
+			await shows(`[data-rocket-open="reviewing"]:not([data-rocket-reviewer=""])`);
+			await shows("[data-rocket-reviewer-tab]");
+			await browser.click("[data-rocket-reviewer-tab]");
+			await browser.wait(`location.pathname.endsWith("/reviewer")`);
+			await browser.wait(`document.querySelector("[data-rocket-open]").innerText.includes("You are reviewing")`);
+
+			const reviewer = await browser.evaluate<string>(
+				`document.querySelector("[data-rocket-open]").dataset.rocketReviewer`,
+			);
+			await (await remote(reviewer))(async (ctx) => (await ctx.get(RocketRemote, {})).review(REVIEWED, ctx));
+			await shows(`[data-rocket-open="ready"]`);
+
+			// 3. Request changes directly on the ready task page (without leaving for Inbox).
+			await shows("[data-rocket-task-changes]");
+			await browser.click("[data-rocket-task-changes]");
+			await shows("[data-rocket-task-changes-input]");
+			await browser.type("[data-rocket-task-changes-input]", "Please handle empty payloads.");
+			await browser.click("[data-rocket-task-changes-send]");
+			await shows(`[data-rocket-open="working"]`);
+			await browser.wait(
+				`document.querySelector("[data-rocket-open]").innerText.includes("Please handle empty payloads.")`,
+			);
+
+			// 4. Stop the task, then resume directly from the stopped task's inline reply box.
+			await browser.click("[data-rocket-stop]");
+			await shows(`[data-rocket-open="stopped"]`);
+			await shows(`[data-rocket-note] [data-rocket-reply]`);
+			await browser.type(`[data-rocket-note] [data-rocket-reply]`, "Continue with the fix.");
+			await browser.enter();
+			await shows(`[data-rocket-open="working"]`);
+
+			// 5. Automations: create and then edit an existing automation in place.
+			await browser.click(`[data-rocket-nav="settings"]`);
+			await browser.click(`[data-rocket-nav="automations"]`);
+			await browser.settled("[data-rocket-automation-goal]");
+			await browser.type("[data-rocket-automation-goal]", "Check outdated deps.");
+			await browser.click("[data-rocket-automation-add]");
+			await shows(`[data-rocket-automations="1"] [data-rocket-automation-edit]`);
+			await browser.click("[data-rocket-automation-edit]");
+			await browser.wait(`document.querySelector("[data-rocket-automation-add]").textContent.trim() === "Save"`);
+			await browser.type("[data-rocket-automation-goal]", " Also check lockfile.");
+			await browser.click("[data-rocket-automation-add]");
+			await browser.wait(
+				`document.querySelector("[data-rocket-automations]").textContent.includes("Also check lockfile.")`,
+			);
+			await shows(`[data-rocket-automations="1"]`);
+
+			// 6. Switch back to Pi Roam's default Coding app via the subtle Rocket header dropdown (and verify Palette lists it).
+			await browser.click("[data-rocket-settings-back]");
+			await shows("[data-rocket-search]");
+			await browser.click("[data-rocket-search]");
+			await shows(`[data-rocket-command="app:pi.coding.app"]`);
+			await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+			await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
+			await browser.wait(`document.querySelector("[data-rocket-palette]") === null`);
+
+			await shows("[data-rocket-app-switcher]");
+			await browser.click("[data-rocket-app-switcher]");
+			await shows(`[data-rocket-app-menu] [data-rocket-switch-app="pi.coding.app"]`);
+			await shows(`[data-rocket-app-menu] [data-rocket-switch-app="rocket.app"]`);
+			await browser.click(`[data-rocket-switch-app="pi.coding.app"]`);
+			await browser.wait(`new URLSearchParams(location.search).get("app") === "pi.coding.app"`);
+			await browser.wait(`document.querySelector("[data-rocket-app]") === null`);
+
+			const errors = browser.errors.filter((line) => !line.includes("reads "));
+			assert.equal(errors.length, 0, `the page logged errors: ${errors.join(" | ")}`);
+		} finally {
+			await page.close(context);
+		}
+	},
+);

@@ -1,22 +1,13 @@
 # Credits
 
-## Pi Roam requests and Inbox
+| Plugin / Project | Author | What Rocket adapts | License |
+| --- | --- | --- | --- |
+| [Kanbanestrator](https://x.com/mitsuhiko/status/2136407642918797384) ([post](https://x.com/mitsuhiko/status/2136408457326596357)) | [Armin Ronacher](https://github.com/mitsuhiko) | Pi Roam requests & Inbox model (`Waiting for you` / `Closed` beside request forms) | Inspiration |
+| [pull-request](https://github.com/mgratzer/pi-roam-plugins/tree/main/plugins/pull-request) ([post](https://x.com/mgratzer/status/2135738859988148407)) | [Martin Gratzer](https://github.com/mgratzer) | Pull request status precedence and adaptive GitHub polling (`src/domain/status.ts`) | MIT |
+| [Diffs (`@pierre/diffs`)](https://diffs.com) | [Pierre](https://diffs.com) | Syntax-highlighted pull request diff rendering (`scripts/draw-diff.mjs`) | MIT |
 
-Using Pi Roam's own requests and Inbox as the single place for everything waiting on a person — with Rocket's Inbox
-listing **Waiting for you** and **Closed** beside the request's form — comes from
-[Armin Ronacher](https://github.com/mitsuhiko)'s Kanbanestrator plugin for Pi Roam, shown in
-[this thread](https://x.com/mitsuhiko/status/2136407642918797384) and
-[this post](https://x.com/mitsuhiko/status/2136408457326596357).
-
-## Pull request status
-
-The pull request status on a task's thread and in the sidebar comes from
-[Martin Gratzer](https://github.com/mgratzer)'s
-[pull-request plugin](https://github.com/mgratzer/pi-roam-plugins/tree/main/plugins/pull-request) for Pi Roam, which he
-showed in [this post](https://x.com/mgratzer/status/2135738859988148407). `status.ts` is adapted from it: the order of
-the statuses and the rules for when to ask GitHub again.
-
-It is used under the MIT License:
+<details>
+<summary>MIT License — Martin Gratzer (pull-request plugin)</summary>
 
 ```text
 MIT License
@@ -41,3 +32,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+</details>

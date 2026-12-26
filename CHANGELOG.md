@@ -1,3 +1,13 @@
+## [2.24.0]
+
+- Refactored Rocket into Pi Roam's `src/` plugin layout (`src/domain/`, `src/server/`, `src/web/`, `scripts/draw-diff.mjs`) with strict typing, attempt-scoped server/worker state, React-scoped page contexts, and split domain/server/requests/browser test suites.
+- Added a subtle **Switch app** dropdown on the top-left Rocket header (and matching **Switch app** commands in `⌘K`) so you can jump back to Pi Roam's Coding app or any other installed app without leaving your workspace.
+- Added **Request changes** directly on a ready task's header (alongside **Merge**), **Reply to resume** directly on a stopped task, and a live **Reviewer** tab while a review session is active.
+- Replying to a ready task via the HTTP API or MCP now moves it cleanly back to `working` and settles the open merge request, matching the UI and Inbox.
+- Added **Edit** for existing automations, **Refresh GitHub list** inside the repository picker, inline error feedback on sidebar quick actions, and automatic Inbox selection advance when a waiting request settles.
+- Unified task status and quick-task labels across the command palette and every view, and read Rocket's version directly from `plugin.json`.
+- Replaced `CREDITS.md` with a concise credits table.
+
 ## [2.23.0]
 
 - The sidebar search field is gone. A search icon at the top of the sidebar, `/`, ⌘K or Ctrl+K opens the command palette, including from Settings.

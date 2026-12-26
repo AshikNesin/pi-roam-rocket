@@ -17,7 +17,7 @@ import {
 	TEST_PLACES,
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
-import { TaskKind } from "../../contract.ts";
+import { TaskKind } from "../../src/contract.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.SHOTS ?? join(tmpdir(), "rocket-film");
