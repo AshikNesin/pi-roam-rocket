@@ -898,6 +898,102 @@ it(
 	},
 );
 
+it(
+	"handles a fresh place with no projects: the add-project picker stays in view and a typed project opens and stays",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const page = await openPage(
+			{ plugins: [ROOT], shipped: [faux, places], builtIn, as: machineOwner, viewport: DESKTOP },
+			context,
+		);
+		try {
+			const { browser } = page;
+			const shows = (what: string) => browser.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
+			await page.open("/?app=rocket.app");
+			await browser.settled("[data-rocket-composer] [contenteditable], [data-rocket-composer] textarea");
+			await browser.click(`[data-rocket-tab="projects"]`);
+			await browser.wait(`document.querySelector("[data-rocket-projects]").dataset.rocketProjects === "0"`);
+			await browser.wait(`document.querySelector("nav").innerText.includes("No projects yet.")`);
+			await browser.screenshot(join(SHOTS, "rocket-0a-no-projects.png"));
+
+			// With no projects, adding one still shows its whole list inside the window.
+			await browser.click("[data-rocket-add-project]");
+			await shows(`[data-rocket-option="acme/shop"]`);
+			const fits = await browser.evaluate<boolean>(
+				`(() => {
+					const list = document.querySelector("[data-rocket-options]").getBoundingClientRect();
+					const option = document.querySelector('[data-rocket-option="acme/shop"]');
+					const box = option.getBoundingClientRect();
+					const y = box.top + box.height / 2;
+					return (
+						list.left >= 0 &&
+						list.right <= innerWidth &&
+						list.top >= 0 &&
+						list.bottom <= innerHeight &&
+						option.contains(document.elementFromPoint(box.left + 8, y)) &&
+						option.contains(document.elementFromPoint(box.right - 8, y))
+					);
+				})()`,
+			);
+			assert.equal(fits, true, "the add-project list stays inside the window");
+			await browser.screenshot(join(SHOTS, "rocket-0b-no-projects-picker.png"));
+
+			// A project typed by owner/name opens on Enter, even when GitHub's list has no match.
+			await browser.type("[data-rocket-add-project]", "acme/new-project");
+			await browser.wait(`document.querySelector("[data-rocket-options]").dataset.rocketOptions === "0"`);
+			await browser.enter();
+			await shows(`[data-rocket-project-page="acme/new-project"]`);
+			await browser.wait(`document.querySelector("[data-rocket-options]") === null`);
+			await shows(`[data-rocket-tree="acme/new-project"]`);
+			await browser.wait(`!document.querySelector("nav").innerText.includes("No projects yet.")`);
+			await browser.screenshot(join(SHOTS, "rocket-0c-new-project-page.png"));
+
+			// Its instructions keep it listed after leaving its page, with no threads yet.
+			const rules = `[data-rocket-project-page="acme/new-project"] [data-rocket-instructions="acme/new-project"]`;
+			await browser.click(`[data-rocket-project-page="acme/new-project"] [data-rocket-project-tab="about"]`);
+			await browser.settled(`${rules} textarea`);
+			await browser.type(`${rules} textarea`, "Run npm test.");
+			await browser.settled(`${rules} textarea`);
+			await browser.click(`${rules} [data-rocket-instructions-save]`);
+			await browser.wait(`document.querySelector(${JSON.stringify(rules)}).innerText.includes("Saved")`);
+			await browser.click(`[data-rocket-nav="home"]`);
+			await shows(`[data-rocket-project="acme/new-project"]`);
+			const card = await browser.evaluate<string>(
+				`document.querySelector('[data-rocket-project="acme/new-project"]').innerText`,
+			);
+			assert.ok(card.includes("No threads yet"), card);
+			assert.ok(!/NaN|Infinity/.test(card), card);
+			await browser.screenshot(join(SHOTS, "rocket-0d-first-project-home.png"));
+
+			// On a phone the add-project list still fits the screen.
+			await browser.click(`[data-rocket-tab="projects"]`);
+			await browser.click("[data-rocket-add-project]");
+			await shows(`[data-rocket-option="acme/docs"]`);
+			await browser.size(PHONE);
+			const phoneFits = await browser.evaluate<boolean>(
+				`(() => {
+					const list = document.querySelector("[data-rocket-options]").getBoundingClientRect();
+					const option = document.querySelector('[data-rocket-option="acme/docs"]');
+					const box = option.getBoundingClientRect();
+					const y = box.top + box.height / 2;
+					return (
+						list.left >= 0 &&
+						list.right <= innerWidth &&
+						list.top >= 0 &&
+						list.bottom <= innerHeight &&
+						option.contains(document.elementFromPoint(box.left + 8, y)) &&
+						option.contains(document.elementFromPoint(box.right - 8, y))
+					);
+				})()`,
+			);
+			assert.equal(phoneFits, true, "the add-project list stays inside a phone screen");
+			await browser.screenshot(join(SHOTS, "rocket-0e-no-projects-picker-phone.png"));
+		} finally {
+			await page.close(context);
+		}
+	},
+);
+
 it("shows the signed-in person's name in the sidebar, however long it is", { skip: BROWSER_SKIP }, async () => {
 	const long = "Alexandria Montgomery-Washington of the Northern Workshop";
 	const page = await openPage(

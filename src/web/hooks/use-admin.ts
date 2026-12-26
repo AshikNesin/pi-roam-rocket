@@ -70,6 +70,15 @@ export function useAdmin(): AdminHold {
 	}, [hold]);
 }
 
+/** Repositories that have standing instructions, so they are projects before their first task. */
+export function useSavedProjects(): readonly string[] {
+	const admin = useAdmin();
+	return useMemo(
+		() => (admin.data?.projects ?? []).map((one) => one.repository).filter((name) => name !== ""),
+		[admin.data],
+	);
+}
+
 /** An automation in this workspace whose most recent scheduled/manual run failed to start. */
 export type FailedAutomation = Failure & { readonly goal: string };
 
