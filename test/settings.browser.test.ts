@@ -352,3 +352,54 @@ it("keeps Notifications and Login under Settings, and old links to Home", OPTION
 		await rocket.close();
 	}
 });
+it("saves and clears the global instructions in Settings", OPTIONS, async () => {
+	const rocket = await openRocket();
+	const { browser } = rocket;
+	const { shows, gone, says, errors } = on(rocket);
+	try {
+		await rocket.open("settings");
+		await shows("[data-rocket-global-instructions]");
+		await shows("[data-rocket-global-instructions-text]");
+		assert.equal(
+			await browser.evaluate(`document.querySelector("[data-rocket-global-instructions-text]").value`),
+			"",
+		);
+		await browser.type(
+			"[data-rocket-global-instructions-text]",
+			"Run `npm test` before reporting.\nPrefer small commits.",
+		);
+		await browser.click("[data-rocket-global-instructions-save]");
+		await says("[data-rocket-global-instructions-saved]", "Saved.");
+		await shows("[data-rocket-global-instructions-clear]");
+		await browser.reload();
+		await shows("[data-rocket-global-instructions]");
+		await browser.wait(
+			`document.querySelector("[data-rocket-global-instructions-text]")?.value.includes("Prefer small commits.")`,
+		);
+		await shows("[data-rocket-global-instructions-clear]");
+
+		await browser.click("[data-rocket-global-instructions-clear]");
+		await says("[data-rocket-global-instructions-saved]", "Cleared.");
+		await browser.wait(`document.querySelector("[data-rocket-global-instructions-text]")?.value === ""`);
+		await gone("[data-rocket-global-instructions-clear]");
+		await browser.reload();
+		await shows("[data-rocket-global-instructions]");
+		await browser.wait(`document.querySelector("[data-rocket-global-instructions-text]")?.value === ""`);
+		await gone("[data-rocket-global-instructions-clear]");
+
+		// Over the length limit the save is refused here.
+		await browser.evaluate(`{
+			const field = document.querySelector("[data-rocket-global-instructions-text]");
+			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, "x".repeat(16001));
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		}`);
+		await shows('[data-rocket-global-instructions-count="16001"]');
+		assert.equal(
+			await browser.evaluate(`document.querySelector("[data-rocket-global-instructions-save]").disabled`),
+			true,
+		);
+		assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
+	} finally {
+		await rocket.close();
+	}
+});

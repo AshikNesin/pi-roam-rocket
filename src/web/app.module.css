@@ -1498,6 +1498,53 @@ button.section:hover,
 	min-inline-size: 12rem;
 }
 
+.settingsWrite {
+	display: block;
+	inline-size: 100%;
+	min-block-size: 8rem;
+	padding: 0.5rem 0.625rem;
+	border: 1px solid var(--input);
+	border-radius: 8px;
+	background: var(--semantic-color-background-surface);
+	outline: none;
+	font-size: 0.875rem;
+	line-height: 1.5;
+	resize: vertical;
+}
+
+.settingsWrite:focus {
+	border-color: var(--semantic-color-focus-ring);
+}
+
+.settingsActions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.5rem;
+	margin-block-start: 0.5rem;
+}
+
+.settingsCount,
+.settingsCountOver,
+.savedNote {
+	font-size: 0.8125rem;
+}
+
+.settingsCount {
+	color: var(--faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.settingsCountOver {
+	color: var(--danger);
+	font-variant-numeric: tabular-nums;
+}
+
+.savedNote {
+	color: var(--success);
+}
+
 .itemMain {
 	display: flex;
 	flex-direction: column;

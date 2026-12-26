@@ -22,12 +22,12 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
-import { Checked, Every, FileDiff, PullRead, ToolAnswer } from "./contract.ts";
+import { Checked, Every, FileDiff, INSTRUCTIONS_MAX, PullRead, ToolAnswer } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { rocketPlugin } from "./plugin.ts";
 
-/** The longest instructions a project keeps. */
-export const INSTRUCTIONS_MAX = 16_000;
+/** The longest instructions a project keeps (the same limit as Rocket's global instructions). */
+export { INSTRUCTIONS_MAX };
 /** The most repositories a project names; the first is its primary one. */
 export const REPOSITORIES_MAX = 20;
 /** The most suggestions shown at once. */

@@ -19,6 +19,7 @@ A project has:
 | --- | --- |
 | Name, icon, colour | How you find it. |
 | Instructions | Up to 16,000 characters, given to the coordinator and to every thread. |
+| Global instructions | Owner-wide standing words set in **Settings → General**, given to every project's sessions as their own prompt section. |
 | Models | One for the coordinator, one default for threads (plus reasoning level). |
 | Workflow | How threads work: just do what was asked (the default), or with a pull request, a reviewer and merge rules. |
 | Memory | Notes the project keeps: ones you write, ones the agents save as they learn. |
@@ -414,6 +415,11 @@ project, "Quick tasks", made below the Pi the first time and remembered in the s
 other project. The old per-repository view, which §7 removed, comes back as the Inbox's **All** tab (2.33.0; for
 one release it was its own Library page): every thread across projects grouped by repository, with the ones waiting
 for their person first. The sidebar lists the latest threads under the projects.
+
+**Global instructions (2.34.0).** The owner's standing instructions live in the Pi-wide `rocket.store` (its own
+`global-instructions` table) and are edited in **Settings → General**. A live read model, `rocket.global`, gives a
+project's worker part the text as its own `global_instructions` prompt section, before the project's own instructions;
+a change reaches running sessions at their next request through the same `again` mechanism as project instructions.
 
 ## 8. Spike results
 

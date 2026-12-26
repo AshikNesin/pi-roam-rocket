@@ -3,17 +3,31 @@
 // person), and what a real session's model step spends on its thread.
 
 import assert from "node:assert/strict";
+import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
 import {
+	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type PiRoamPrincipal,
 	ThingsList,
 	uuidv7,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { callAnswer, ids, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
+import {
+	callAnswer,
+	ids,
+	owner as machineOwner,
+	TEST_MODEL_PROVIDER,
+	testHarness,
+	testModelProvider,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { RocketAdmin } from "../src/contract.ts";
 import {
 	type ProjectFields,
 	type ProjectInput,
@@ -24,7 +38,7 @@ import {
 	type ThreadHow,
 	ThreadKind,
 } from "../src/project-contract.ts";
-import { cleanFixtures, type FixtureDirs, prepareFixtures, RocketHarness } from "./harness.ts";
+import { cleanFixtures, type FixtureDirs, prepareFixtures, ROOT, RocketHarness } from "./harness.ts";
 
 process.env.ROCKET_OFFLINE = "1";
 
@@ -423,4 +437,120 @@ it("hears from a real session's model step what it used, and counts it on its th
 	);
 	assert.equal(used.report, "Counted the tests.");
 	assert.ok(used.micros >= 0);
+});
+it("keeps global instructions in the Pi-wide store across restarts, for the owner only", async () => {
+	const read = () =>
+		h.admin(h.owner, async (remote, ctx) => {
+			const watched = await remote.globalInstructions.watch(ctx);
+			const value = watched.value;
+			await watched.stop();
+			return value;
+		});
+	assert.equal(await read(), "");
+	await h.admin(h.owner, (remote, ctx) => remote.setGlobalInstructions({ text: "  Keep it small.  " }, ctx));
+	assert.equal(await read(), "Keep it small.");
+	await h.restart();
+	assert.equal(await read(), "Keep it small.");
+	await assert.rejects(
+		h.admin(h.agent(uuidv7()), (remote, ctx) => remote.setGlobalInstructions({ text: "Nope" }, ctx)),
+	);
+	await assert.rejects(
+		h.admin(h.owner, (remote, ctx) => remote.setGlobalInstructions({ text: "x".repeat(16_001) }, ctx)),
+	);
+	await h.admin(h.owner, (remote, ctx) => remote.setGlobalInstructions({ text: "   " }, ctx));
+	assert.equal(await read(), "");
+	await h.admin(h.owner, (remote, ctx) => remote.setGlobalInstructions({ text: "Again" }, ctx));
+	await h.admin(h.owner, (remote, ctx) => remote.clearGlobalInstructions({}, ctx));
+	assert.equal(await read(), "");
+});
+
+it("adds global instructions to a project session's prompt live, and adds none when empty", async () => {
+	// The test harness expects the shipped faux provider at its own path, outside the plugin folder: copy Rocket beside
+	// a symlinked node_modules, as the upgrade test does.
+	const work = await mkdtemp(join(tmpdir(), "rocket-prompt-"));
+	const plugin = join(work, "plugin");
+	await mkdir(plugin);
+	await symlink(join(ROOT, "node_modules"), join(work, "node_modules"));
+	for (const part of ["src", "scripts", "plugin.json", "package.json"])
+		await cp(join(ROOT, part), join(plugin, part), { recursive: true });
+	const server = await testServer(
+		{ plugins: [plugin], shipped: [TEST_MODEL_PROVIDER, fixtures.places], builtIn: fixtures.builtIn },
+		context,
+	);
+	try {
+		const who = await machineOwner(server, context);
+		const by = { kind: "person", person: who.person, name: who.name } as const;
+		const asOwner = async <T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> =>
+			(await server.client(by, context)).root(fn, context);
+		const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+		const setGlobal = (text: string) =>
+			asOwner((ctx) => ctx.get(RocketAdmin, {}).then((remote) => remote.setGlobalInstructions({ text }, ctx)));
+		const clearGlobal = () =>
+			asOwner((ctx) => ctx.get(RocketAdmin, {}).then((remote) => remote.clearGlobalInstructions({}, ctx)));
+		// A project's settings thing above the worker's session, so Rocket's project part shapes it as a project session.
+		await server.host.root(async (ctx) => {
+			const now = Date.now();
+			await makeThing(
+				await ctx.get(Things, {}),
+				ProjectKind,
+				{
+					workspace: pi,
+					name: "Project settings",
+					input: {
+						icon: "box",
+						color: "gray",
+						instructions: "PROJECT RULE",
+						repositories: [],
+						coordinator: "",
+						problem: "",
+						coordinatorModel: null,
+						threadModel: null,
+						owner: who.person,
+						createdAt: now,
+						activityAt: now,
+						suggestions: [],
+					},
+					by: { kind: "person", person: who.person },
+				},
+				ctx,
+			);
+		}, context);
+		const worker = await testHarness(server, { plugins: [plugin] }, context);
+		const askUntil = async (done: (sections: ReadonlyMap<string, string>) => boolean) => {
+			for (let tries = 0; tries < 100; tries++) {
+				await worker.ask(`Turn ${tries}.`, context);
+				if (done(worker.sections())) return worker.sections();
+				await new Promise((resolve) => setTimeout(resolve, 30));
+			}
+			throw new Error(`the prompt never changed: ${JSON.stringify([...worker.sections()])}`);
+		};
+		try {
+			await worker.ask("No global words yet.", context);
+			assert.equal(worker.sections().has("global_instructions"), false);
+			assert.match(worker.sections().get("project_instructions") ?? "", /PROJECT RULE/);
+
+			await setGlobal("GLOBAL RULE ONE");
+			const first = await askUntil((sections) =>
+				(sections.get("global_instructions") ?? "").includes("GLOBAL RULE ONE"),
+			);
+			assert.match(first.get("global_instructions") ?? "", /owner's standing instructions/i);
+			assert.match(first.get("project_instructions") ?? "", /PROJECT RULE/);
+
+			await setGlobal("GLOBAL RULE TWO");
+			const second = await askUntil((sections) => {
+				const text = sections.get("global_instructions") ?? "";
+				return text.includes("GLOBAL RULE TWO") && !text.includes("GLOBAL RULE ONE");
+			});
+			assert.match(second.get("project_instructions") ?? "", /PROJECT RULE/);
+
+			await clearGlobal();
+			const cleared = await askUntil((sections) => !sections.has("global_instructions"));
+			assert.match(cleared.get("project_instructions") ?? "", /PROJECT RULE/);
+		} finally {
+			await worker.close(context);
+		}
+	} finally {
+		await server.close(context);
+		await rm(work, { recursive: true, force: true });
+	}
 });

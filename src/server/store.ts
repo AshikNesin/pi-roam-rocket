@@ -1,12 +1,15 @@
-// Pi-wide server store (`rocket.store` v8): API keys, Pushover credentials, and the project quick starts go to.
-// (Version 6 also kept automations; a project's schedules are kept on the project now, and the rows version 6 stored
-// are left where they are.) Stored table names and versions stay fixed across upgrades.
+// Pi-wide server store (`rocket.store` v9): API keys, Pushover credentials, the project quick starts go to, and the
+// owner's global instructions. (Version 6 also kept automations; a project's schedules are kept on the project now, and
+// the rows version 6 stored are left where they are.) Stored table names and versions stay fixed across upgrades.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
+	allow,
 	arr,
 	bool,
 	type Ctx,
+	constant,
+	deny,
 	type FacetHost,
 	json,
 	method,
@@ -21,7 +24,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
-import { ApiKey, Scope } from "../contract.ts";
+import { ApiKey, INSTRUCTIONS_MAX, RocketGlobal, Scope } from "../contract.ts";
 import { rocketPlugin } from "../plugin.ts";
 
 /** Stored API key record: metadata visible to the owner plus SHA-256 of the raw token. */
@@ -51,13 +54,21 @@ const QuickTable = rocketPlugin.table("quick", {
 	key: ["id"],
 });
 
+/** The owner's global instructions, one row `global` in their own table. */
+const GlobalInstructions = obj({ text: str() });
+const GlobalInstructionsTable = rocketPlugin.table("global-instructions", {
+	version: 1,
+	columns: { id: str(), data: json(GlobalInstructions, { version: 1 }) },
+	key: ["id"],
+});
+
 const Sent = obj({ ok: bool(), message: str() });
 
 /** API key verification result; `ok: false` for unknown or removed keys. */
 const Verified = obj({ ok: bool(), id: str(), scope: Scope, workspace: str(), owner: str() });
 
 export const RocketStore = rocketPlugin.local("store", {
-	version: 8,
+	version: 9,
 	params: {},
 	members: {
 		keys: arr(ApiKey),
@@ -74,6 +85,10 @@ export const RocketStore = rocketPlugin.local("store", {
 		push: method(obj({ title: str(), message: str() }), Sent),
 		/** The place of the project quick starts go to ("" until one was made), or remembers `space` when given. */
 		quick: method(obj({ space: opt(str()) }), Quick),
+		/** The owner's standing instructions for every project's sessions; "" for none. */
+		globalInstructions: str(),
+		setGlobalInstructions: method(obj({ text: str({ max: INSTRUCTIONS_MAX }) }), nul()),
+		clearGlobalInstructions: method(obj({}), nul()),
 	},
 });
 
@@ -92,10 +107,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const keysTable = self.table(KeysTable);
 		const settingsTable = self.table(SettingsTable);
 		const quickTable = self.table(QuickTable);
+		const instructionsTable = self.table(GlobalInstructionsTable);
 
 		const keys = self.writable<readonly StoredKey[]>([]);
 		const pushover = self.writable<Pushover | null>(null);
 		const quick = self.writable<string>("");
+		const instructions = self.writable<string>("");
 
 		const push = async (title: string, message: string): Promise<Static<typeof Sent>> => {
 			const to = pushover.value;
@@ -125,18 +142,20 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		self.open(
 			async (ctx) => {
-				const [savedKeys, savedSettings, savedQuick] = await self.tx(
+				const [savedKeys, savedSettings, savedQuick, savedInstructions] = await self.tx(
 					async (tx) =>
 						[
 							await tx.page(keysTable, query(KeysTable), 500),
 							await tx.page(settingsTable, query(SettingsTable), 5),
 							await tx.page(quickTable, query(QuickTable), 5),
+							await tx.page(instructionsTable, query(GlobalInstructionsTable), 5),
 						] as const,
 					ctx,
 				);
 				pushover.set(savedSettings.items.find((row) => row.id === "pushover")?.data ?? null);
 				keys.set(savedKeys.items.map((row) => row.data));
 				quick.set(savedQuick.items.find((row) => row.id === "quick")?.data.space ?? "");
+				instructions.set(savedInstructions.items.find((row) => row.id === "global")?.data.text ?? "");
 			},
 			() => {},
 		);
@@ -192,6 +211,23 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				return { space: quick.value };
 			},
+			globalInstructions: self.derive([instructions], ([text]) => text),
+			setGlobalInstructions: async ({ text }, ctx) => {
+				const trimmed = text.trim();
+				if (trimmed === "") {
+					await self.tx((tx) => tx.delete(instructionsTable, { id: "global" }), ctx);
+					instructions.set("");
+					return null;
+				}
+				await self.tx((tx) => tx.put(instructionsTable, { id: "global", data: { text: trimmed } }), ctx);
+				instructions.set(trimmed);
+				return null;
+			},
+			clearGlobalInstructions: async (_args, ctx) => {
+				await self.tx((tx) => tx.delete(instructionsTable, { id: "global" }), ctx);
+				instructions.set("");
+				return null;
+			},
 			verify: async ({ token }, ctx) => {
 				const id = /^rocket_([a-f0-9]{12})_[A-Za-z0-9_-]{20,}$/.exec(token)?.[1];
 				const found = keys.value.find((stored) => stored.key.id === id);
@@ -208,4 +244,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			},
 		};
 	});
+}
+
+/** Serves `RocketGlobal` on `host`: what a session's worker reads of the Pi-wide store. */
+export function serveGlobal(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(
+		RocketGlobal,
+		(_params, _principal, _admitted, self) => {
+			const store = self.get(RocketStore, {});
+			return { globalInstructions: store.globalInstructions };
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({}) : deny("rocket: a session's worker only")),
+		},
+	);
 }
