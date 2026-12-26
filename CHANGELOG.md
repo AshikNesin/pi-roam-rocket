@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- A thread's **Proof** tab is now called **Verification**. Its address (`/proof`) and identifiers are unchanged.
 - **YOLO workflow:** a fourth preset alongside Direct, Pull request and Reviewed. Threads open a pull request with
   proof, a fresh reviewer checks the change against the thread's brief and goal, and once its checks and review pass
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict

@@ -455,6 +455,7 @@ it("reviews a thread, shows its proof, and merges it from its view", OPTIONS, as
 	await browser.enter();
 	await browser.click(`${CHAT} [data-rocket-chip-open]`);
 	await shows(`${PANE} [data-rocket-thread-open="needs"]`);
+	await says(`[data-rocket-thread-tab="proof"]`, "Verification");
 	await browser.click(`[data-rocket-thread-tab="proof"]`);
 	await says(`[data-rocket-proof="reviewer"][data-rocket-proof-pass="false"]`, "Sent back");
 	await says(`[data-rocket-proof="reviewer"] [data-rocket-proof-note]`, "src/login.ts:2");
