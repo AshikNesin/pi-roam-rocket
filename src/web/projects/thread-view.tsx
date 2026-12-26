@@ -14,6 +14,7 @@ import { DiffView } from "../pages/diff.tsx";
 import type { TaskTab } from "../route.ts";
 import type { Task } from "../types.ts";
 import { Conversation } from "./project-conversation.tsx";
+import type { SideRequest } from "./project-side.tsx";
 import { Refused } from "./refused.tsx";
 import { ChangesCount, PullLink, STAND_LABEL, standOf, ThreadMark } from "./thread-parts.tsx";
 import { ThreadProofs } from "./thread-proof.tsx";
@@ -91,6 +92,9 @@ export function ThreadView({
 	shown,
 	show,
 	back,
+	area,
+	onOpenSide,
+	onCloseSide,
 }: {
 	readonly thread: Thread;
 	/** The project's primary repository: a thread names its own only where it is another. */
@@ -99,6 +103,9 @@ export function ThreadView({
 	readonly shown: TaskTab | undefined;
 	readonly show: (tab: TaskTab | undefined) => void;
 	readonly back: () => void;
+	readonly area: string;
+	readonly onOpenSide: (request: SideRequest) => void;
+	readonly onCloseSide: () => void;
 }) {
 	const action = useActionOn(thread.held);
 	const { edit, status, changes, pr, tokens, micros, proof, reviewer, merged, workflow } = thread;
@@ -272,17 +279,23 @@ export function ThreadView({
 			) : tab === "reviewer" ? (
 				<div className={css.reviewer} data-rocket-thread-reviewer-chat="">
 					<Conversation
+						area={area}
 						closed="This review's chat is private to whoever started the thread. Its verdict is under Proof."
 						key={reviewer}
+						onCloseSide={onCloseSide}
+						onOpenSide={onOpenSide}
 						session={reviewer as SessionId}
 					/>
 				</div>
 			) : thread.session !== "" ? (
 				<Conversation
+					area={area}
 					closed={
 						thread.report !== "" ? plain(thread.report) : "This thread's chat is private to whoever started it."
 					}
 					key={thread.session}
+					onCloseSide={onCloseSide}
+					onOpenSide={onOpenSide}
 					session={thread.session as SessionId}
 				/>
 			) : (

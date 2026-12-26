@@ -1,0 +1,28 @@
+/* Layout for a project conversation built directly from Pi Roam's public transcript pieces. */
+
+.conversation {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	block-size: 100%;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+/* Subagents bar above the composer: hidden while empty so it takes no space or flex gap. */
+.dockLine {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	min-inline-size: 0;
+}
+
+.dockLine:not(:has([data-subagents-bar])) {
+	display: none;
+}
+
+.notice {
+	flex: none;
+	padding: 0.375rem 1rem 0;
+}

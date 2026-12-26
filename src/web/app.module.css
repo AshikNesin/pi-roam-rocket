@@ -2706,12 +2706,13 @@
 	background: transparent;
 }
 
-/* With the conversation its only view, the band is no row of its own: only its + stays, at the view's top corner. */
+/* With the conversation its only view, the band is no row of its own: only its + stays, at the view's top corner.
+ * Any other solo group (steps, a file, a terminal) keeps its tab row so its title and close button stay reachable. */
 .task [data-pane-group] {
 	position: relative;
 }
 
-.task [data-pane-tabs][data-pane-solo] {
+.task [data-pane-tabs][data-pane-solo="transcript"] {
 	position: absolute;
 	z-index: 2;
 	inset-block-start: 0.5rem;
@@ -2721,11 +2722,15 @@
 	padding: 0;
 }
 
-.task [data-pane-tabs][data-pane-solo] [class*="tab_bar_tabs"] {
+.task [data-pane-tabs][data-pane-solo="transcript"] [class*="tab_bar_tabs"] {
 	display: none;
 }
 
 .task [data-pane-tabs]::after {
+	border-color: var(--line);
+}
+
+.task [data-pane-tabs][data-pane-solo="transcript"]::after {
 	border-color: transparent;
 }
 
