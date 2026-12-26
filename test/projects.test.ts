@@ -15,7 +15,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, ids, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
 import {
@@ -39,6 +39,7 @@ import {
 	type ThreadFields,
 	ThreadKind,
 } from "../src/project-contract.ts";
+import { ProjectThreads } from "../src/server/project-threads.ts";
 import { cleanFixtures, type FixtureDirs, prepareFixtures, RocketHarness } from "./harness.ts";
 
 process.env.ROCKET_OFFLINE = "1";
@@ -138,7 +139,7 @@ const answers = (session: string) =>
 	h.asServer(async (ctx) => {
 		const control = await ctx.get(SessionControl, { session: session as SessionId });
 		try {
-			return (await control.answer({}, ctx)).answers;
+			return (await control.answer({ entries: 20 }, ctx)).answers;
 		} finally {
 			control.release();
 		}
@@ -241,7 +242,12 @@ it("runs a thread, keeps its changes in its own copy, wakes the coordinator, and
 	// A pressed suggestion goes in as the person, and takes the offers away.
 	await edit(space, ProjectKind, id, (now, _read, ctx) => now.say({ text: offered.suggestions[0]!.prompt }, ctx));
 	assert.deepEqual((await project(space)).suggestions, []);
-	assert.equal((await answers(coordinator)).length > 0, true);
+	const heard = await until(
+		"the pressed prompt's answer",
+		() => answers(coordinator),
+		(all) => all.at(-1)?.text === "Opening it.",
+	);
+	assert.equal(heard.at(-1)?.author?.kind, "person");
 
 	// Written to again, the thread works again and reports its pull request.
 	await edit(space, ThreadKind, thread.id, (now, _read, ctx) => now.reply({ text: "Open a pull request." }, ctx));
@@ -312,6 +318,56 @@ it("takes a thread's last words when it reports nothing, and says when it could 
 	await remote(thread!.session, (now, ctx) => now.heard({ person: false }, ctx));
 	await remote(thread!.session, (now, ctx) => now.ended({ said: "The turn failed (x).", failed: true }, ctx));
 	assert.equal((await threads(space))[0]?.status, "needs");
+});
+
+it("finds a turn's end nobody heard, also after a restart, and tells the coordinator once", async () => {
+	const space = await make({
+		coordinatorModel: await model("Boss", ["Noted.", "Noted twice."]),
+		threadModel: await model("Hand", ["All good."]),
+	});
+	const { coordinator } = await ready(space);
+	const sweep = () => h.asServer(async (ctx) => (await ctx.get(ProjectThreads, {})).sweep({ grace: 0 }, ctx));
+	const thread = await h.asServer(
+		async (ctx) =>
+			(
+				await makeThing(
+					await ctx.get(Things, {}),
+					ThreadKind,
+					{
+						workspace: space,
+						name: "Look",
+						input: { title: "Look", brief: "Look." },
+						by: { kind: "person", person: h.owner.person },
+					},
+					ctx,
+				)
+			).thing,
+	);
+	await until(
+		"the first word",
+		() => answers(coordinator),
+		(all) => all.at(-1)?.text === "Noted.",
+	);
+	await sweep();
+	assert.equal((await threads(space))[0]?.status, "done", "nothing is owed once it is told");
+
+	// Set to work, and the server goes away before the turn's end is heard: here there is none at all.
+	await h.asServer(async (ctx) => {
+		const ref = await ctx.get(ThreadKind.contract, { workspace: space, thing: thread });
+		await withTicks(ref, "ops")!.set({ status: "working" }, ctx);
+		ref.release();
+	});
+	await h.restart();
+	assert.equal((await threads(space))[0]?.status, "working");
+	await sweep();
+	const [found] = await threads(space);
+	assert.deepEqual([found?.status, found?.report], ["needs", "The turn ended without an answer."]);
+	await sweep();
+	await until(
+		"told of it",
+		() => answers(coordinator),
+		(all) => all.at(-1)?.text === "Noted twice.",
+	);
 });
 
 it("words a report, what is offered, and a project's lines", () => {

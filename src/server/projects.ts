@@ -10,16 +10,15 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
 	allow,
+	BACKGROUND_CONTEXT,
 	constant,
 	deny,
 	type FacetHost,
-	int,
 	invalid,
-	method,
-	nul,
-	obj,
+	json,
 	type PersonId,
 	type PiRoamPrincipal,
+	query,
 	type SessionId,
 	sessionOf,
 	str,
@@ -59,6 +58,7 @@ import {
 import { drawDiff } from "./draw-diff.ts";
 import { parsePr, prDiff } from "./github.ts";
 import { threadOpening } from "./project-prompts.ts";
+import { Owed, ProjectThreads } from "./project-threads.ts";
 import { halt, type Root } from "./sessions.ts";
 
 const EMPTY_PROJECT: ProjectFields = {
@@ -127,14 +127,21 @@ function repositoriesOf(given: readonly string[]): string[] {
 const patchFile = (dataDir: string, thread: string) =>
 	join(dataDir, "rocket-threads", `${thread.replace(/[^\w.-]/g, "_")}.patch`);
 
-/** Sends `text` into a session, queued behind a running turn: as Rocket, or as the person who wrote it. */
+/**
+ * Sends `text` into a session, queued behind a running turn: as Rocket, or as the person who wrote it. The same
+ * `requestId` is placed once, however often it is sent.
+ */
 async function send(
 	root: Root,
 	session: string,
 	text: string,
-	from: { readonly person: PersonId; readonly name: string } | { readonly as: string },
-	entry?: { readonly kind: string; readonly data: unknown },
+	how: {
+		readonly from: { readonly person: PersonId; readonly name: string } | { readonly as: string };
+		readonly entry?: { readonly kind: string; readonly data: unknown };
+		readonly requestId?: string;
+	},
 ): Promise<void> {
+	const { from, entry, requestId } = how;
 	const control = await root.get(SessionControl, { session: session as SessionId });
 	try {
 		await control.send(
@@ -145,7 +152,7 @@ async function send(
 						? { kind: "person", person: from.person, name: from.name }
 						: { kind: "plugin", plugin: rocketPlugin.name, name: from.as },
 				...(entry === undefined ? {} : { entry }),
-				requestId: `rocket:${randomUUID()}`,
+				requestId: requestId ?? `rocket:${randomUUID()}`,
 				whenBusy: "followUp",
 			},
 			root,
@@ -353,7 +360,7 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 					if (coordinator === "") throw invalid("args", "rocket: the coordinator is still being set up");
 					const { principal } = ctx;
 					if (principal?.kind !== "person") throw invalid("args", "rocket: a person writes to the coordinator");
-					await runtime.value.host.root((root) => send(root, coordinator, text, principal), ctx);
+					await runtime.value.host.root((root) => send(root, coordinator, text, { from: principal }), ctx);
 					return state.update((now) => ({ ...now, suggestions: [], activityAt: Date.now() }), ctx);
 				},
 				dismiss: (_args, ctx) => state.update((now) => ({ ...now, suggestions: [] }), ctx),
@@ -386,11 +393,17 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 
 	thingServer(host, ThreadKind, {
 		values: [State],
-		implement: ({ thing, self }) => {
+		implement: ({ thing, workspace, self }) => {
 			const state = State.at(self, thing);
 			const runtime = self.registry(ServerRuntime);
-			const change = (given: Partial<ThreadFields>, ctx: Parameters<typeof state.update>[1]) =>
-				state.update((now) => ({ ...now, ...given, updatedAt: Date.now() }), ctx);
+			const threads = self.get(ProjectThreads, {});
+			const change = async (given: Partial<ThreadFields>, ctx: Root) => {
+				await state.update((now) => ({ ...now, ...given, updatedAt: Date.now() }), ctx);
+				if (given.status === "working") await threads.owe({ thread: thing, space: workspace }, ctx);
+				if (given.status === "stopped" || given.status === "resolved")
+					await threads.forgive({ thread: thing, patch: false }, ctx);
+				return null;
+			};
 			return {
 				...members(EMPTY_THREAD, self as never, state.value),
 				diff: async () => {
@@ -402,8 +415,13 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 				reply: async ({ text }, ctx) => {
 					const { session } = state.value.value;
 					if (session === "") throw invalid("args", "rocket: the thread is still being set up");
-					await runtime.value.host.root((root) => send(root, session, text.trim(), { as: "Project" }), ctx);
-					return change({ status: "working", doing: "" }, ctx);
+					// Marked first: a quick answer must find the report owed.
+					await change({ status: "working", doing: "" }, ctx);
+					await runtime.value.host.root(
+						(root) => send(root, session, text.trim(), { from: { as: "Project" } }),
+						ctx,
+					);
+					return null;
 				},
 				stop: async (_args, ctx) => {
 					if (state.value.value.status !== "working") return null;
@@ -468,8 +486,8 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 				if (thread.session !== "") return;
 				try {
 					const session = await makeSession(ctx, workspace, thread.title, thread.owner, thread.model);
-					await held.ops.set({ session }, ctx);
-					await send(ctx, session, threadOpening(thread), { as: "Project" });
+					await held.ops.set({ session, status: "working" }, ctx);
+					await send(ctx, session, threadOpening(thread), { from: { as: "Project" } });
 				} catch (error) {
 					await held.ops.set(
 						{ status: "needs", report: `The thread could not start: ${String((error as Error).message)}` },
@@ -479,30 +497,76 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 			});
 		},
 		deleted: async (thing, ctx) => {
-			await (await ctx.get(ProjectFiles, {})).drop({ thread: thing }, ctx);
+			await (await ctx.get(ProjectThreads, {})).forgive({ thread: thing, patch: true }, ctx);
 		},
 	});
 
-	serveFiles(host);
+	serveThreads(host);
 	serveRemote(host);
 }
 
-/** Threads' kept patches, one file each in the Pi's data directory. */
-const ProjectFiles = rocketPlugin.local("project-files", {
+/** The reports owed, kept over a restart. */
+const OwedTable = rocketPlugin.table("owed-reports", {
 	version: 1,
-	params: {},
-	members: {
-		/** Adds a piece at `at`; the first starts the patch over. Answers why not, "" when it is kept. */
-		add: method(obj({ thread: str(), at: int({ min: 0 }), text: str() }), str()),
-		drop: method(obj({ thread: str() }), nul()),
-	},
+	columns: { id: str(), data: json(Owed, { version: 1 }) },
+	key: ["id"],
 });
 
-function serveFiles(host: FacetHost<PiRoamPrincipal>): void {
-	host.serve(ProjectFiles, (_params, self) => {
+/** How often, and how long after a thread was set to work, one is asked whether its turn ended without our hearing. */
+const SWEEP_MS = 10_000;
+const GRACE_MS = 15_000;
+
+function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(ProjectThreads, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
+		const table = self.table(OwedTable);
+		const owed = new Map<string, Owed>();
+		const settling = new Set<string>();
+		let clock: ReturnType<typeof setInterval> | undefined;
+
+		const settle = async ({ thread, space, since }: Owed, words: string, failed: boolean) => {
+			if (settling.has(thread)) return;
+			settling.add(thread);
+			try {
+				const told = await runtime.value.host.root(
+					(root) =>
+						handOver(root, space as WorkspaceId, thread, words, failed, `rocket:report:${thread}:${since}`),
+					BACKGROUND_CONTEXT,
+				);
+				// Set to work again meanwhile: that turn owes its own report.
+				if (told && owed.get(thread)?.since === since) {
+					owed.delete(thread);
+					await self.tx((tx) => tx.delete(table, { id: thread }), BACKGROUND_CONTEXT);
+				}
+			} finally {
+				settling.delete(thread);
+			}
+		};
+
+		const sweep = async (grace: number) => {
+			for (const one of [...owed.values()]) {
+				if (Date.now() - one.since < grace || settling.has(one.thread)) continue;
+				try {
+					const ended = await runtime.value.host.root((root) => endOf(root, one), BACKGROUND_CONTEXT);
+					if (ended !== undefined) await settle(one, ended.said, ended.failed);
+				} catch {
+					// Its session can't be asked now (its place is archived, its machine away): asked again next time.
+				}
+			}
+		};
+
+		self.open(
+			async (ctx) => {
+				const kept = await self.tx((tx) => tx.page(table, query(OwedTable), 500), ctx);
+				for (const { data } of kept.items) owed.set(data.thread, data);
+				clock = setInterval(() => void sweep(GRACE_MS), SWEEP_MS);
+				clock.unref?.();
+			},
+			() => clearInterval(clock),
+		);
+
 		return {
-			add: async ({ thread, at, text }) => {
+			addPatch: async ({ thread, at, text }) => {
 				const file = patchFile(runtime.value.dataDir, thread);
 				await mkdir(dirname(file), { recursive: true, mode: 0o700 });
 				const had = at === 0 ? "" : await readFile(file, "utf8").catch(() => "");
@@ -511,11 +575,103 @@ function serveFiles(host: FacetHost<PiRoamPrincipal>): void {
 				await writeFile(file, had + text, { mode: 0o600 });
 				return "";
 			},
-			drop: async ({ thread }) => {
-				await rm(patchFile(runtime.value.dataDir, thread), { force: true });
+			owe: async ({ thread, space }, ctx) => {
+				const data = { thread, space, since: Math.max(Date.now(), (owed.get(thread)?.since ?? 0) + 1) };
+				await self.tx((tx) => tx.put(table, { id: thread, data }), ctx);
+				owed.set(thread, data);
+				return null;
+			},
+			settle: async ({ thread, said: words, failed }) => {
+				const one = owed.get(thread);
+				if (one !== undefined) await settle(one, words, failed);
+				return null;
+			},
+			forgive: async ({ thread, patch }, ctx) => {
+				if (owed.delete(thread)) await self.tx((tx) => tx.delete(table, { id: thread }), ctx);
+				if (patch) await rm(patchFile(runtime.value.dataDir, thread), { force: true });
+				return null;
+			},
+			sweep: async ({ grace }) => {
+				await sweep(grace);
 				return null;
 			},
 		};
+	});
+}
+
+/** How the turn of a thread that owes a report ended, as its session tells it; undefined while it works. */
+async function endOf(
+	root: Root,
+	{ thread, space, since }: Owed,
+): Promise<{ said: string; failed: boolean } | undefined> {
+	const { session } = await within(root, ThreadKind, space as WorkspaceId, thread, async (held) => held.fields());
+	if (session === "") return undefined;
+	const control = await root.get(SessionControl, { session: session as SessionId });
+	try {
+		const { state, answers } = await control.answer({ entries: 20 }, root);
+		if (state === "working") return undefined;
+		const last = answers.at(-1);
+		return last !== undefined && last.at >= since
+			? { said: last.text, failed: false }
+			: { said: "The turn ended without an answer.", failed: true };
+	} finally {
+		control.release();
+	}
+}
+
+/**
+ * Hands a thread's turn over: its last words stand in when it reported nothing, what may come next is offered, and the
+ * coordinator is told. Answers whether nothing is owed any more.
+ */
+async function handOver(
+	root: Root,
+	space: WorkspaceId,
+	id: string,
+	words: string,
+	failed: boolean,
+	requestId: string,
+): Promise<boolean> {
+	const thread = await within(root, ThreadKind, space, id, async (held) => {
+		const now = held.fields();
+		if (now.status === "stopped" || now.status === "resolved") return undefined;
+		if (now.status === "working" || failed)
+			await held.ops.set({ status: failed ? "needs" : "done", doing: "", report: words.trim() }, root);
+		return { ...held.fields(), id };
+	});
+	if (thread === undefined) return true;
+	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	if (project === undefined) return true;
+	return within(root, ProjectKind, space, project, async (held) => {
+		const { coordinator, suggestions } = held.fields();
+		// Offered before the coordinator is told: they are there even when its model fails.
+		await held.ops.set(
+			{
+				activityAt: Date.now(),
+				suggestions: mergeSuggestions(
+					suggestionsFor(thread),
+					suggestions.filter((one) => one.thread !== id),
+					SUGGESTIONS_MAX,
+				),
+			},
+			root,
+		);
+		if (coordinator === "") return false;
+		await send(root, coordinator, reportText(thread), {
+			from: { as: "Thread" },
+			requestId,
+			entry: {
+				kind: ReportEntry.kind,
+				data: {
+					thread: id,
+					title: thread.title,
+					status: thread.status,
+					summary: thread.report.slice(0, 4000),
+					changes: thread.changes,
+					pr: thread.pr,
+				},
+			},
+		});
+		return true;
 	});
 }
 
@@ -658,7 +814,10 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 					asServer(ctx, async (root) => {
 						const part = await partOf(root, session);
 						if (part?.role !== "thread") return refused("Only a project's thread reports changes.");
-						const why = await (await root.get(ProjectFiles, {})).add({ thread: part.thread, at, text }, root);
+						const why = await (await root.get(ProjectThreads, {})).addPatch(
+							{ thread: part.thread, at, text },
+							root,
+						);
 						return why === "" ? taken() : refused(why);
 					}),
 
@@ -701,53 +860,10 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 					asServer(ctx, async (root) => {
 						const part = await partOf(root, session);
 						if (part?.role !== "thread") return null;
-						const thread = await within(root, ThreadKind, part.space, part.thread, async (held) => {
-							const now = held.fields();
-							if (now.status === "stopped" || now.status === "resolved") return undefined;
-							// No report this turn: its last words stand in for one.
-							if (now.status === "working" || failed)
-								await held.ops.set(
-									{ status: failed ? "needs" : "done", doing: "", report: words.trim() },
-									root,
-								);
-							return { ...held.fields(), id: part.thread };
-						});
-						if (thread === undefined) return null;
-						const offered = suggestionsFor(thread);
-						await within(root, ProjectKind, part.space, part.project, async (held) => {
-							const project = held.fields();
-							// Offered before the coordinator is told: they are there even when its model fails.
-							await held.ops.set(
-								{
-									activityAt: Date.now(),
-									suggestions: mergeSuggestions(
-										offered,
-										project.suggestions.filter((one) => one.thread !== part.thread),
-										SUGGESTIONS_MAX,
-									),
-								},
-								root,
-							);
-							if (project.coordinator === "") return;
-							await send(
-								root,
-								project.coordinator,
-								reportText(thread),
-								{ as: "Thread" },
-								{
-									kind: ReportEntry.kind,
-									data: {
-										thread: part.thread,
-										title: thread.title,
-										status: thread.status,
-										summary: thread.report.slice(0, 4000),
-										changes: thread.changes,
-										pr: thread.pr,
-									},
-								},
-							);
-						});
-						return null;
+						return (await root.get(ProjectThreads, {})).settle(
+							{ thread: part.thread, said: words, failed },
+							root,
+						);
 					}),
 			};
 		},

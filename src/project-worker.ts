@@ -57,33 +57,44 @@ const call = <T>(context: Context, fn: (remote: Remote, ctx: Ctx<PiRoamPrincipal
 
 const tool = (verb: string) => agentTool(ProjectKind.name, verb);
 
+/** The longest a step of the model waits for the server to hear of it. */
+const TELL_MS = 2_000;
 /** The longest `report` waits for git, in seconds. */
 const GIT_SECONDS = 60;
 
 export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, rocketPlugin.id("project-part"), (self) => {
 		const session = self.registry(WorkerRuntime).value.session;
-		// What the session said last, and its calls to the server in order: a turn's end never overtakes its report.
+		// What the session said last, and its calls to the server in order: a turn's end never overtakes its report. A step's
+		// hooks wait for theirs, since a step's context ends with it, but never longer than `TELL_MS`.
 		let last = "";
 		let told: Promise<unknown> = Promise.resolve();
-		const report = (context: Context, fn: (remote: Remote, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>) => {
+		const report = (
+			context: Context,
+			fn: (remote: Remote, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>,
+		): Promise<unknown> => {
 			told = told.then(() => call(context, fn)).catch(() => {});
+			let timer: ReturnType<typeof setTimeout>;
+			const late = new Promise((resolve) => {
+				timer = setTimeout(resolve, TELL_MS);
+			});
+			return Promise.race([told, late]).finally(() => clearTimeout(timer));
 		};
 
 		const hooks = [
 			hook(GenerationTask, {
-				beforeRequest: ({ messages }, _api, context) => {
+				beforeRequest: async ({ messages }, _api, context) => {
 					const newest = messages.findLast((one) => one.role !== "system");
 					if (newest?.role === "user") {
 						const text =
 							typeof newest.content === "string"
 								? newest.content
 								: newest.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-						report(context, (remote, ctx) => remote.heard({ person: fromPerson(text) }, ctx));
+						await report(context, (remote, ctx) => remote.heard({ person: fromPerson(text) }, ctx));
 					}
 					return undefined;
 				},
-				afterResponse: ({ content, usage }, _api, context) => {
+				afterResponse: async ({ content, usage }, _api, context) => {
 					const text = content
 						.map((part) => (part.type === "text" ? part.text : ""))
 						.join("")
@@ -91,7 +102,7 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 					if (text !== "") last = text;
 					const tokens = usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
 					const doing = doingOf(content).slice(0, 300);
-					report(context, (remote, ctx) =>
+					await report(context, (remote, ctx) =>
 						remote.spent(
 							{
 								tokens: Math.max(0, Math.round(tokens)),
@@ -108,7 +119,7 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 						? `The turn failed (${end.reason}${end.detail !== undefined ? `: ${end.detail}` : ""}).`
 						: last;
 					last = "";
-					report(context, (remote, ctx) => remote.ended({ said: said.slice(-40_000), failed }, ctx));
+					void report(context, (remote, ctx) => remote.ended({ said: said.slice(-40_000), failed }, ctx));
 				},
 			}),
 		];
