@@ -299,6 +299,14 @@ merge steps come over from it in phase 2.) Each thread:
   files since the default branch) and sends the patch, which the Diff tab draws. When the turn ends the server tells the
   coordinator. With no report, the turn's last words stand in for one.
 
+#### Review and merging
+
+Where the workflow says so, the server holds a thread to it rather than trusting the brief: a report of a change is
+refused without a pull request whose checks are green, or without proof. A reviewer, in a session of its own, then
+reads the pull request. What it finds goes back to the thread, at most three times before a person decides. The
+coordinator hears of the thread only when that is over. With "merge by itself" the server merges exactly the commit the
+reviewer passed.
+
 A thread **owes** a report from the message that set it to work until its coordinator is told. That is kept in the
 store: a session's worker can go away the moment its turn ends, and the server may restart, so a sweep every 10 s
 settles any thread whose session went idle unheard. A report is placed once, however often it is sent. At most 8
@@ -324,7 +332,7 @@ A press sends the prompt to the coordinator as the person. The coordinator can p
 | `read_thread({ id })` | Its last reports, proof, and PR state. Not the full transcript. |
 | `tell_thread({ id, text, steer? })` | A message to the builder, queued, or steering a running turn. |
 | `stop_thread({ id })`, `reopen_thread({ id, text })` | Stop work, or reopen a resolved thread with new work. |
-| `merge({ id })` | Merges when the project allows it. Otherwise it raises the merge request (a card) and answers "asked". |
+| `merge_thread({ thread })` | Merges a thread's pull request. The server refuses while its review has not passed and, unless the project merges by itself, in any turn a person did not start: a thread's report can never lead to a merge nobody asked for. |
 | `suggest({ suggestions })` | Up to four prompts to press, in place of those offered now. Also how it asks a question with choices. |
 | `schedule({ brief, kind, when })`, `schedules()`, `unschedule({ id })` | Project automations. |
 | `projects()`, `message_project({ project, text })` | Other projects it may reach (§5.6). |
@@ -335,10 +343,11 @@ A press sends the prompt to the coordinator as the person. The coordinator can p
   written from the notes' titles; its first 2,000 characters are what gets injected.
 - **Injected** as a prompt section in every session of the project: the instructions, then "Project memory (index):
   …", plus a hint to `read` a note before relying on it.
-- **Tools:** `remember({ title, body })`, `read({ id })`, `forget({ id })`, `notes()`. Threads may `remember` too:
-  their notes are marked with the thread.
+- **Tools:** `remember({ title, body })`, `read_note({ note })`, `forget({ note })`. A thread's notes are marked with the
+  thread. A reviewer only reads. An agent can't drop a note its person wrote.
 - **Auto memory off** removes `remember` and `forget` from the agents. You still edit notes in Context.
-- **Every save** posts "Updated project memory" into the coordinator's chat, so nothing is learned silently.
+- **Nothing is learned silently:** the coordinator's own note shows as a line in its chat, and a thread's report names
+  what it noted.
 
 ### 5.5 Things the coordinator does *not* do
 
