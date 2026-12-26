@@ -2315,6 +2315,31 @@ button.section:hover,
 	color: var(--muted);
 }
 
+.homeProjectsEmpty {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.875rem 1rem;
+	border: 1px dashed var(--edge);
+	border-radius: 0.75rem;
+	background: var(--card);
+}
+
+.homeProjectsEmpty strong {
+	font-weight: 600;
+}
+
+.homeProjectsEmpty p {
+	margin: 0.1875rem 0 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.homeProjectsEmpty button {
+	flex: none;
+}
+
 @media (max-width: 720px) {
 	.app {
 		flex-direction: column;
@@ -2372,6 +2397,11 @@ button.section:hover,
 
 	.home {
 		padding-block-start: 2rem;
+	}
+
+	.homeProjectsEmpty {
+		align-items: flex-start;
+		flex-direction: column;
 	}
 
 	.under .where {

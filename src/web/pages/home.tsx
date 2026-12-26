@@ -94,6 +94,21 @@ export function HomePage({
 						) : null}
 					</div>
 				</div>
+			) : projects !== undefined ? (
+				<div className={styles.homeProjectsEmpty} data-rocket-home-projects-empty="">
+					<div>
+						<strong>No projects yet</strong>
+						<p>Make one and say what to build: its coordinator starts threads and tells you how they came out.</p>
+					</div>
+					<button
+						className={styles.primary}
+						data-rocket-home-new-project=""
+						onClick={() => go({ view: "projects", task: null })}
+						type="button"
+					>
+						New project
+					</button>
+				</div>
 			) : null}
 			{tasks.length > 0 ? (
 				<>

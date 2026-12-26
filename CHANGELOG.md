@@ -1,3 +1,7 @@
+## [2.29.1]
+
+- Home says how to make the first project when there are none, with a New project button, instead of showing nothing above a stand-alone composer.
+
 ## [2.29.0]
 
 - Quick-start project chips on Home open a project in one press.

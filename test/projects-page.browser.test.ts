@@ -344,6 +344,23 @@ it("says which projects need their person and which work, on the page and in the
 	}
 });
 
+it("points Home at the first project when there are none", OPTIONS, async () => {
+	const rocket = await openRocket();
+	const { browser } = rocket;
+	const { shows, shot, errors } = on(rocket);
+	try {
+		await rocket.open("home");
+		await shows("[data-rocket-home-projects-empty]");
+		await shot("home-empty");
+		await browser.click("[data-rocket-home-new-project]");
+		await shows("[data-rocket-projects-empty]");
+		await shows("[data-rocket-make-project]");
+		assert.deepEqual(errors(), []);
+	} finally {
+		await rocket.close();
+	}
+});
+
 it("starts a project from Home and folds the sidebar on a phone", OPTIONS, async () => {
 	const rocket = await openRocket();
 	const { browser } = rocket;
