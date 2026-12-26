@@ -442,6 +442,67 @@ it("quick-starts into the project picked on Home", OPTIONS, async () => {
 	}
 });
 
+it("starts a thread of its own from Home with no project, and lists what waits", OPTIONS, async () => {
+	const rocket = await openRocket();
+	const { browser } = rocket;
+	const { shows, shot, errors } = on(rocket);
+	try {
+		// A project with a thread that needs its person: Home lists it under the composer.
+		const distill = await rocket.project("Distill", {
+			icon: "flask",
+			color: "blue",
+			repositories: ["ashiknesin/distill"],
+		});
+		await rocket.thread(
+			distill as never,
+			{ title: "Which port?", brief: "Do it.", repository: "" },
+			{ status: "needs", report: "8080?" },
+		);
+		await rocket.open("home");
+		await shows('[data-rocket-home-waiting="1"]');
+		await shows("[data-rocket-home-wait] ");
+		assert.match(
+			await browser.evaluate(`document.querySelector("[data-rocket-home-wait]").innerText`),
+			/Waiting\s*Which port\?\s*Distill/,
+		);
+
+		// No project picked (the first option once a project exists is that project; pick "No project"), a repository,
+		// and the text starts a thread of its own in the quick project, opened where it lives.
+		await shows("[data-rocket-home-project-pick]");
+		await browser.evaluate(
+			`(() => { const one = document.querySelector("[data-rocket-home-project-pick]"); one.value = ""; one.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+		);
+		await browser.wait(`document.querySelector("[data-rocket-home-quick]")?.dataset.rocketHomeQuick === ""`);
+		await shows("[data-rocket-home-repository]");
+		await browser.settled("[data-rocket-home-composer] [contenteditable]");
+		await shot("home-no-project");
+		await browser.type("[data-rocket-home-composer] [contenteditable]", "Tidy the README.");
+		await browser.type("[data-rocket-home-repository]", "acme/tidy");
+		// Enter in the picker, with no option to pick, hands back to the composer; Enter there sends.
+		await browser.enter();
+		await browser.wait(`document.activeElement?.matches("[data-rocket-home-composer] [contenteditable]") === true`);
+		await browser.enter();
+		await shows("[data-rocket-project-view]");
+		await shows(`${side("Quick tasks")}`);
+		// The thread is open beside its project, with the repository picked.
+		await browser.wait(
+			`document.querySelector("[data-rocket-project-pane]")?.innerText.includes("Tidy the README.") === true`,
+		);
+		await browser.wait(
+			`document.querySelector("[data-rocket-project-pane]")?.innerText.includes("acme/tidy") === true`,
+		);
+		await shot("home-no-project-thread");
+
+		// The waiting row opens its thread in its project.
+		await rocket.open("home");
+		await browser.click("[data-rocket-home-wait]");
+		await browser.wait(`location.pathname.includes("/space/${distill}")`);
+		assert.deepEqual(errors(), []);
+	} finally {
+		await rocket.close();
+	}
+});
+
 it("makes a project with the models picked for its coordinator and its threads", OPTIONS, async () => {
 	const rocket = await openRocket();
 	const { browser } = rocket;

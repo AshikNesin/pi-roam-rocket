@@ -190,7 +190,8 @@ it("serves projects, their threads and stats over HTTP and MCP to an API key", a
 		(await call(`/projects/${shop}/threads`, reader.token, { title: "Nope", brief: "Not yours." })).status,
 		403,
 	);
-	assert.equal((await call(`/projects/${shop}/threads`, writer.token, { title: "", brief: "x" })).status, 400);
+	// A thread needs a brief; its title is the brief's first line when left out.
+	assert.equal((await call(`/projects/${shop}/threads`, writer.token, { title: "x", brief: "" })).status, 400);
 	const started = await call(`/projects/${shop}/threads`, writer.token, {
 		title: "Health check",
 		brief: "Add a /health endpoint.",
@@ -247,6 +248,35 @@ it("serves projects, their threads and stats over HTTP and MCP to an API key", a
 		{ repository: "acme/shop", threads: 1, merged: 0 },
 	);
 
+	// A thread of its own: no project named, so the quick project is made once and reused; one named goes there.
+	assert.equal((await call("/threads", reader.token, { brief: "x" })).status, 403);
+	assert.equal((await call("/threads", writer.token, { brief: " " })).status, 400);
+	const own = await call("/threads", writer.token, {
+		brief: "Tidy the README.\nSay what changed.",
+		repository: "https://github.com/acme/tidy.git",
+	});
+	assert.equal(own.status, 201, JSON.stringify(own.json));
+	assert.deepEqual(
+		[own.json.data.title, own.json.data.repository, own.json.data.projectName, own.json.data.status],
+		["Tidy the README.", "acme/tidy", "Quick tasks", "working"],
+	);
+	const again = await call("/threads", writer.token, { brief: "Second one.", project: shop });
+	assert.deepEqual([again.json.data.project, again.json.data.projectName], [shop, "Shop"]);
+	assert.equal(
+		(await call("/projects", reader.token)).json.data.filter((one: { name: string }) => one.name === "Quick tasks")
+			.length,
+		1,
+	);
+	const every = (await call("/threads", reader.token)).json.data.map((one: { title: string; projectName: string }) => [
+		one.title,
+		one.projectName,
+	]);
+	assert.deepEqual(every, [
+		["Second one.", "Shop"],
+		["Tidy the README.", "Quick tasks"],
+		["Health check", "Shop"],
+	]);
+
 	// MCP over streamable HTTP.
 	const mcp = async (token: string | undefined, method: string, params?: unknown, id: number | null = 1) =>
 		call("/mcp", token, { jsonrpc: "2.0", ...(id === null ? {} : { id }), method, ...(params ? { params } : {}) });
@@ -267,12 +297,15 @@ it("serves projects, their threads and stats over HTTP and MCP to an API key", a
 		"message_project",
 		"list_project_threads",
 		"start_project_thread",
+		"start_thread",
+		"list_threads",
 	]);
 	const tool = async (token: string, name: string, args: unknown = {}) => {
 		const said = (await mcp(token, "tools/call", { name, arguments: args })).json.result;
 		return { failed: said.isError as boolean, text: said.content[0].text as string };
 	};
-	assert.equal(JSON.parse((await tool(reader.token, "list_projects")).text).length, 3);
+	// The quick project is a project like any other.
+	assert.equal(JSON.parse((await tool(reader.token, "list_projects")).text).length, 4);
 	assert.equal((await tool(reader.token, "start_project_thread", { id: shop, title: "x", brief: "y" })).failed, true);
 	assert.match((await tool(writer.token, "start_project_thread", {})).text, /Missing: id, title, brief/);
 	const begun = await tool(writer.token, "start_project_thread", {
@@ -283,8 +316,14 @@ it("serves projects, their threads and stats over HTTP and MCP to an API key", a
 	assert.equal(begun.failed, false, begun.text);
 	assert.equal(JSON.parse(begun.text).title, "From MCP");
 	const counted = await tool(reader.token, "get_stats");
-	assert.equal(JSON.parse(counted.text).threads, 2);
+	assert.equal(JSON.parse(counted.text).threads, 4);
 	assert.equal((await tool(writer.token, "list_project_threads", { id: "nope" })).failed, true);
+	// Without a project, MCP's thread goes to the quick project too; every thread lists with its project.
+	assert.match((await tool(writer.token, "start_thread", {})).text, /Missing: brief/);
+	const viaMcp = await tool(writer.token, "start_thread", { brief: "Via MCP." });
+	assert.equal(viaMcp.failed, false, viaMcp.text);
+	assert.deepEqual([JSON.parse(viaMcp.text).title, JSON.parse(viaMcp.text).projectName], ["Via MCP.", "Quick tasks"]);
+	assert.equal(JSON.parse((await tool(reader.token, "list_threads")).text).length, 5);
 	assert.equal((await mcp(writer.token, "tools/call", { name: "nope" })).json.error.code, -32602);
 
 	await h.admin(h.owner, (remote, ctx) => remote.removeKey({ id: writer.key.id }, ctx));

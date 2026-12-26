@@ -1,6 +1,6 @@
-// Pi-wide server store (`rocket.store` v7): API keys and Pushover credentials. (Version 6 also kept automations; a
-// project's schedules are kept on the project now, and the rows version 6 stored are left where they are.) Stored table
-// names and versions stay fixed across upgrades.
+// Pi-wide server store (`rocket.store` v8): API keys, Pushover credentials, and the project quick starts go to.
+// (Version 6 also kept automations; a project's schedules are kept on the project now, and the rows version 6 stored
+// are left where they are.) Stored table names and versions stay fixed across upgrades.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -12,6 +12,7 @@ import {
 	method,
 	nul,
 	obj,
+	opt,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	query,
@@ -42,13 +43,21 @@ const SettingsTable = rocketPlugin.table("settings", {
 	columns: { id: str(), data: json(Pushover, { version: 1 }) },
 	key: ["id"],
 });
+/** Where quick starts go when no project is named; one row, `quick`, until the first one makes the project. */
+const Quick = obj({ space: str() });
+const QuickTable = rocketPlugin.table("quick", {
+	version: 1,
+	columns: { id: str(), data: json(Quick, { version: 1 }) },
+	key: ["id"],
+});
+
 const Sent = obj({ ok: bool(), message: str() });
 
 /** API key verification result; `ok: false` for unknown or removed keys. */
 const Verified = obj({ ok: bool(), id: str(), scope: Scope, workspace: str(), owner: str() });
 
 export const RocketStore = rocketPlugin.local("store", {
-	version: 7,
+	version: 8,
 	params: {},
 	members: {
 		keys: arr(ApiKey),
@@ -63,6 +72,8 @@ export const RocketStore = rocketPlugin.local("store", {
 		removePushover: method(obj({}), nul()),
 		/** Sends a Pushover notification if configured; never throws. */
 		push: method(obj({ title: str(), message: str() }), Sent),
+		/** The place of the project quick starts go to ("" until one was made), or remembers `space` when given. */
+		quick: method(obj({ space: opt(str()) }), Quick),
 	},
 });
 
@@ -80,9 +91,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(RocketStore, (_params, self) => {
 		const keysTable = self.table(KeysTable);
 		const settingsTable = self.table(SettingsTable);
+		const quickTable = self.table(QuickTable);
 
 		const keys = self.writable<readonly StoredKey[]>([]);
 		const pushover = self.writable<Pushover | null>(null);
+		const quick = self.writable<string>("");
 
 		const push = async (title: string, message: string): Promise<Static<typeof Sent>> => {
 			const to = pushover.value;
@@ -112,16 +125,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		self.open(
 			async (ctx) => {
-				const [savedKeys, savedSettings] = await self.tx(
+				const [savedKeys, savedSettings, savedQuick] = await self.tx(
 					async (tx) =>
 						[
 							await tx.page(keysTable, query(KeysTable), 500),
 							await tx.page(settingsTable, query(SettingsTable), 5),
+							await tx.page(quickTable, query(QuickTable), 5),
 						] as const,
 					ctx,
 				);
 				pushover.set(savedSettings.items.find((row) => row.id === "pushover")?.data ?? null);
 				keys.set(savedKeys.items.map((row) => row.data));
+				quick.set(savedQuick.items.find((row) => row.id === "quick")?.data.space ?? "");
 			},
 			() => {},
 		);
@@ -170,6 +185,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				return null;
 			},
 			push: ({ title, message }) => push(title, message),
+			quick: async ({ space }, ctx) => {
+				if (space !== undefined && space !== quick.value) {
+					await self.tx((tx) => tx.put(quickTable, { id: "quick", data: { space } }), ctx);
+					quick.set(space);
+				}
+				return { space: quick.value };
+			},
 			verify: async ({ token }, ctx) => {
 				const id = /^rocket_([a-f0-9]{12})_[A-Za-z0-9_-]{20,}$/.exec(token)?.[1];
 				const found = keys.value.find((stored) => stored.key.id === id);

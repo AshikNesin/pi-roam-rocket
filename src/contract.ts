@@ -117,7 +117,7 @@ export type Repository = Static<typeof Repository>;
  * the Pi is let in; agents and API keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 8,
+	version: 9,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -153,5 +153,18 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 			obj({ key: ApiKey, token: str() }),
 		),
 		removeKey: method(obj({ id: str() }), nul()),
+		/**
+		 * Starts a thread from Home's quick start: in the project `project` names, else in the quick project ("Quick
+		 * tasks", made the first time). Its title is the text's first line when `title` is left out.
+		 */
+		startThread: method(
+			obj({
+				text: str({ min: 1, max: 40_000 }),
+				repository: opt(str({ max: 300 })),
+				title: opt(str({ max: 200 })),
+				project: opt(str({ max: 200 })),
+			}),
+			obj({ space: str(), thread: str() }),
+		),
 	},
 });

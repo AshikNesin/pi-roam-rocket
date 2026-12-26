@@ -28,6 +28,16 @@ export type AdminPlain = {
 		ctx: Context,
 	) => Promise<{ readonly key: ApiKey; readonly token: string }>;
 	readonly removeKey: (args: { readonly id: string }, ctx: Context) => Promise<null>;
+	/** Starts a thread in the quick project (or the project named), as Home's quick start does. */
+	readonly startThread: (
+		args: {
+			readonly text: string;
+			readonly repository?: string;
+			readonly title?: string;
+			readonly project?: string;
+		},
+		ctx: Context,
+	) => Promise<{ readonly space: string; readonly thread: string }>;
 };
 
 export type AdminHold = {

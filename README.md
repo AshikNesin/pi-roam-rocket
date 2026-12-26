@@ -86,8 +86,9 @@ You find out from:
 
 | | |
 | --- | --- |
-| **Home** | A quick start: pick a project under the composer and send; Rocket opens that project to follow the answer. |
+| **Home** | A quick start: pick a project under the composer and send, and Rocket opens that project to follow the answer. Pick **No project** to start a thread of its own instead, in the repository you pick; it goes to **Quick tasks**, a project Rocket keeps for them. What waits for you is listed right under. |
 | **Inbox** | The threads that need you across projects, and the stopped ones. |
+| **Library** | Every thread across projects, grouped by repository, the ones waiting for you first; a search, a repository and a status narrow it. |
 | **Projects** | Every project as a card: pin, search, sort, archive. |
 | **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any page or project. `N` makes a new project. |
 | **Board** | Each project's thread pane switches between a list and a board of columns by where each thread stands. |
@@ -99,18 +100,24 @@ You find out from:
 
 Schedules, Stats, Appearance, Notifications and Login are under **Settings**, the gear in the sidebar.
 
+The sidebar lists your pinned and recent projects, then the latest threads across all of them.
+
 <table>
   <tr>
     <td width="50%"><b>Home</b><br><br><img src="docs/screenshots/home.webp" alt="Home"></td>
+    <td width="50%"><b>Library</b><br><br><img src="docs/screenshots/library.webp" alt="Library"></td>
+  </tr>
+  <tr>
     <td width="50%"><b>A project's board</b><br><br><img src="docs/screenshots/board.webp" alt="Board"></td>
-  </tr>
-  <tr>
     <td width="50%"><b>Schedules</b><br><br><img src="docs/screenshots/schedules.webp" alt="Schedules"></td>
-    <td width="50%"><b>Stats</b><br><br><img src="docs/screenshots/stats.webp" alt="Stats"></td>
   </tr>
   <tr>
+    <td width="50%"><b>Stats</b><br><br><img src="docs/screenshots/stats.webp" alt="Stats"></td>
     <td width="50%"><b>API</b><br><br><img src="docs/screenshots/api.webp" alt="API"></td>
+  </tr>
+  <tr>
     <td width="50%"><b>Command palette</b><br><br><img src="docs/screenshots/palette.webp" alt="Command palette"></td>
+    <td></td>
   </tr>
 </table>
 
@@ -121,8 +128,8 @@ shows the version you run, with **Check for updates**.
 
 ## API and MCP
 
-Rocket has an HTTP API and an MCP server, so scripts and other agents can make projects, start threads in them, write
-to their coordinators and follow the work. Make a key under **Settings → API**, then see [API and MCP](docs/api.md).
+Rocket has an HTTP API and an MCP server, so scripts and other agents can make projects, start threads (in one, or
+without a project), write to coordinators and follow the work. Make a key under **Settings → API**, then see [API and MCP](docs/api.md).
 
 ## Limits
 

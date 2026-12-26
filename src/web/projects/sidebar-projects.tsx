@@ -17,6 +17,8 @@ import { ProjectIcon } from "./project-icon.tsx";
 import { type MenuAt, type MenuItem, ProjectMenu, pointAt, pressed } from "./project-menu.tsx";
 import { byActivity, type ListedProject, moved, pinnedOf, useListedProjects, usePinned } from "./projects-live.tsx";
 import styles from "./sidebar-projects.module.css";
+import { SidebarThreads } from "./sidebar-threads.tsx";
+import type { Somewhere } from "./thread-counts.tsx";
 import { useProject, useProjects, useProjectsAt, useThreads } from "./use-projects.ts";
 
 /** The most projects shown under Recent. */
@@ -256,11 +258,14 @@ export function SidebarProjects({
 	screen,
 	go,
 	make,
+	rows,
 }: {
 	readonly place: WorkspaceId;
 	readonly screen: Screen;
 	readonly go: Go;
 	readonly make: () => void;
+	/** Every thread with its project, for the latest ones under the projects. */
+	readonly rows: readonly Somewhere[];
 }) {
 	const { projects, watchers } = useListedProjects(useProjects(place));
 	const { pins, toggle, arrange, error } = usePinned();
@@ -322,6 +327,7 @@ export function SidebarProjects({
 					<ul className={styles.rows}>{recent.map((one) => row(one))}</ul>
 				</div>
 			)}
+			<SidebarThreads go={go} rows={rows} screen={screen} />
 			{error === undefined || error === "" ? null : (
 				<div className={styles.error}>
 					<ErrorLine text={error} />

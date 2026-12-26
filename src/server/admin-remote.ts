@@ -1,22 +1,26 @@
-// `RocketAdmin` (`rocket.admin` v8): owner-only control plane for API keys, Pushover notifications, GitHub repository
-// listing, and release checks.
+// `RocketAdmin` (`rocket.admin` v9): owner-only control plane for API keys, Pushover notifications, GitHub repository
+// listing, release checks, and Home's quick start.
 
 import {
 	type Admission,
 	type Admit,
 	allow,
+	BACKGROUND_CONTEXT,
 	constant,
 	deny,
 	type FacetHost,
 	invalid,
 	type PersonId,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
-import { callerKey, OwnerAccess } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, OwnerAccess, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { RocketAdmin } from "../contract.ts";
+import { quickTitle } from "../domain/readable.ts";
 import { RELEASE, versionIn } from "../domain/update.ts";
 import { repositories } from "./github.ts";
-import { RocketStore } from "./store.ts";
+import { startThreadAnywhere } from "./projects.ts";
+import { placeOf, RocketStore } from "./store.ts";
 
 /** Checks the latest published version of Rocket; returns `undefined` when offline or unreachable. */
 async function latestReleaseVersion(): Promise<string | undefined> {
@@ -45,6 +49,7 @@ export function serveAdminRemote(host: FacetHost<PiRoamPrincipal>, apiBase: stri
 		RocketAdmin,
 		(_params, _principal, { person }, self) => {
 			const store = self.get(RocketStore, {});
+			const runtime = self.registry(ServerRuntime);
 			return {
 				keys: store.keys,
 				base: constant(apiBase),
@@ -73,6 +78,25 @@ export function serveAdminRemote(host: FacetHost<PiRoamPrincipal>, apiBase: stri
 				createKey: ({ name, scope, workspace }, ctx) =>
 					store.createKey({ name, scope, workspace, owner: person }, ctx),
 				removeKey: ({ id }, ctx) => store.dropKey({ id }, ctx),
+				startThread: async ({ text, repository, title, project }, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const made = await startThreadAnywhere(
+							root,
+							await placeOf(root, PI_WORKSPACE),
+							{
+								title: title?.trim() || quickTitle(text),
+								brief: text.trim(),
+								...(repository !== undefined && repository.trim() !== ""
+									? { repository: repository.trim() }
+									: {}),
+								...(project !== undefined ? { project } : {}),
+							},
+							person,
+							store,
+							BACKGROUND_CONTEXT,
+						);
+						return { space: made.project, thread: made.id };
+					}, ctx ?? BACKGROUND_CONTEXT),
 			};
 		},
 		{ admit: ownersOnly },

@@ -13,6 +13,16 @@ export function repositoryOf(given: string): string | undefined {
 /** First line of a goal, used as a thread's title and its session's name. */
 export const titleOf = (goal: string): string => goal.trim().split("\n")[0] ?? "";
 
+/** A thread's title from what its person wrote: the first line, cut short at a word; "Quick task" when nothing. */
+export const quickTitle = (text: string): string => {
+	const first = titleOf(text).trim();
+	if (first === "") return "Quick task";
+	if (first.length <= 80) return first;
+	const cut = first.slice(0, 80);
+	const word = cut.lastIndexOf(" ");
+	return `${(word > 40 ? cut.slice(0, word) : cut).trimEnd()}…`;
+};
+
 /** Short repository name (`shop` for `acme/shop`, `Scratch` for `""`). */
 export const nameOf = (repository: string): string =>
 	repository === "" ? "Scratch" : (repository.split("/")[1] ?? repository);

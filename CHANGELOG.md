@@ -1,3 +1,18 @@
+## [2.32.0]
+
+- **A thread without a project.** Home's quick start gains **No project** and a repository picker (your GitHub
+  repositories, as `gh` lists them): the text starts a thread of its own in the repository picked, and Rocket opens it.
+  It goes to **Quick tasks**, a project Rocket makes the first time and keeps (rename it, give it instructions and
+  models like any other). The first line is the title. `POST /threads` and MCP's `start_thread` do the same; `GET
+  /threads` and `list_threads` list every thread with its project.
+- **Home lists what waits for you** under the composer, as Claude Code's Next steps do; a row opens the thread.
+- **Library**: every thread across projects, grouped by repository, the ones waiting for you first; a search, a
+  repository and a status (active, archived, all) narrow it. In the sidebar and ⌘K.
+- **The sidebar lists the latest threads** under the projects, each with where it stands and its project; **All →**
+  goes to the Library.
+- `rocket.store` is v8 (it remembers the quick project) and `rocket.admin` v9 (Home's quick start); what earlier
+  releases stored is left where it is.
+
 ## [2.31.0]
 
 - **Rocket's own tasks are gone.** A project's threads do their work: Home starts projects (2.30.0), schedules start

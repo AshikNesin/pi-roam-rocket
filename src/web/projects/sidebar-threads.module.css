@@ -1,0 +1,109 @@
+/* The sidebar's latest threads: rows of the same height, type and hover as the projects above them. */
+
+.heading {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	min-block-size: 1.75rem;
+	margin-block-start: 0.375rem;
+	padding-inline: 0.5rem 0.25rem;
+	color: var(--faint);
+}
+
+.heading h2 {
+	flex: 1;
+	margin: 0;
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+.all {
+	padding: 0.125rem 0.375rem;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--faint);
+	font: inherit;
+	font-size: 0.75rem;
+	cursor: pointer;
+}
+
+.all:hover,
+.all:focus-visible {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.all:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+.rows {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.row {
+	position: relative;
+	border-radius: 8px;
+}
+
+.row:hover,
+.row[data-open] {
+	background: var(--hover);
+}
+
+.row[data-open] {
+	background: var(--active);
+}
+
+.main {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	inline-size: 100%;
+	min-block-size: 2rem;
+	padding: 0.3125rem 0.5rem 0.3125rem 0.375rem;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	font-size: 0.875rem;
+	text-align: start;
+	user-select: none;
+	cursor: pointer;
+}
+
+.main:hover,
+.row[data-open] .main {
+	color: var(--fg);
+}
+
+.main:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+.title {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.project {
+	flex: none;
+	max-inline-size: 40%;
+	overflow: hidden;
+	color: var(--faint);
+	font-size: 0.75rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

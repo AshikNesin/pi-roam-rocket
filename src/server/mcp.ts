@@ -8,7 +8,9 @@ export type Operation =
 	| "projects.create"
 	| "projects.message"
 	| "projects.threads.list"
-	| "projects.threads.start";
+	| "projects.threads.start"
+	| "threads.list"
+	| "threads.start";
 
 type Shape = Readonly<Record<string, { readonly type: "string" | "boolean"; readonly description: string }>>;
 type Tool = {
@@ -83,6 +85,31 @@ export const TOOLS: readonly Tool[] = [
 		},
 		required: ["id", "title", "brief"],
 	},
+	{
+		name: "start_thread",
+		does: "threads.start",
+		scope: "write",
+		description:
+			"Starts a background thread without a project of its own: it goes to the quick project, made the first time. Name a project to start it there instead.",
+		properties: {
+			brief: {
+				type: "string",
+				description: "What to do, self-contained. Its first line is the title when none is given.",
+			},
+			title: { type: "string", description: "Short title for the thread; the brief's first line when left out." },
+			repository: { type: "string", description: "Optional owner/name repository to work in." },
+			project: { type: "string", description: "Optional project's id, as list_projects gives it." },
+		},
+		required: ["brief"],
+	},
+	{
+		name: "list_threads",
+		does: "threads.list",
+		scope: "read",
+		description: "Lists threads across every project, newest first, each with its project.",
+		properties: {},
+		required: [],
+	},
 ];
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -121,7 +148,7 @@ export async function answerMcp(
 				capabilities: { tools: {} },
 				serverInfo: { name: "rocket", title: "Rocket", version },
 				instructions:
-					"Rocket runs projects, each one a coordinator you talk to. List projects, start a thread in one with a self-contained brief, write to its coordinator, and read a project's threads to follow what became of the work.",
+					"Rocket runs projects, each one a coordinator you talk to. List projects, start a thread with a self-contained brief (in a project, or in the quick project when none is named), write to a coordinator, and read threads to follow what became of the work.",
 			});
 		case "ping":
 			return done({});

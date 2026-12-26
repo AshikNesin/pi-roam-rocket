@@ -1,4 +1,5 @@
-// Primary sidebar (Home, Inbox, Library, Projects, then the projects themselves) and Settings navigation sidebar.
+// Primary sidebar (Home, Inbox, Library, Projects, then the projects and the latest threads) and Settings navigation
+// sidebar.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
@@ -18,6 +19,7 @@ import { useEffect, useState } from "react";
 import styles from "../app.module.css";
 import type { SwitchableApp } from "../hooks/use-apps.ts";
 import { SidebarProjects } from "../projects/sidebar-projects.tsx";
+import type { Somewhere } from "../projects/thread-counts.tsx";
 import { type Go, type Screen, SETTINGS_GROUPS, settingsLabel } from "../route.ts";
 import { AppSwitcher } from "./app-switcher.tsx";
 
@@ -42,9 +44,12 @@ export function Sidebar({
 	searchKeys,
 	place,
 	makeProject,
+	rows,
 }: {
 	readonly place: WorkspaceId;
 	readonly makeProject: () => void;
+	/** Every thread with its project; the latest ones show under the projects. */
+	readonly rows: readonly Somewhere[];
 	readonly apps: readonly SwitchableApp[];
 	/** How many threads need their person, on the Inbox. */
 	readonly waiting: number;
@@ -127,7 +132,7 @@ export function Sidebar({
 			</div>
 
 			<div className={styles.sideMore} id="rocket-side-more">
-				<SidebarProjects go={go} make={makeProject} place={place} screen={screen} />
+				<SidebarProjects go={go} make={makeProject} place={place} rows={rows} screen={screen} />
 			</div>
 
 			<div className={styles.sideFoot}>

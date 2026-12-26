@@ -1,4 +1,5 @@
-// Rocket's HTTP v1 API and MCP endpoint (`/x/rocket/v1/*`): projects, their threads, stats, to an API key.
+// Rocket's HTTP v1 API and MCP endpoint (`/x/rocket/v1/*`): projects, threads (in one, or the quick project), stats,
+// to an API key.
 
 import {
 	type Context,
@@ -10,6 +11,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Http, type HttpRequest, type HttpResponse, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { quickTitle } from "../domain/readable.ts";
 import { statsOf } from "../domain/stats.ts";
 import { VERSION } from "../domain/update.ts";
 import { rocketPlugin } from "../plugin.ts";
@@ -18,8 +20,9 @@ import {
 	createProject,
 	listProjects,
 	listProjectThreads,
+	listThreads,
 	messageProjectCoordinator,
-	startProjectThread,
+	startThreadAnywhere,
 	threadStats,
 } from "./projects.ts";
 import { placeOf, RocketStore } from "./store.ts";
@@ -28,6 +31,8 @@ import { placeOf, RocketStore } from "./store.ts";
 const ENDPOINTS = [
 	["POST", "/mcp", "read"],
 	["GET", "/stats", "read"],
+	["GET", "/threads", "read"],
+	["POST", "/threads", "write"],
 	["GET", "/projects", "read"],
 	["POST", "/projects", "write"],
 	["POST", "/projects/:id/message", "write"],
@@ -123,30 +128,41 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 							return messageProjectCoordinator(root, id as WorkspaceId, text(args.text), key.owner as PersonId);
 						}
 						case "projects.threads.list": {
-							if (id === "") throw invalid("args", "rocket: give project id");
+							// No project named: every project's threads.
+							if (id === "") return listThreads(root, workspace);
 							return listProjectThreads(root, id as WorkspaceId);
 						}
-						case "projects.threads.start": {
-							const title = text(args.title).trim();
+						case "projects.threads.start":
+						case "threads.start": {
 							const brief = text(args.brief).trim();
-							if (id === "" || title === "" || brief === "")
-								throw invalid("args", "rocket: give { title, brief }");
+							if (brief === "") throw invalid("args", "rocket: give { brief }");
+							const title = text(args.title).trim() || quickTitle(brief);
 							const repositories = Array.isArray(args.repositories)
 								? args.repositories.filter((r): r is string => typeof r === "string")
 								: undefined;
-							return startProjectThread(
+							return startThreadAnywhere(
 								root,
-								id as WorkspaceId,
+								workspace,
 								{
 									title,
 									brief,
 									...(args.type === "research" ? { type: "research" } : {}),
 									...(typeof args.repository === "string" ? { repository: args.repository } : {}),
 									...(repositories !== undefined ? { repositories } : {}),
+									// REST names the project in its path; MCP's tools and Home's quick start in `project`.
+									...(typeof args.project === "string" && args.project.trim() !== ""
+										? { project: args.project.trim() }
+										: id !== ""
+											? { project: id }
+											: {}),
 								},
 								key.owner as PersonId,
+								store,
+								ctx,
 							);
 						}
+						case "threads.list":
+							return listThreads(root, workspace);
 					}
 				}, ctx);
 
@@ -164,6 +180,10 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 				switch (route) {
 					case "GET /stats":
 						return jsonAnswer(200, { data: await run("stats", {}) });
+					case "GET /threads":
+						return jsonAnswer(200, { data: await run("threads.list", {}) });
+					case "POST /threads":
+						return jsonAnswer(201, { data: await run("threads.start", sent) });
 					case "GET /projects":
 						return jsonAnswer(200, { data: await run("projects.list", sent) });
 					case "POST /projects":

@@ -1,12 +1,67 @@
-// Rocket's Library: every thread of every project, grouped by repository. (Placeholder grouping until the full page
-// lands: filters, search and status follow.)
+// Rocket's Library: every thread of every project, grouped by repository, the ones waiting for their person first.
+// A search, a repository and a status narrow it. A row opens the thread in its project.
 
-import { useMemo } from "react";
+import { SearchIcon } from "@earendil-works/pi-roam/v1/web";
+import { useMemo, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
-import { ago } from "../../domain/readable.ts";
-import styles from "../inbox.module.css";
+import { ago, nameOf } from "../../domain/readable.ts";
 import type { Somewhere } from "../projects/thread-counts.tsx";
+import { STAND_LABEL, standOf, ThreadMark } from "../projects/thread-parts.tsx";
+import type { Thread } from "../projects/use-projects.ts";
 import type { Go } from "../route.ts";
+import styles from "./library.module.css";
+
+type Status = "active" | "archived" | "all";
+const STATUSES = [
+	["active", "Active"],
+	["archived", "Archived"],
+	["all", "All"],
+] as const;
+const ARCHIVED: ReadonlySet<string> = new Set(["stopped", "resolved"]);
+/** Sections with no repository of their own. */
+const NO_REPOSITORY = "";
+
+/** The repository a thread is read under: its own, else the first extra one, else none. */
+const repositoryOf = (thread: Thread): string => thread.repository || thread.repositories[0] || "";
+
+const matches = (text: string, typed: string) => text.toLowerCase().includes(typed.trim().toLowerCase());
+
+function Row({ go, one }: { readonly go: Go; readonly one: Somewhere }) {
+	const { space, name, thread } = one;
+	const stand = standOf(thread);
+	const line = threadLine(thread).split("\n")[0] ?? "";
+	return (
+		<li>
+			<button
+				className={styles.row}
+				data-rocket-library-row={thread.id}
+				onClick={() => go({ view: "projects", space, thread: thread.id })}
+				type="button"
+			>
+				<ThreadMark stand={stand} />
+				<span className={styles.rowBody}>
+					<span className={styles.rowTop}>
+						<span className={styles.rowTitle}>{thread.title}</span>
+						<span className={styles.rowStand} data-stand={stand}>
+							{STAND_LABEL[stand]}
+						</span>
+					</span>
+					<span className={styles.rowMeta}>
+						<span className={styles.rowProject}>{name}</span>
+						<span>·</span>
+						<span>{ago(thread.updatedAt)}</span>
+						{line !== "" && stand !== "needs" ? (
+							<>
+								<span>·</span>
+								<span className={styles.rowLine}>{line}</span>
+							</>
+						) : null}
+					</span>
+				</span>
+			</button>
+		</li>
+	);
+}
 
 export function LibraryPage({
 	go,
@@ -16,53 +71,132 @@ export function LibraryPage({
 	/** Every thread with its project; `undefined` while they load. */
 	readonly rows: readonly Somewhere[] | undefined;
 }) {
+	const [typed, setTyped] = useState("");
+	const [repository, setRepository] = useState("all");
+	const [status, setStatus] = useState<Status>("active");
+
+	const repositories = useMemo(
+		() =>
+			[...new Set((rows ?? []).map((one) => repositoryOf(one.thread)).filter((one) => one !== ""))].sort((a, b) =>
+				a.localeCompare(b),
+			),
+		[rows],
+	);
+	const shown = useMemo(
+		() =>
+			(rows ?? [])
+				.filter(({ thread }) => status === "all" || (status === "archived") === ARCHIVED.has(thread.status))
+				.filter(({ thread }) => repository === "all" || repositoryOf(thread) === repository)
+				.filter(
+					({ name, thread }) =>
+						typed.trim() === "" || matches(`${thread.title} ${thread.brief} ${name} ${thread.report}`, typed),
+				)
+				.sort((a, b) => b.thread.updatedAt - a.thread.updatedAt),
+		[rows, status, repository, typed],
+	);
+	const waiting = shown.filter(({ thread }) => thread.status === "needs");
 	const groups = useMemo(() => {
 		const by = new Map<string, Somewhere[]>();
-		for (const one of rows ?? []) {
-			const repository = one.thread.repository || one.thread.repositories[0] || "No repository";
-			by.set(repository, [...(by.get(repository) ?? []), one]);
+		for (const one of shown) {
+			const key = repositoryOf(one.thread);
+			by.set(key, [...(by.get(key) ?? []), one]);
 		}
-		return [...by].sort(([a], [b]) => a.localeCompare(b));
-	}, [rows]);
+		// The repository last worked in comes first; the one with no repository last.
+		return [...by].sort(([a], [b]) => {
+			if (a === NO_REPOSITORY) return 1;
+			if (b === NO_REPOSITORY) return -1;
+			return 0;
+		});
+	}, [shown]);
+
 	return (
-		<div className={`${styles.page} ${styles.pageSingle}`} data-rocket-library="">
-			<section className={styles.listPane}>
-				<header className={styles.header}>
-					<h1 className={styles.title}>Library</h1>
-				</header>
-				{rows === undefined ? (
-					<p className={styles.empty}>Loading…</p>
-				) : groups.length === 0 ? (
-					<p className={styles.empty} data-rocket-library-empty="">
-						No threads yet.
-					</p>
-				) : (
-					groups.map(([repository, ones]) => (
-						<section key={repository}>
-							<h2 className={styles.title}>{repository}</h2>
-							<ul className={styles.list} data-rocket-library-repository={repository}>
-								{ones.map(({ space, name, thread }) => (
-									<li key={thread.id}>
-										<button
-											className={styles.row}
-											data-rocket-library-row={thread.id}
-											onClick={() => go({ view: "projects", space, thread: thread.id })}
-											type="button"
-										>
-											<span className={styles.rowTop}>
-												<span className={styles.rowSource}>{name}</span>
-												<span className={styles.rowAge}>{ago(thread.updatedAt)}</span>
-											</span>
-											<span className={styles.rowTitle}>{thread.title}</span>
-											<span className={styles.rowOutcome}>{threadLine(thread)}</span>
-										</button>
-									</li>
+		<div className={styles.page} data-rocket-library="">
+			<header className={styles.header}>
+				<h1 className={styles.title}>Library</h1>
+				<p className={styles.lede}>Every thread of every project, by repository.</p>
+				<div className={styles.toolbar}>
+					<label className={styles.search}>
+						<SearchIcon />
+						<input
+							aria-label="Search threads"
+							data-rocket-library-search=""
+							onChange={(event) => setTyped(event.currentTarget.value)}
+							placeholder="Search threads"
+							value={typed}
+						/>
+					</label>
+					<label className={styles.field}>
+						<span>Repository</span>
+						<select
+							aria-label="Repository"
+							data-rocket-library-repository=""
+							onChange={(event) => setRepository(event.currentTarget.value)}
+							value={repository}
+						>
+							<option value="all">All</option>
+							{repositories.map((one) => (
+								<option key={one} value={one}>
+									{nameOf(one)}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className={styles.field}>
+						<span>Status</span>
+						<select
+							aria-label="Status"
+							data-rocket-library-status=""
+							onChange={(event) => setStatus(event.currentTarget.value as Status)}
+							value={status}
+						>
+							{STATUSES.map(([one, label]) => (
+								<option key={one} value={one}>
+									{label}
+								</option>
+							))}
+						</select>
+					</label>
+				</div>
+			</header>
+
+			{rows === undefined ? (
+				<p className={styles.empty}>Loading…</p>
+			) : shown.length === 0 ? (
+				<p className={styles.empty} data-rocket-library-empty="">
+					{rows.length === 0 ? "No threads yet." : "Nothing matches."}
+				</p>
+			) : (
+				<>
+					{waiting.length === 0 ? null : (
+						<section className={styles.group} data-rocket-library-waiting={waiting.length}>
+							<h2 className={styles.groupHead}>Waiting for you</h2>
+							<ul className={styles.rows}>
+								{waiting.map((one) => (
+									<Row go={go} key={one.thread.id} one={one} />
 								))}
 							</ul>
 						</section>
-					))
-				)}
-			</section>
+					)}
+					{groups.map(([key, ones]) => (
+						<section className={styles.group} data-rocket-library-repo={key} key={key}>
+							<h2 className={styles.groupHead}>
+								<span className={styles.groupName}>
+									{key === NO_REPOSITORY ? "No repository" : nameOf(key)}
+								</span>
+								{key === NO_REPOSITORY ? null : <span className={styles.groupRepo}>{key}</span>}
+								<span className={styles.groupCount}>
+									{ones.length} {ones.length === 1 ? "thread" : "threads"}
+								</span>
+							</h2>
+							<ul className={styles.rows}>
+								{ones.map((one) => (
+									<Row go={go} key={one.thread.id} one={one} />
+								))}
+							</ul>
+						</section>
+					))}
+				</>
+			)}
 		</div>
 	);
 }

@@ -2340,6 +2340,57 @@ button.section:hover,
 	flex: none;
 }
 
+/* What waits for the person, under the quick start. */
+.homeWaiting {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	margin: 0;
+	margin-block-start: 1rem;
+	padding: 0;
+	list-style: none;
+}
+
+.homeWait {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	inline-size: 100%;
+	padding: 0.5rem 0.75rem;
+	border: 0;
+	border-radius: 0.5rem;
+	background: none;
+	color: var(--muted);
+	font-size: 0.875rem;
+	text-align: start;
+	transition: background-color 0.12s ease;
+}
+
+.homeWait:hover,
+.homeWait:focus-visible {
+	background: var(--hover);
+}
+
+.homeWaitLabel {
+	flex: none;
+	color: var(--warning);
+	font-weight: 600;
+}
+
+.homeWaitTitle {
+	overflow: hidden;
+	color: var(--fg);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.homeWaitProject {
+	flex: none;
+	margin-inline-start: auto;
+	color: var(--faint);
+	font-size: 0.75rem;
+}
+
 @media (max-width: 720px) {
 	.app {
 		flex-direction: column;

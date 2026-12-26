@@ -16,7 +16,9 @@ curl https://your-pi.example/x/rocket/v1/projects \
 | `POST /projects` | write | Makes a project: `{ name, repository?, repositories?, instructions? }`. |
 | `POST /projects/:id/message` | write | Writes `{ text }` to a project's coordinator. |
 | `GET /projects/:id/threads` | read | A project's threads, newest first: title, status, report, changes, pull request. |
-| `POST /projects/:id/threads` | write | Starts a thread: `{ title, brief, type?, repository?, repositories? }`. |
+| `POST /projects/:id/threads` | write | Starts a thread: `{ title, brief, type?, repository?, repositories? }`. Its title is the brief's first line when left out. |
+| `GET /threads` | read | Every thread across projects, newest first, each with its `project` and `projectName`. |
+| `POST /threads` | write | Starts a thread of its own: `{ brief, title?, repository?, project? }`. Without a `project` it goes to the quick project ("Quick tasks"), made the first time. |
 | `GET /stats` | read | What Rocket did and spent, counted from every project's threads. |
 | `POST /mcp` | read | The MCP server, below. |
 
@@ -34,4 +36,5 @@ claude mcp add --transport http rocket https://your-pi.example/x/rocket/v1/mcp \
 ```
 
 Tools: `list_projects`, `create_project`, `message_project`, `list_project_threads`, `start_project_thread`,
-`get_stats`. A key that only reads gets the tools that only read.
+`start_thread` (no project needed: the quick project), `list_threads`, `get_stats`. A key that only reads gets the
+tools that only read.

@@ -12,6 +12,7 @@ import {
 	allow,
 	arr,
 	BACKGROUND_CONTEXT,
+	type Context,
 	constant,
 	deny,
 	evolveTable,
@@ -390,6 +391,70 @@ export async function startProjectThread(
 	return within(root, ThreadKind, space, made.thing as string, async (held) =>
 		rowOf(made.thing as string, held.fields()),
 	);
+}
+
+/** What `startThreadAnywhere` needs of the store: where quick starts go, remembered. */
+export type QuickStore = {
+	quick(args: { readonly space?: string }, ctx: Context): Promise<{ readonly space: string }>;
+};
+
+export const QUICK_NAME = "Quick tasks";
+
+/**
+ * The project quick starts go to when none is named: "Quick tasks" below `place`, made the first time and remembered in
+ * the store. A remembered project that is gone (archived or removed) is made anew.
+ */
+export async function quickProject(
+	root: Root,
+	place: WorkspaceId,
+	owner: PersonId,
+	store: QuickStore,
+	ctx: Context,
+): Promise<WorkspaceId> {
+	const known = (await store.quick({}, ctx)).space;
+	if (known !== "" && (await listProjects(root, place)).some((one) => one.space === known))
+		return known as WorkspaceId;
+	const made = await createProject(root, place, QUICK_NAME, {}, owner);
+	await store.quick({ space: made.space }, ctx);
+	return made.space;
+}
+
+/** A thread with the project it is in, as every-project listings give it. */
+export type ThreadAnywhere = ThreadRow & { readonly project: WorkspaceId; readonly projectName: string };
+
+/** Every thread below `place` (or the Pi), the last to change first, each with its project. */
+export async function listThreads(root: Root, place?: WorkspaceId): Promise<ThreadAnywhere[]> {
+	const out: ThreadAnywhere[] = [];
+	for (const one of await listProjects(root, place)) {
+		for (const thread of await threadsOf(root, one.space))
+			out.push({ ...thread, project: one.space, projectName: one.name });
+	}
+	return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * Starts a thread in the project `input.project` names, else in the quick project (made on first use), as `owner`.
+ * For Home's quick start, the HTTP API and MCP.
+ */
+export async function startThreadAnywhere(
+	root: Root,
+	place: WorkspaceId,
+	input: ThreadInput & { readonly project?: string },
+	owner: PersonId,
+	store: QuickStore,
+	ctx: Context,
+): Promise<ThreadAnywhere> {
+	const { project, ...thread } = input;
+	const space =
+		project !== undefined && project.trim() !== ""
+			? (project.trim() as WorkspaceId)
+			: await quickProject(root, place, owner, store, ctx);
+	const row = await startProjectThread(root, space, thread, owner);
+	return {
+		...row,
+		project: space,
+		projectName: (await listProjects(root, place)).find((one) => one.space === space)?.name ?? "",
+	};
 }
 
 /**

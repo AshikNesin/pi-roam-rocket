@@ -163,6 +163,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 							go={go}
 							makeProject={() => setMaking(true)}
 							place={place}
+							rows={rows ?? []}
 							screen={screen}
 							search={() => setPalette(true)}
 							searchKeys={paletteKeys}
@@ -193,7 +194,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 							) : screen.view === "login" ? (
 								<LoginPage />
 							) : (
-								<HomePage go={go} place={place} working={working} waiting={waiting} />
+								<HomePage go={go} place={place} rows={rows} working={working} waiting={waiting} />
 							)}
 						</main>
 

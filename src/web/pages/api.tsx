@@ -16,6 +16,8 @@ const ENDPOINTS = [
 	["POST", "/projects/:id/message", "Write to a project's coordinator: { text }"],
 	["GET", "/projects/:id/threads", "A project's threads, newest first"],
 	["POST", "/projects/:id/threads", "Start a thread in a project: { title, brief, type?, repository? }"],
+	["GET", "/threads", "Every thread across projects, newest first, each with its project"],
+	["POST", "/threads", "Start a thread of its own: { brief, title?, repository?, project? }"],
 	["GET", "/stats", "What Rocket did and spent, counted from threads"],
 	["POST", "/mcp", "The same, as MCP tools"],
 ] as const;

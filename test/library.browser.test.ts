@@ -1,0 +1,261 @@
+// The Library in a real browser: every thread of every project grouped by repository, the ones waiting for their
+// person first; a search, a repository and a status narrow it; a row opens the thread in its project.
+
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { it } from "node:test";
+import { BROWSER_SKIP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
+import { openRocket } from "./projects-fixture.ts";
+
+const OPTIONS = { skip: BROWSER_SKIP, timeout: 90_000 } as const;
+type Rocket = Awaited<ReturnType<typeof openRocket>>;
+
+function on({ browser }: Rocket) {
+	const shows = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+	const gone = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) === null`);
+	const text = (selector: string) =>
+		browser.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
+	const texts = async (selector: string): Promise<string[]> =>
+		(await browser.evaluate(
+			`[...document.querySelectorAll(${JSON.stringify(selector)})].map((one) => one.textContent.trim())`,
+		)) as string[];
+	const theme = (to: "dark" | "light") =>
+		browser.evaluate(
+			`document.documentElement.dataset.colorScheme = ${JSON.stringify(to)}; new Promise((done) => setTimeout(done, 400))`,
+		);
+	return {
+		shows,
+		gone,
+		text,
+		texts,
+		theme,
+		/** A picture once every transition ended. */
+		async shot(name: string) {
+			await browser.wait(
+				`document.getAnimations().every((one) => one.playState !== "running" || one.effect.getTiming().iterations === Infinity)`,
+			);
+			await browser.screenshot(join(SHOTS, `library-${name}.png`));
+		},
+		errors: () => browser.errors.filter((line) => !line.includes("reads ")),
+	};
+}
+
+/** Picks `option` in the select `selector`, as a person choosing it does. */
+const pick = (selector: string, option: string) => `{
+	const field = document.querySelector(${JSON.stringify(selector)});
+	field.value = [...field.options].find((one) => one.textContent.trim() === ${JSON.stringify(option)}).value;
+	field.dispatchEvent(new Event("change", { bubbles: true }));
+}`;
+
+/** Empties a field at once, as selecting all and deleting does. */
+const clear = (selector: string) => `{
+	const field = document.querySelector(${JSON.stringify(selector)});
+	Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "");
+	field.dispatchEvent(new Event("input", { bubbles: true }));
+}`;
+
+const ROWS = "[data-rocket-library-row]";
+const GROUPS = "[data-rocket-library-repo]";
+
+it(
+	"groups every thread by repository with what waits first, narrows by search, repository and status, and opens a row",
+	OPTIONS,
+	async () => {
+		const rocket = await openRocket();
+		const { browser } = rocket;
+		const { shows, gone, text, texts, theme, shot, errors } = on(rocket);
+		try {
+			const tiny = await rocket.project("Tiny Agents", {
+				icon: "orbit",
+				color: "orange",
+				repositories: ["ashiknesin/tiny-agents"],
+			});
+			const distill = await rocket.project("Distill", {
+				icon: "flask",
+				color: "blue",
+				repositories: ["ashiknesin/distill"],
+			});
+			const bare = await rocket.project("Scratch", { icon: "box", color: "gray", repositories: [] });
+			const inTiny = { brief: "Do it.", repository: "ashiknesin/tiny-agents" };
+			const inDistill = { brief: "Do it.", repository: "ashiknesin/distill" };
+			const port = await rocket.thread(
+				tiny as never,
+				{ title: "Which port?", ...inTiny },
+				{ status: "needs", report: "8080?" },
+			);
+			await rocket.thread(tiny as never, { title: "Draw it", ...inTiny }, { status: "working", doing: "Drawing" });
+			await rocket.thread(
+				tiny as never,
+				{ title: "Sync boilerplate", ...inTiny },
+				{ status: "resolved", report: "Merged PR 1013." },
+			);
+			await rocket.thread(
+				distill as never,
+				{ title: "Index the notes", ...inDistill },
+				{ status: "needs", report: "Which folder?" },
+			);
+			await rocket.thread(distill as never, { title: "Two", ...inDistill }, { status: "working", doing: "Reading" });
+			await rocket.thread(
+				bare as never,
+				{ title: "Scratch one", brief: "Do it.", repository: "" },
+				{ status: "working", doing: "Thinking" },
+			);
+			await rocket.thread(
+				bare as never,
+				{ title: "Stopped one", brief: "Do it.", repository: "" },
+				{ status: "stopped", report: "No more." },
+			);
+
+			await rocket.open("library");
+			await shows(GROUPS);
+			// What waits comes first, with its count.
+			await shows('[data-rocket-library-waiting="2"]');
+			assert.deepEqual(await texts("[data-rocket-library-waiting] li"), [
+				"Index the notesNeeds youDistill·now",
+				"Which port?Needs youTiny Agents·now",
+			]);
+			// Then by repository: the name, the full repository, how many; the one without a repository last. A row says
+			// its title, where it stands, its project, when it last changed, and what it is doing or said.
+			assert.deepEqual(await texts(GROUPS), [
+				"distillashiknesin/distill2 threadsTwoWorkingDistill·now·ReadingIndex the notesNeeds youDistill·now",
+				"tiny-agentsashiknesin/tiny-agents2 threadsDraw itWorkingTiny Agents·now·DrawingWhich port?Needs youTiny Agents·now",
+				"No repository1 threadScratch oneWorkingScratch·now·Thinking",
+			]);
+			await shot("dark");
+			await theme("light");
+			await shot("light");
+			await theme("dark");
+
+			// The search narrows everywhere.
+			await browser.type("[data-rocket-library-search]", "notes");
+			await gone('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+			assert.deepEqual(await texts(ROWS), [
+				"Index the notesNeeds youDistill·now",
+				"Index the notesNeeds youDistill·now",
+			]);
+			await browser.evaluate(clear("[data-rocket-library-search]"));
+			await shows('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+
+			// A repository, then a status.
+			await browser.evaluate(pick("[data-rocket-library-repository]", "distill"));
+			await gone('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+			assert.deepEqual(await texts(GROUPS), [
+				"distillashiknesin/distill2 threadsTwoWorkingDistill·now·ReadingIndex the notesNeeds youDistill·now",
+			]);
+			await browser.evaluate(pick("[data-rocket-library-repository]", "All"));
+			await browser.evaluate(pick("[data-rocket-library-status]", "Archived"));
+			await gone('[data-rocket-library-repo="ashiknesin/distill"]');
+			assert.deepEqual((await texts(GROUPS)).sort(), [
+				"No repository1 threadStopped oneStoppedScratch·now·No more.",
+				"tiny-agentsashiknesin/tiny-agents1 threadSync boilerplatePut awayTiny Agents·now·Merged PR 1013.",
+			]);
+			await browser.evaluate(pick("[data-rocket-library-status]", "All"));
+			await shows('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+
+			// Nothing matches says so; nothing at all says so too.
+			await browser.type("[data-rocket-library-search]", "zzz");
+			await shows("[data-rocket-library-empty]");
+			assert.equal(await text("[data-rocket-library-empty]"), "Nothing matches.");
+			await browser.evaluate(clear("[data-rocket-library-search]"));
+			await gone("[data-rocket-library-empty]");
+
+			// A row opens its thread in its project.
+			await browser.click(`[data-rocket-library-row="${port}"]`);
+			await shows("[data-rocket-project-view]");
+			await browser.wait(`location.pathname.includes("/space/${tiny}") && location.pathname.includes("/t/${port}")`);
+			assert.deepEqual(errors(), []);
+		} finally {
+			await rocket.close();
+		}
+	},
+);
+
+it("keeps the Library on one column on a phone", OPTIONS, async () => {
+	const rocket = await openRocket(PHONE);
+	const { browser } = rocket;
+	const { shows, shot, errors } = on(rocket);
+	try {
+		const tiny = await rocket.project("Tiny Agents", {
+			icon: "orbit",
+			color: "orange",
+			repositories: ["ashiknesin/tiny-agents"],
+		});
+		await rocket.thread(
+			tiny as never,
+			{ title: "Which port?", brief: "Do it.", repository: "ashiknesin/tiny-agents" },
+			{ status: "needs", report: "8080?" },
+		);
+		await rocket.open("library");
+		await shows(GROUPS);
+		assert.ok(
+			await browser.evaluate(`document.documentElement.scrollWidth <= window.innerWidth`),
+			"the Library fits the phone's width",
+		);
+		await shot("phone");
+		assert.deepEqual(errors(), []);
+	} finally {
+		await rocket.close();
+	}
+});
+
+it(
+	"lists the latest threads in the sidebar, opens one in its project, and All goes to the Library",
+	OPTIONS,
+	async () => {
+		const rocket = await openRocket();
+		const { browser } = rocket;
+		const { shows, texts, shot, errors } = on(rocket);
+		try {
+			const tiny = await rocket.project("Tiny Agents", {
+				icon: "orbit",
+				color: "orange",
+				repositories: ["ashiknesin/tiny-agents"],
+			});
+			const distill = await rocket.project("Distill", {
+				icon: "flask",
+				color: "blue",
+				repositories: ["ashiknesin/distill"],
+			});
+			await rocket.thread(
+				tiny as never,
+				{ title: "Which port?", brief: "Do it.", repository: "" },
+				{ status: "needs", report: "8080?" },
+			);
+			await rocket.thread(
+				tiny as never,
+				{ title: "Draw it", brief: "Do it.", repository: "" },
+				{ status: "working", doing: "Drawing" },
+			);
+			const notes = await rocket.thread(
+				distill as never,
+				{ title: "Index the notes", brief: "Do it.", repository: "" },
+				{ status: "needs", report: "Which folder?" },
+			);
+
+			// The latest first, each with its project; a row opens the thread in its project and is marked open.
+			await rocket.open("home");
+			await shows("[data-rocket-side-threads]");
+			const listed = await texts("[data-rocket-side-thread]");
+			assert.deepEqual(listed.slice().sort(), [
+				"Draw itTiny Agents",
+				"Index the notesDistill",
+				"Which port?Tiny Agents",
+			]);
+			await shot("sidebar");
+			await browser.click(`[data-rocket-side-thread="${notes}"]`);
+			await shows("[data-rocket-project-view]");
+			await browser.wait(
+				`location.pathname.includes("/space/${distill}") && location.pathname.includes("/t/${notes}")`,
+			);
+			await shows(`[data-rocket-side-thread="${notes}"][aria-current="page"]`);
+
+			// All of them, by repository.
+			await browser.click("[data-rocket-side-threads-all]");
+			await shows("[data-rocket-library]");
+			await browser.wait(`location.pathname.endsWith("/-/library")`);
+			assert.deepEqual(errors(), []);
+		} finally {
+			await rocket.close();
+		}
+	},
+);
