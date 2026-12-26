@@ -1,6 +1,6 @@
 # Projects, rebuilt: a coordinator per project
 
-Status: **decisions settled (§10), approved; phase 1 is in 2.26.0, phase 2 in progress**.
+Status: **decisions settled (§10), approved; phase 1 in 2.26.0, phase 2 in 2.27.0, phase 3 in 2.28.0**.
 
 ## 1. What we want
 

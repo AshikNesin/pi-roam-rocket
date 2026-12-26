@@ -7,7 +7,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { useModelNotice, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ReactNode, useEffect, useState } from "react";
 import { presetOf, soundWorkflow, WORKFLOWS } from "../../domain/project.ts";
-import type { Workflow } from "../../project-contract.ts";
+import type { Connections, Workflow } from "../../project-contract.ts";
 import styles from "../app.module.css";
 import context from "./project-context.module.css";
 import { ChoiceCards, Fold, ModelRow, presetName, Swatches, SwitchRow, WorkflowCards } from "./project-form.tsx";
@@ -336,6 +336,30 @@ function Danger({
 	);
 }
 
+function ConnectionsPart({ project }: { readonly project: Editable }) {
+	const { edit, held } = project;
+	const connections = useSaved<Connections>(project.connections, held, (next, ctx) => edit.connect(next, ctx));
+	const { canSend, canReceive } = connections.value;
+	return (
+		<Part name="connections" saved={[connections]} title="Connections">
+			<SwitchRow
+				about="Allows this project's coordinator to send messages to other projects that accept them."
+				checked={canSend}
+				label="Message other projects"
+				name="can-send"
+				onChange={(next) => connections.set({ canSend: next, canReceive })}
+			/>
+			<SwitchRow
+				about="Allows other projects' coordinators to send messages to this project."
+				checked={canReceive}
+				label="Accept messages from other projects"
+				name="can-receive"
+				onChange={(next) => connections.set({ canSend, canReceive: next })}
+			/>
+		</Part>
+	);
+}
+
 export function ProjectSettings({
 	project,
 	place,
@@ -351,6 +375,7 @@ export function ProjectSettings({
 			<Look project={project} />
 			<Models project={project} />
 			<HowItWorks project={project} />
+			<ConnectionsPart project={project} />
 			<Danger left={left} place={place} project={project} />
 		</div>
 	);

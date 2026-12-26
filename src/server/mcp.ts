@@ -11,7 +11,12 @@ export type Operation =
 	| "tasks.stop"
 	| "stats"
 	| "automations.list"
-	| "automations.run";
+	| "automations.run"
+	| "projects.list"
+	| "projects.create"
+	| "projects.message"
+	| "projects.threads.list"
+	| "projects.threads.start";
 
 type Shape = Readonly<Record<string, { readonly type: "string" | "boolean"; readonly description: string }>>;
 type Tool = {
@@ -108,6 +113,58 @@ export const TOOLS: readonly Tool[] = [
 		description: "Starts an automation's task now.",
 		properties: { id: { type: "string", description: "The automation's id, as list_automations gives it." } },
 		required: ["id"],
+	},
+	{
+		name: "list_projects",
+		does: "projects.list",
+		scope: "read",
+		description: "Lists Rocket's projects: id, name, repositories, workflow, and recent activity.",
+		properties: {},
+		required: [],
+	},
+	{
+		name: "create_project",
+		does: "projects.create",
+		scope: "write",
+		description: "Creates a new project with a coordinator session.",
+		properties: {
+			name: { type: "string", description: "The project's name." },
+			repository: { type: "string", description: "Optional primary repository, as owner/name." },
+			instructions: { type: "string", description: "Optional standing instructions for the project." },
+		},
+		required: ["name"],
+	},
+	{
+		name: "message_project",
+		does: "projects.message",
+		scope: "write",
+		description: "Sends a message to a project's coordinator.",
+		properties: {
+			id: { type: "string", description: "The project's id, as list_projects gives it." },
+			text: { type: "string", description: "The message to send to the coordinator." },
+		},
+		required: ["id", "text"],
+	},
+	{
+		name: "list_project_threads",
+		does: "projects.threads.list",
+		scope: "read",
+		description: "Lists threads in a project, newest first.",
+		properties: { id: { type: "string", description: "The project's id, as list_projects gives it." } },
+		required: ["id"],
+	},
+	{
+		name: "start_project_thread",
+		does: "projects.threads.start",
+		scope: "write",
+		description: "Starts a background thread in a project.",
+		properties: {
+			id: { type: "string", description: "The project's id, as list_projects gives it." },
+			title: { type: "string", description: "Short title for the thread." },
+			brief: { type: "string", description: "Self-contained brief for the thread." },
+			repository: { type: "string", description: "Optional owner/name repository override." },
+		},
+		required: ["id", "title", "brief"],
 	},
 ];
 

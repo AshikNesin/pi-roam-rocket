@@ -783,3 +783,137 @@ it("words a report, what is offered, and a project's lines", () => {
 	assert.equal(projectLine([{ status: "working" }, { status: "needs" }], 0), "1 working · 1 needs you");
 	assert.equal(projectLine([], 0, 3 * 3_600_000), "Active 3h ago");
 });
+
+it("passes extra repositories to a multi-repo thread", async () => {
+	const space = await make({
+		repositories: ["acme/shop", "acme/shared"],
+		coordinatorModel: await model("Boss", ["Got it."]),
+		threadModel: await model("Hand", ["Done across both."]),
+	});
+	const { coordinator } = await ready(space);
+	const started = await as(
+		coordinator,
+		(now: Any, ctx) =>
+			now.start(
+				{
+					title: "Update shared type",
+					brief: "Update the type in shared and shop.",
+					repositories: ["acme/shared", "acme/shop"],
+				},
+				ctx,
+			) as Promise<{ ok: boolean; thread: string }>,
+	);
+	assert.equal(started.ok, true);
+	await until(
+		"multi-repo thread done",
+		() => threads(space),
+		([one]) => one?.status === "done",
+	);
+	assert.ok(await kept("Primary repository: acme/shop"));
+	assert.ok(await kept("Additional repositories to clone alongside it: acme/shared"));
+});
+
+it("messages another project only when both connections switches are on", async () => {
+	const alpha = await make({
+		repositories: ["acme/alpha"],
+		coordinatorModel: await model("BossA", ["OK."]),
+	});
+	const beta = await make({
+		repositories: ["acme/beta"],
+		coordinatorModel: await model("BossB", ["Heard from alpha."]),
+	});
+	const a = await ready(alpha);
+	const b = await ready(beta);
+
+	const list = (await as(a.coordinator, (now: Any, ctx) => now.projects({}, ctx))) as {
+		id: string;
+		canReceive: boolean;
+	}[];
+	assert.equal(list.find((one) => one.id === beta)?.canReceive, false, "projects default to not accepting messages");
+
+	// Refused while sender's canSend is off.
+	const r1 = (await as(a.coordinator, (now: Any, ctx) =>
+		now.messageProject({ project: beta, text: "Ping" }, ctx),
+	)) as { ok: boolean; message: string };
+	assert.equal(r1.ok, false);
+	assert.match(r1.message, /not allowed to message/);
+
+	// Turn sender on, receiver still off.
+	await edit(alpha, ProjectKind, a.id, (now, _read, ctx) => now.connect({ canSend: true, canReceive: false }, ctx));
+	const r2 = (await as(a.coordinator, (now: Any, ctx) =>
+		now.messageProject({ project: beta, text: "Ping" }, ctx),
+	)) as { ok: boolean; message: string };
+	assert.equal(r2.ok, false);
+	assert.match(r2.message, /does not accept messages/);
+
+	// Turn receiver on: message goes through and wakes beta's coordinator.
+	await edit(beta, ProjectKind, b.id, (now, _read, ctx) => now.connect({ canSend: false, canReceive: true }, ctx));
+	const r3 = (await as(a.coordinator, (now: Any, ctx) =>
+		now.messageProject({ project: beta, text: "Please bump the shared SDK." }, ctx),
+	)) as { ok: boolean; message: string };
+	assert.equal(r3.ok, true);
+	await until(
+		"beta coordinator answered",
+		() => answers(b.coordinator),
+		(all) => all.length === 1,
+	);
+	assert.ok(await kept("Please bump the shared SDK."));
+});
+
+it("schedules, lists, runs, and removes project schedules", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Scheduled."]),
+		threadModel: await model("Hand", ["Checked deps."]),
+	});
+	const { id, coordinator } = await ready(space);
+
+	const created = (await as(coordinator, (now: Any, ctx) =>
+		now.schedule(
+			{
+				title: "Weekly dep check",
+				brief: "Check outdated dependencies.",
+				type: "research",
+				every: "day",
+				at: "09:00",
+				zone: "UTC",
+			},
+			ctx,
+		),
+	)) as { ok: boolean; id: string };
+	assert.equal(created.ok, true);
+	assert.ok(created.id.length > 0);
+
+	const list = (await as(coordinator, (now: Any, ctx) => now.schedules({}, ctx))) as {
+		id: string;
+		title: string;
+		runs: number;
+	}[];
+	assert.equal(list.length, 1);
+	assert.equal(list[0]?.title, "Weekly dep check");
+
+	// Run the schedule now and confirm it starts a thread and increments runs.
+	const ran = (await edit(space, ProjectKind, id, (now, _read, ctx) => now.runSchedule({ id: created.id }, ctx))) as {
+		thread: string;
+	};
+	assert.ok(ran.thread.length > 0);
+	await until(
+		"scheduled thread done",
+		() => threads(space),
+		([one]) => one?.id === ran.thread && one.status === "done",
+	);
+
+	const afterRun = (await as(coordinator, (now: Any, ctx) => now.schedules({}, ctx))) as {
+		id: string;
+		runs: number;
+		lastThread: string;
+	}[];
+	assert.equal(afterRun[0]?.runs, 1);
+	assert.equal(afterRun[0]?.lastThread, ran.thread);
+
+	const removed = (await as(coordinator, (now: Any, ctx) => now.unschedule({ id: created.id }, ctx))) as {
+		ok: boolean;
+	};
+	assert.equal(removed.ok, true);
+	assert.equal(((await as(coordinator, (now: Any, ctx) => now.schedules({}, ctx))) as unknown[]).length, 0);
+});

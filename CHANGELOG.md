@@ -1,3 +1,15 @@
+## [2.28.0]
+
+- **Multi-repository threads:** The coordinator can pass additional `repositories` to clone alongside a thread's primary
+  repository, with each repository's own instructions followed.
+- **Cross-project messaging:** Coordinators can list other projects (`projects`) and send messages to another project's
+  coordinator (`message_project`) when both projects enable their **Settings → Connections** switches.
+- **Project schedules:** Coordinators can create, list, and remove recurring thread schedules (`schedule`, `schedules`,
+  `unschedule`), and you can add, pause, run, or delete them in the project's **Context** tab.
+- **Projects HTTP API & MCP:** Added `GET /projects`, `POST /projects`, `POST /projects/:id/message`,
+  `GET /projects/:id/threads`, and `POST /projects/:id/threads`, plus matching MCP tools (`list_projects`,
+  `create_project`, `message_project`, `list_project_threads`, `start_project_thread`).
+
 ## [2.27.0]
 
 - A project's Settings tab: its name, icon and color, the models of its coordinator, threads and reviewer, and its

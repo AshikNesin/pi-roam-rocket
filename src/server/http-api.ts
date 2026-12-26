@@ -7,6 +7,7 @@ import {
 	invalid,
 	type PersonId,
 	type PiRoamPrincipal,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
 	Http,
@@ -22,6 +23,13 @@ import { titleOf } from "../domain/task-view.ts";
 import { VERSION } from "../domain/update.ts";
 import { rocketPlugin } from "../plugin.ts";
 import { answerMcp, type Operation } from "./mcp.ts";
+import {
+	createProject,
+	listProjects,
+	listProjectThreads,
+	messageProjectCoordinator,
+	startProjectThread,
+} from "./projects.ts";
 import { actOnTask, snapshot, snapshots } from "./sessions.ts";
 import { placeOf, RocketStore } from "./store.ts";
 
@@ -36,6 +44,11 @@ const ENDPOINTS = [
 	["GET", "/stats", "read"],
 	["GET", "/automations", "read"],
 	["POST", "/automations/:id/run", "write"],
+	["GET", "/projects", "read"],
+	["POST", "/projects", "write"],
+	["POST", "/projects/:id/message", "write"],
+	["GET", "/projects/:id/threads", "read"],
+	["POST", "/projects/:id/threads", "write"],
 ] as const;
 
 function jsonAnswer(status: number, value: unknown): HttpResponse {
@@ -133,6 +146,81 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 								throw invalid("args", "rocket: no such automation");
 							return store.run({ id: task }, root);
 						}
+						case "projects.list": {
+							const all = await listProjects(root, workspace);
+							return all.map((one) => ({
+								id: one.space,
+								name: one.name,
+								icon: one.fields.icon,
+								color: one.fields.color,
+								repositories: one.fields.repositories,
+								workflow: one.fields.workflow,
+								connections: one.fields.connections,
+								activityAt: one.fields.activityAt,
+								createdAt: one.fields.createdAt,
+							}));
+						}
+						case "projects.create": {
+							const name = text(args.name).trim();
+							if (name === "") throw invalid("args", "rocket: give { name }");
+							const repos = Array.isArray(args.repositories)
+								? args.repositories.filter((r): r is string => typeof r === "string")
+								: typeof args.repository === "string" && args.repository.trim() !== ""
+									? [args.repository.trim()]
+									: [];
+							const made = await createProject(
+								root,
+								workspace,
+								name,
+								{
+									...(repos.length > 0 ? { repositories: repos } : {}),
+									...(typeof args.instructions === "string" ? { instructions: args.instructions } : {}),
+								},
+								key.owner as PersonId,
+							);
+							return {
+								id: made.space,
+								name: made.name,
+								repositories: made.fields.repositories,
+								workflow: made.fields.workflow,
+								createdAt: made.fields.createdAt,
+							};
+						}
+						case "projects.message": {
+							if (task === "" || text(args.text).trim() === "")
+								throw invalid("args", "rocket: give { id, text }");
+							return messageProjectCoordinator(
+								root,
+								task as WorkspaceId,
+								text(args.text),
+								key.owner as PersonId,
+							);
+						}
+						case "projects.threads.list": {
+							if (task === "") throw invalid("args", "rocket: give project id");
+							return listProjectThreads(root, task as WorkspaceId);
+						}
+						case "projects.threads.start": {
+							const title = text(args.title).trim();
+							const brief = text(args.brief).trim();
+							if (task === "" || title === "" || brief === "")
+								throw invalid("args", "rocket: give { title, brief }");
+							const repositories = Array.isArray(args.repositories)
+								? args.repositories.filter((r): r is string => typeof r === "string")
+								: undefined;
+							return startProjectThread(
+								root,
+								task as WorkspaceId,
+								{
+									title,
+									brief,
+									...(args.type === "research" ? { type: "research" } : {}),
+									...(typeof args.repository === "string" ? { repository: args.repository } : {}),
+									...(repositories !== undefined ? { repositories } : {}),
+								},
+								key.owner as PersonId,
+							);
+						}
 					}
 				}, ctx);
 
@@ -164,8 +252,18 @@ export function serveHttpApi(host: FacetHost<PiRoamPrincipal>, apiBase: string):
 						return jsonAnswer(200, { data: await run("tasks.reply", args) });
 					case "GET /automations":
 						return jsonAnswer(200, { data: await run("automations.list", {}) });
-					default:
+					case "POST /automations/:id/run":
 						return jsonAnswer(201, { data: await run("automations.run", args) });
+					case "GET /projects":
+						return jsonAnswer(200, { data: await run("projects.list", {}) });
+					case "POST /projects":
+						return jsonAnswer(201, { data: await run("projects.create", args) });
+					case "POST /projects/:id/message":
+						return jsonAnswer(200, { data: await run("projects.message", args) });
+					case "GET /projects/:id/threads":
+						return jsonAnswer(200, { data: await run("projects.threads.list", args) });
+					default:
+						return jsonAnswer(201, { data: await run("projects.threads.start", args) });
 				}
 			} catch (error) {
 				const message = error instanceof Error ? error.message : "The request failed.";

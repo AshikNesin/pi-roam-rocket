@@ -22,7 +22,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
-import { Checked, FileDiff, PullRead, ToolAnswer } from "./contract.ts";
+import { Checked, Every, FileDiff, PullRead, ToolAnswer } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { rocketPlugin } from "./plugin.ts";
 
@@ -74,8 +74,62 @@ export type Preset = Static<typeof Preset>;
 export const NOTES_MAX = 200;
 export const NOTE_TITLE = 160;
 export const NOTE_BODY = 8_000;
+/** The most schedules a project keeps. */
+export const SCHEDULES_MAX = 40;
 /** How many times a reviewer sends a thread back before its person decides. */
 export const THREAD_REVIEW_ROUNDS = 3;
+
+/** Cross-project messaging switches: both sender's `canSend` and receiver's `canReceive` must be on. */
+export const Connections = obj({ canSend: bool(), canReceive: bool() });
+/** Cross-project messaging switches (see `Connections`). */
+export type Connections = Static<typeof Connections>;
+
+/** One scheduled thread on a project. */
+export const ProjectSchedule = obj({
+	id: str({ max: 64 }),
+	title: str({ min: 1, max: 200 }),
+	brief: str({ min: 1, max: 40_000 }),
+	type: oneOf("work", "research"),
+	every: Every,
+	hours: int({ min: 1, max: 168 }),
+	at: str({ max: 16 }),
+	zone: str({ max: 80 }),
+	enabled: bool(),
+	nextAt: int(),
+	lastAt: int(),
+	lastThread: str({ max: 128 }),
+	runs: int({ min: 0 }),
+});
+/** One scheduled thread on a project (see `ProjectSchedule`). */
+export type ProjectSchedule = Static<typeof ProjectSchedule>;
+
+/** What creates or edits a project schedule. */
+export const ProjectScheduleInput = obj({
+	id: opt(str({ max: 64 })),
+	title: str({ min: 1, max: 200 }),
+	brief: str({ min: 1, max: 40_000 }),
+	type: opt(oneOf("work", "research")),
+	every: Every,
+	hours: opt(int({ min: 1, max: 168 })),
+	at: opt(str({ max: 16 })),
+	zone: opt(str({ max: 80 })),
+	enabled: opt(bool()),
+});
+/** What creates or edits a project schedule (see `ProjectScheduleInput`). */
+export type ProjectScheduleInput = Static<typeof ProjectScheduleInput>;
+
+/** Cross-project connections and schedules; what v2 did not keep. */
+export const ProjectReach = obj({ connections: Connections, schedules: arr(ProjectSchedule) });
+export type ProjectReach = Static<typeof ProjectReach>;
+
+/** Another project as the coordinator's `projects` tool lists it. */
+export const ProjectSummary = obj({
+	id: str(),
+	name: str(),
+	repositories: arr(str()),
+	canReceive: bool(),
+});
+export type ProjectSummary = Static<typeof ProjectSummary>;
 
 /** One thing a project remembers: who wrote it, and the thread it came from ("" for none). */
 export const Note = obj({
@@ -229,7 +283,7 @@ const ProjectKindV1 = rocketPlugin.thing("project", {
  * A project's one fixed thing: what it is told, what it works on, what it offers next. Version 2 adds how its threads
  * work, and what it remembers.
  */
-export const ProjectKind = ProjectKindV1.evolve((e) =>
+const ProjectKindV2 = ProjectKindV1.evolve((e) =>
 	e
 		.addState("workflow", Workflow)
 		.addState("reviewerModel", ModelChoiceOrNull)
@@ -265,6 +319,50 @@ export const ProjectKind = ProjectKindV1.evolve((e) =>
 		})
 		.changeTick("edit", { gives: ["read", "configure", "say", "dismiss", "tune", "remember", "forget"] })
 		.changeTick("ops", { gives: ["set", "track", "forget"] }),
+);
+/**
+ * Version 3 adds cross-project messaging switches (`connections`) and scheduled threads (`schedules`).
+ */
+export const ProjectKind = ProjectKindV2.evolve((e) =>
+	e
+		.addState("connections", Connections)
+		.addState("schedules", arr(ProjectSchedule))
+		/** Sets whether this project may message other projects, and whether they may message it. */
+		.addMethod("connect", Connections, nul())
+		/** Adds or updates a project schedule. */
+		.addMethod("putSchedule", ProjectScheduleInput, obj({ id: str() }))
+		/** Removes a project schedule by id. */
+		.addMethod("dropSchedule", obj({ id: str({ max: 64 }) }), nul())
+		/** Runs a project schedule right now, starting a thread and returning its id. */
+		.addMethod("runSchedule", obj({ id: str({ max: 64 }) }), obj({ thread: str() }))
+		.changeTick("read", {
+			gives: [
+				...PROJECT_READ_V1,
+				"workflow",
+				"reviewerModel",
+				"autoMemory",
+				"reviewers",
+				"notes",
+				"connections",
+				"schedules",
+			],
+		})
+		.changeTick("edit", {
+			gives: [
+				"read",
+				"configure",
+				"say",
+				"dismiss",
+				"tune",
+				"remember",
+				"forget",
+				"connect",
+				"putSchedule",
+				"dropSchedule",
+				"runSchedule",
+			],
+		})
+		.changeTick("ops", { gives: ["set", "track", "forget", "putSchedule", "dropSchedule", "runSchedule"] }),
 );
 /** A project's settings thing. */
 export type ProjectId = IdOf<typeof ProjectKind>;
@@ -319,6 +417,8 @@ export const ThreadInput = obj({
 	type: opt(ThreadType),
 	/** `owner/name`; left out for the project's primary repository, "" for none. */
 	repository: opt(str({ max: 300 })),
+	/** Extra `owner/name` repositories to clone alongside the primary one. */
+	repositories: opt(Repositories),
 	model: opt(ModelChoiceOrNull),
 	/** Left out for the project's own workflow. */
 	workflow: opt(Preset),
@@ -427,7 +527,7 @@ const ThreadKindV1 = rocketPlugin.thing("thread", {
  * A thread: one piece of a project's work, in a session of its own. Version 2 adds the workflow: its review, its proof,
  * its pull request's live status, and merging it.
  */
-export const ThreadKind = ThreadKindV1.evolve((e) =>
+const ThreadKindV2 = ThreadKindV1.evolve((e) =>
 	e
 		.addState("workflow", Workflow)
 		.addState("stage", oneOf("", "reviewing"))
@@ -457,6 +557,12 @@ export const ThreadKind = ThreadKindV1.evolve((e) =>
 		.changeTick("edit", { gives: ["read", "reply", "stop", "resolve", "merge"] })
 		.changeTick("ops", { gives: ["set", "spend", "track"] }),
 );
+/** Version 3 adds extra repositories to clone alongside the primary one. */
+export const ThreadKind = ThreadKindV2.evolve((e) =>
+	e.addState("repositories", arr(str())).changeTick("read", {
+		gives: [...THREAD_READ_V1, "workflow", "stage", "reviewer", "round", "merged", "proof", "pull", "repositories"],
+	}),
+);
 /** A thread's id. */
 export type ThreadId = IdOf<typeof ThreadKind>;
 
@@ -480,7 +586,7 @@ export type ThreadRow = Static<typeof ThreadRow>;
 
 /** What a project's sessions say to the server, each call checked against the calling session's role. */
 export const ProjectRemote = rocketPlugin.remote("project-dispatch", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -497,6 +603,19 @@ export const ProjectRemote = rocketPlugin.remote("project-dispatch", {
 		resolve: method(obj({ thread: str() }), ToolAnswer),
 		/** Coordinator: merges a thread's pull request, where its workflow or its person's own words allow it. */
 		merge: method(obj({ thread: str() }), ToolAnswer),
+		/** Coordinator: lists other non-archived projects and whether they accept messages. */
+		projects: method(obj({}), arr(ProjectSummary)),
+		/** Coordinator: sends a message to another project's coordinator when both switches allow it. */
+		messageProject: method(
+			obj({ project: str({ min: 1, max: 128 }), text: str({ min: 1, max: 20_000 }) }),
+			ToolAnswer,
+		),
+		/** Coordinator: creates or updates a scheduled thread on this project. */
+		schedule: method(ProjectScheduleInput, obj({ ok: bool(), message: str(), id: str() })),
+		/** Coordinator: lists this project's schedules. */
+		schedules: method(obj({}), arr(ProjectSchedule)),
+		/** Coordinator: removes a schedule on this project. */
+		unschedule: method(obj({ id: str({ min: 1, max: 64 }) }), ToolAnswer),
 		/** Any, while the project's agents may write notes: keeps one, or drops one. */
 		remember: method(
 			obj({ title: str({ min: 1, max: NOTE_TITLE }), body: str({ max: NOTE_BODY }) }),
@@ -566,6 +685,8 @@ export const START_THREAD = agentTool(ProjectKind.name, "start-thread");
 export const MERGE_THREAD = agentTool(ProjectKind.name, "merge-thread");
 export const REMEMBER = agentTool(ProjectKind.name, "remember");
 export const TELL_THREAD = agentTool(ProjectKind.name, "tell-thread");
+export const MESSAGE_PROJECT = agentTool(ProjectKind.name, "message-project");
+export const SCHEDULE_THREAD = agentTool(ProjectKind.name, "schedule");
 
 /** The projects a person pinned, by their place's id, in the person's own order. */
 export const PinnedProjects = rocketPlugin.preference<string[]>("pinned-projects", {

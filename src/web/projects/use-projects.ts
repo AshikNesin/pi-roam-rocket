@@ -7,6 +7,7 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useCallback, useMemo } from "react";
 import type { FileDiff, PullRead } from "../../contract.ts";
 import {
+	type Connections,
 	PinnedProjects,
 	type ProjectFields,
 	type ProjectHow,
@@ -14,6 +15,8 @@ import {
 	type ProjectInput,
 	ProjectKind,
 	type ProjectMemory,
+	type ProjectReach,
+	type ProjectScheduleInput,
 	ProjectSpace,
 	type ThreadFields,
 	type ThreadHow,
@@ -58,7 +61,9 @@ const PROJECT_READ = [
 	"reviewerModel",
 	"autoMemory",
 	"notes",
-] as const satisfies readonly (keyof ProjectFields | keyof ProjectHow | keyof ProjectMemory)[];
+	"connections",
+	"schedules",
+] as const satisfies readonly (keyof ProjectFields | keyof ProjectHow | keyof ProjectMemory | keyof ProjectReach)[];
 
 type ProjectEdit = {
 	configure(
@@ -76,11 +81,16 @@ type ProjectEdit = {
 	/** Writes a note, or `id`'s over. */
 	remember(note: { readonly id?: string; readonly title: string; readonly body: string }, ctx: Context): Promise<null>;
 	forget(args: { readonly id: string }, ctx: Context): Promise<null>;
+	connect(connections: Connections, ctx: Context): Promise<null>;
+	putSchedule(input: ProjectScheduleInput, ctx: Context): Promise<{ readonly id: string }>;
+	dropSchedule(args: { readonly id: string }, ctx: Context): Promise<null>;
+	runSchedule(args: { readonly id: string }, ctx: Context): Promise<{ readonly thread: string }>;
 };
 
 export type Project = ProjectFields &
 	Pick<ProjectHow, "workflow" | "reviewerModel" | "autoMemory"> &
-	ProjectMemory & {
+	ProjectMemory &
+	ProjectReach & {
 		readonly space: WorkspaceId;
 		/** What the reader may do; undefined for one who may only read. */
 		readonly edit: ProjectEdit | undefined;
@@ -152,7 +162,8 @@ const THREAD_READ = [
 	"round",
 	"merged",
 	"proof",
-] as const satisfies readonly (keyof ThreadFields | keyof ThreadHow)[];
+	"repositories",
+] as const satisfies readonly (keyof ThreadFields | keyof ThreadHow | "repositories")[];
 
 type ThreadEdit = {
 	reply(args: { readonly text: string }, ctx: Context): Promise<null>;

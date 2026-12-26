@@ -336,7 +336,23 @@ it("runs an automation's task, and serves the loop over HTTP and MCP to an API k
 	assert.equal((await call(`/tasks/${quick.json.data.id}/reply`, writer.token, { text: "And taxes?" })).status, 200);
 	assert.equal((await call(`/tasks/${quick.json.data.id}/merge`, writer.token, {})).json.data.status, "merged");
 	assert.equal((await call("/tasks?repository=acme/shop", reader.token)).json.data.length, 4);
-	assert.equal((await call("/projects", reader.token)).status, 404);
+
+	// Projects HTTP API.
+	assert.equal((await call("/projects", reader.token)).status, 200);
+	const createdProj = await call("/projects", writer.token, { name: "API Shop", repository: "acme/shop" });
+	assert.equal(createdProj.status, 201);
+	const projId = createdProj.json.data.id as string;
+	assert.equal(createdProj.json.data.name, "API Shop");
+	assert.equal(
+		(await call("/projects", reader.token)).json.data.some((one: { id: string }) => one.id === projId),
+		true,
+	);
+	const startedThread = await call(`/projects/${projId}/threads`, writer.token, {
+		title: "From API",
+		brief: "Do the thing.",
+	});
+	assert.equal(startedThread.status, 201);
+	assert.equal((await call(`/projects/${projId}/threads`, reader.token)).json.data.length, 1);
 
 	// MCP over streamable HTTP.
 	const mcp = async (token: string | undefined, method: string, params?: unknown, id: number | null = 1) =>
@@ -350,8 +366,17 @@ it("runs an automation's task, and serves the loop over HTTP and MCP to an API k
 	assert.equal((await mcp(reader.token, "notifications/initialized", undefined, null)).status, 202);
 	assert.equal((await mcp(reader.token, "nope")).json.error.code, -32601);
 	const tools = (await mcp(reader.token, "tools/list")).json.result.tools.map((tool: { name: string }) => tool.name);
-	assert.ok(["list_tasks", "start_task", "reply_to_task", "merge_task"].every((name) => tools.includes(name)));
-	assert.equal(tools.includes("list_projects"), false);
+	assert.ok(
+		[
+			"list_tasks",
+			"start_task",
+			"reply_to_task",
+			"merge_task",
+			"list_projects",
+			"create_project",
+			"message_project",
+		].every((name) => tools.includes(name)),
+	);
 	assert.equal(tools.includes("set_project_instructions"), false);
 	const tool = async (token: string, name: string, args: unknown = {}) => {
 		const said = (await mcp(token, "tools/call", { name, arguments: args })).json.result;

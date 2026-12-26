@@ -4,8 +4,9 @@
 import { AddIcon, CloseSmallIcon, EditIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
+import { inWords } from "../../domain/schedule.ts";
 import { ago, repositoryOf } from "../../domain/task-view.ts";
-import { INSTRUCTIONS_MAX, REPOSITORIES_MAX } from "../../project-contract.ts";
+import { INSTRUCTIONS_MAX, REPOSITORIES_MAX, SCHEDULES_MAX } from "../../project-contract.ts";
 import styles from "../app.module.css";
 import { Avatar } from "../components/avatar.tsx";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
@@ -273,6 +274,207 @@ function Reports({
 	);
 }
 
+function Schedules({ project, open }: { readonly project: Project; readonly open: (thread: string) => void }) {
+	const action = useActionOn(project.held);
+	const { edit, schedules } = project;
+	const [adding, setAdding] = useState(false);
+	const [title, setTitle] = useState("");
+	const [brief, setBrief] = useState("");
+	const [every, setEvery] = useState<"hours" | "day" | "weekday">("day");
+	const [hours, setHours] = useState(24);
+	const [at, setAt] = useState("09:00");
+	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+	const reset = () => {
+		setAdding(false);
+		setTitle("");
+		setBrief("");
+	};
+
+	const save = async () => {
+		if (edit === undefined || title.trim() === "" || brief.trim() === "") return;
+		const done = await action.run((ctx) =>
+			edit.putSchedule(
+				{
+					title: title.trim(),
+					brief: brief.trim(),
+					every,
+					hours,
+					at,
+					zone,
+				},
+				ctx,
+			),
+		);
+		if (done.kind === "done") reset();
+	};
+
+	return (
+		<section className={css.part} data-rocket-context="schedules">
+			<header>
+				<h3>Schedules</h3>
+			</header>
+			{schedules.length === 0 ? (
+				<p className={css.hint}>Recurring threads for this project. Ask the coordinator, or add one here.</p>
+			) : (
+				<ul className={css.rows}>
+					{schedules.map((one) => (
+						<li data-rocket-project-schedule={one.id} key={one.id}>
+							<div style={{ flex: 1, minWidth: 0 }}>
+								<div>{one.title}</div>
+								<small className={css.hint}>
+									{inWords(one)}
+									{one.enabled ? "" : " · Paused"}
+									{one.runs > 0 ? ` · ${one.runs} run${one.runs === 1 ? "" : "s"}` : ""}
+								</small>
+							</div>
+							{one.lastThread !== "" ? (
+								<button
+									className={css.act}
+									onClick={() => open(one.lastThread)}
+									title="Open latest thread"
+									type="button"
+								>
+									Last
+								</button>
+							) : null}
+							{edit !== undefined ? (
+								<>
+									<button
+										className={css.act}
+										data-rocket-schedule-run={one.id}
+										disabled={action.pending}
+										onClick={() =>
+											void action.run(async (ctx) => {
+												const res = await edit.runSchedule({ id: one.id }, ctx);
+												open(res.thread);
+											})
+										}
+										type="button"
+									>
+										Run
+									</button>
+									<button
+										className={css.act}
+										data-rocket-schedule-toggle={one.id}
+										disabled={action.pending}
+										onClick={() =>
+											void action.run((ctx) =>
+												edit.putSchedule(
+													{
+														id: one.id,
+														title: one.title,
+														brief: one.brief,
+														type: one.type,
+														every: one.every,
+														hours: one.hours,
+														at: one.at,
+														zone: one.zone,
+														enabled: !one.enabled,
+													},
+													ctx,
+												),
+											)
+										}
+										type="button"
+									>
+										{one.enabled ? "Pause" : "Resume"}
+									</button>
+									<button
+										aria-label={`Delete ${one.title}`}
+										className={`${css.act} ${css.remove}`}
+										data-rocket-schedule-remove={one.id}
+										disabled={action.pending}
+										onClick={() => void action.run((ctx) => edit.dropSchedule({ id: one.id }, ctx))}
+										title="Delete schedule"
+										type="button"
+									>
+										<CloseSmallIcon />
+									</button>
+								</>
+							) : null}
+						</li>
+					))}
+				</ul>
+			)}
+			{edit === undefined || schedules.length >= SCHEDULES_MAX ? null : !adding ? (
+				<button className={css.add} data-rocket-schedule-add="" onClick={() => setAdding(true)} type="button">
+					<AddIcon />
+					Add a schedule
+				</button>
+			) : (
+				<div className={css.part} style={{ gap: "8px", padding: "8px 0 0" }}>
+					<input
+						aria-label="Schedule title"
+						className={css.field}
+						data-rocket-schedule-title=""
+						onChange={(event) => setTitle(event.currentTarget.value)}
+						placeholder="Title (e.g. Daily triage)"
+						value={title}
+					/>
+					<GrowingTextarea
+						aria-label="Schedule brief"
+						className={css.write}
+						data-rocket-schedule-brief=""
+						onChange={(event) => setBrief(event.currentTarget.value)}
+						placeholder="What the scheduled thread should do…"
+						rows={3}
+						value={brief}
+					/>
+					<div className={css.actions} style={{ justifyContent: "flex-start" }}>
+						<select
+							aria-label="Cadence"
+							className={css.field}
+							onChange={(event) => setEvery(event.currentTarget.value as "hours" | "day" | "weekday")}
+							value={every}
+						>
+							<option value="day">Every day</option>
+							<option value="weekday">Weekdays</option>
+							<option value="hours">Every N hours</option>
+						</select>
+						{every === "hours" ? (
+							<input
+								aria-label="Hours"
+								className={css.field}
+								max={168}
+								min={1}
+								onChange={(event) => setHours(Math.max(1, Number(event.currentTarget.value) || 1))}
+								style={{ width: "70px" }}
+								type="number"
+								value={hours}
+							/>
+						) : (
+							<input
+								aria-label="Time"
+								className={css.field}
+								onChange={(event) => setAt(event.currentTarget.value)}
+								style={{ width: "90px" }}
+								type="time"
+								value={at}
+							/>
+						)}
+					</div>
+					<div className={css.actions}>
+						<button className={styles.quiet} onClick={reset} type="button">
+							Cancel
+						</button>
+						<button
+							className={styles.primary}
+							data-rocket-schedule-save=""
+							disabled={action.pending || title.trim() === "" || brief.trim() === ""}
+							onClick={() => void save()}
+							type="button"
+						>
+							{action.pending ? "Saving…" : "Save"}
+						</button>
+					</div>
+				</div>
+			)}
+			<ErrorLine text={action.error} />
+		</section>
+	);
+}
+
 export function ProjectContext({
 	project,
 	threads,
@@ -290,6 +492,7 @@ export function ProjectContext({
 			<Instructions project={project} />
 			<Memory asked={memory} openThread={open} project={project} threads={threads} />
 			<Repositories project={project} />
+			<Schedules open={open} project={project} />
 			<Reports open={open} threads={threads} />
 		</div>
 	);

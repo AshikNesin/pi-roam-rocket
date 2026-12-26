@@ -25,6 +25,11 @@ curl https://your-pi.example/x/rocket/v1/tasks \
 | `GET /stats` | read | The numbers on the Stats page. |
 | `GET /automations` | read | Lists automations. |
 | `POST /automations/:id/run` | write | Runs an automation now. |
+| `GET /projects` | read | Lists projects, newest activity first. |
+| `POST /projects` | write | Creates a project: `{ name, repository?, repositories?, instructions? }`. |
+| `POST /projects/:id/message` | write | Sends `{ text }` to a project's coordinator. |
+| `GET /projects/:id/threads` | read | Lists threads in a project, newest first. |
+| `POST /projects/:id/threads` | write | Starts a thread in a project: `{ title, brief, type?, repository?, repositories? }`. |
 
 A success answers `{ "data": … }`. A failure answers `{ "error": { "code", "message" } }` with a 4xx status.
 
@@ -39,7 +44,8 @@ claude mcp add --transport http rocket https://your-pi.example/x/rocket/v1/mcp \
 ```
 
 Tools: `list_tasks`, `get_task`, `start_task`, `reply_to_task`, `merge_task`, `stop_task`, `get_stats`,
-`list_automations`, `run_automation`. A `read` key is refused the tools that change something.
+`list_automations`, `run_automation`, `list_projects`, `create_project`, `message_project`, `list_project_threads`,
+`start_project_thread`. A `read` key is refused the tools that change something.
 
 Limits:
 

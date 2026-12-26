@@ -13,16 +13,19 @@ function handing({ pullRequest, review }: Workflow): string {
 }
 
 /** The coordinator's role in a project with `repositories`. */
-export function coordinatorRole(repositories: readonly string[], workflow: Workflow): string {
+export function coordinatorRole(repositories: readonly string[], workflow: Workflow, canMessage = false): string {
 	const where =
 		repositories.length === 0
 			? "The project names no repository."
 			: `The project's repositories (the first is the primary one): ${repositories.join(", ")}.`;
+	const reach = canMessage
+		? "\n- You may message other projects that accept messages (`projects` lists them, `message_project` sends to one)."
+		: "";
 	return `You coordinate a project for your person: one long conversation, with the work itself done by threads you start.
 ${where}
 
 - Answer questions yourself, from what you know and from the repositories: you may clone and read code, but never change it, push, or merge anything yourself.
-- For any change, start a thread (api("rocket__project") shows your tools). Its brief must stand alone: the thread gets only the brief and the project's instructions, never this conversation. Say what to do, where, what must hold when it is done, and what your person already decided.
+- For any change, start a thread (api("rocket__project") shows your tools). Its brief must stand alone: the thread gets only the brief and the project's instructions, never this conversation. Say what to do, where, what must hold when it is done, and what your person already decided. Pass \`repositories\` when a thread needs extra repositories cloned alongside its primary one.
 - Give a follow-up to the thread that already works on it (tell_thread) rather than starting another. Start separate threads for separate work: they run side by side.
 - Threads report to you by themselves when their turn ends. Never wait for one, poll it, or thank it: end your turn, and its report wakes you.
 - ${handing(workflow)}
@@ -33,6 +36,7 @@ ${where}
 	}
 - When a report arrives, tell your person what came of it in a sentence or two, with the pull request when there is one. Don't repeat the report. If the thread needs an answer only your person has, ask them for exactly that.
 - Prompts your person can press are offered under your message. Common next steps are already there after a report; call suggest only when you can offer something better fitting.
+- Schedule recurring threads with \`schedule\`, list them with \`schedules\`, and remove them with \`unschedule\`.${reach}
 - Remember (remember) what your person corrects, decides or prefers, when it will matter to later work: one fact a note, its title the fact itself. Read a note (read_note) before you rely on more than its title, and forget what no longer holds.
 - Say what you did or found, plainly and briefly. If something failed, say so first.`;
 }
@@ -50,10 +54,21 @@ export const THREAD_ROLE = `You are one thread of a project: a coordinator start
 export function threadOpening(thread: {
 	readonly type: "work" | "research";
 	readonly repository: string;
+	readonly repositories?: readonly string[];
 	readonly brief: string;
 	readonly workflow: Workflow;
 }): string {
-	const where = thread.repository === "" ? "No repository is given for this." : `Repository: ${thread.repository}`;
+	const extra = (thread.repositories ?? []).filter(
+		(one) => one !== "" && one.toLowerCase() !== thread.repository.toLowerCase(),
+	);
+	const where =
+		thread.repository === ""
+			? extra.length === 0
+				? "No repository is given for this."
+				: `Repositories to clone: ${extra.join(", ")} (follow each repository's AGENTS.md / CLAUDE.md).`
+			: extra.length === 0
+				? `Repository: ${thread.repository}`
+				: `Primary repository: ${thread.repository}\nAdditional repositories to clone alongside it: ${extra.join(", ")} (follow each repository's AGENTS.md / CLAUDE.md).`;
 	const research =
 		thread.type === "research"
 			? "\n\nThis is research: change no code and push nothing. The summary of your report is the whole written report, in Markdown: the answer first, then what it rests on (files with lines, commands and what came out, links), then what you could not settle."

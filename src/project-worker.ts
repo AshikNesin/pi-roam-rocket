@@ -40,6 +40,7 @@ import { rocketPlugin } from "./plugin.ts";
 import {
 	type Changes,
 	MERGE_THREAD,
+	MESSAGE_PROJECT,
 	NOTE_BODY,
 	NOTE_TITLE,
 	type Note,
@@ -48,7 +49,12 @@ import {
 	Preset,
 	ProjectKind,
 	ProjectRemote,
+	ProjectSchedule,
+	ProjectScheduleInput,
+	ProjectSummary,
 	REMEMBER,
+	REPOSITORIES_MAX,
+	SCHEDULE_THREAD,
 	START_THREAD,
 	SUGGESTIONS_MAX,
 	TELL_THREAD,
@@ -145,13 +151,14 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 			const { value: workflow } = read.workflow;
 			const { value: notes } = read.notes;
 			const { value: writes } = read.autoMemory;
+			const { value: connections } = read.connections;
 			const index = memoryIndex(notes);
 			return {
 				description: DESCRIPTIONS[part],
 				prompt: [
 					section("project_role", () =>
 						part === "coordinator"
-							? coordinatorRole(repositories, workflow)
+							? coordinatorRole(repositories, workflow, connections.canSend)
 							: part === "reviewer"
 								? REVIEWER_ROLE
 								: THREAD_ROLE,
@@ -177,6 +184,7 @@ export function serveProjectPart(host: FacetHost<PiRoamPrincipal>): void {
 					againWhen([read.repositories], (list) => list.join("\n")),
 					againWhen([read.workflow], (now) => `${now.pullRequest}:${now.review}:${now.merge}`),
 					againWhen([read.autoMemory], (on) => on),
+					againWhen([read.connections], (c) => `${c.canSend}:${c.canReceive}`),
 					// A note rewritten keeps its id: when it was written tells the two apart.
 					againWhen([read.notes], (list) => list.map((one) => `${one.id}:${one.at}`).join()),
 				),
@@ -241,12 +249,13 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 	defineTool({
 		name: START_THREAD,
 		description:
-			"Starts a thread and answers its id at once: it works on its own and reports to you when its turn ends. `title`: a few words your person will recognise it by. `brief`: everything it needs, since it never sees this conversation. `type`: `work` (default) changes code; `research` changes nothing and ends with a written report. `repository`: `owner/name`, the project's primary one when left out, \"\" for none. `workflow`: how it hands a change over, the project's own way when left out: `direct` (left in its copy), `pull-request`, or `reviewed` (a pull request a second agent reads).",
+			"Starts a thread and answers its id at once: it works on its own and reports to you when its turn ends. `title`: a few words your person will recognise it by. `brief`: everything it needs, since it never sees this conversation. `type`: `work` (default) changes code; `research` changes nothing and ends with a written report. `repository`: `owner/name`, the project's primary one when left out, \"\" for none. `repositories`: extra `owner/name` repositories to clone alongside the primary one. `workflow`: how it hands a change over, the project's own way when left out: `direct` (left in its copy), `pull-request`, or `reviewed` (a pull request a second agent reads).",
 		parameters: obj({
 			title: str({ min: 1, max: 200 }),
 			brief: str({ min: 1, max: 40_000 }),
 			type: opt(ThreadType),
 			repository: opt(str({ max: 300 })),
+			repositories: opt(arr(str({ min: 3, max: 300 }), { max: REPOSITORIES_MAX })),
 			workflow: opt(Preset),
 		}),
 		structuredOutputSchema: obj({ ok: bool(), message: str(), thread: str() }),
@@ -320,6 +329,56 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 		structuredOutputSchema: ToolAnswer,
 		execute: async (input, _api, context) =>
 			answered(await call(context, (remote, ctx) => remote.suggest(input, ctx))),
+	}),
+	defineTool({
+		name: tool("projects"),
+		description:
+			"Lists other non-archived projects in Rocket: id, name, repositories, and whether each accepts messages (`canReceive`).",
+		parameters: obj({}),
+		structuredOutputSchema: obj({ projects: arr(ProjectSummary) }),
+		replay: "safe",
+		execute: async (_input, _api, context) =>
+			answered({ projects: await call(context, (remote, ctx) => remote.projects({}, ctx)) }),
+	}),
+	defineTool({
+		name: MESSAGE_PROJECT,
+		description:
+			"Sends a message to another project's coordinator, by its project id (`projects` lists them). Passes only when this project may send and the other project accepts messages.",
+		parameters: obj({
+			project: str({ min: 1, max: 128 }),
+			text: str({ min: 1, max: 20_000 }),
+		}),
+		structuredOutputSchema: ToolAnswer,
+		subject: takenOf,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.messageProject(input, ctx))),
+	}),
+	defineTool({
+		name: SCHEDULE_THREAD,
+		description:
+			"Creates or updates a recurring schedule that starts a thread in this project. `every`: `hours` (with `hours`: 1..168), `day`, or `weekday` (with `at`: HH:MM and `zone`: IANA timezone, default UTC). Pass `id` to update an existing schedule.",
+		parameters: ProjectScheduleInput,
+		structuredOutputSchema: obj({ ok: bool(), message: str(), id: str() }),
+		subject: takenOf,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.schedule(input, ctx))),
+	}),
+	defineTool({
+		name: tool("schedules"),
+		description: "Lists this project's scheduled threads.",
+		parameters: obj({}),
+		structuredOutputSchema: obj({ schedules: arr(ProjectSchedule) }),
+		replay: "safe",
+		execute: async (_input, _api, context) =>
+			answered({ schedules: await call(context, (remote, ctx) => remote.schedules({}, ctx)) }),
+	}),
+	defineTool({
+		name: tool("unschedule"),
+		description: "Removes a schedule on this project by its id.",
+		parameters: obj({ id: str({ min: 1, max: 64 }) }),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.unschedule(input, ctx))),
 	}),
 ];
 

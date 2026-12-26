@@ -10,6 +10,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
 	allow,
+	arr,
 	BACKGROUND_CONTEXT,
 	constant,
 	deny,
@@ -19,6 +20,7 @@ import {
 	int,
 	invalid,
 	json,
+	obj,
 	opt,
 	type PersonId,
 	type PiRoamPrincipal,
@@ -51,6 +53,7 @@ import {
 	suggestionsFor,
 	WORKFLOWS,
 } from "../domain/project.ts";
+import { dueAutomations, knownZone, nextRun, parseTime } from "../domain/schedule.ts";
 import { repositoryOf } from "../domain/task-view.ts";
 import { rocketPlugin } from "../plugin.ts";
 import {
@@ -60,16 +63,23 @@ import {
 	ProjectFields,
 	ProjectHow,
 	type ProjectId,
+	type ProjectInput,
 	ProjectKind,
 	ProjectMemory,
+	ProjectReach,
 	ProjectRemote,
+	type ProjectSchedule,
+	type ProjectScheduleInput,
 	ProjectSpace,
+	type ProjectSummary,
 	ReportEntry,
 	RUNNING_MAX,
+	SCHEDULES_MAX,
 	SUGGESTIONS_MAX,
 	THREAD_REVIEW_ROUNDS,
 	ThreadFields,
 	ThreadHow,
+	type ThreadInput,
 	ThreadKind,
 	type ThreadProof,
 	type ThreadRow,
@@ -116,6 +126,7 @@ const EMPTY_THREAD: ThreadFields = {
 
 const EMPTY_HOW: ProjectHow = { workflow: WORKFLOWS.direct, reviewerModel: null, autoMemory: true, reviewers: [] };
 const EMPTY_MEMORY: ProjectMemory = { notes: [] };
+const EMPTY_REACH: ProjectReach = { connections: { canSend: false, canReceive: false }, schedules: [] };
 const EMPTY_THREAD_HOW: ThreadHow = {
 	workflow: WORKFLOWS.direct,
 	stage: "",
@@ -124,12 +135,14 @@ const EMPTY_THREAD_HOW: ThreadHow = {
 	merged: false,
 	proof: [],
 };
+const ThreadExtra = obj({ repositories: arr(str()) });
+const EMPTY_THREAD_EXTRA: { readonly repositories: readonly string[] } = { repositories: [] };
 
 /** Everything a project's or a thread's thing holds, whichever of its values keeps it. */
-type ProjectWhole = ProjectFields & ProjectHow & ProjectMemory;
-type ThreadWhole = ThreadFields & ThreadHow;
-const PROJECT_KEYS = Object.keys({ ...EMPTY_PROJECT, ...EMPTY_HOW, ...EMPTY_MEMORY });
-const THREAD_KEYS = Object.keys({ ...EMPTY_THREAD, ...EMPTY_THREAD_HOW });
+type ProjectWhole = ProjectFields & ProjectHow & ProjectMemory & ProjectReach;
+type ThreadWhole = ThreadFields & ThreadHow & { readonly repositories: readonly string[] };
+const PROJECT_KEYS = Object.keys({ ...EMPTY_PROJECT, ...EMPTY_HOW, ...EMPTY_MEMORY, ...EMPTY_REACH });
+const THREAD_KEYS = Object.keys({ ...EMPTY_THREAD, ...EMPTY_THREAD_HOW, ...EMPTY_THREAD_EXTRA });
 
 /** The most hand-overs a thread keeps, and the most reviewers a project knows by their session. */
 const PROOFS_KEPT = 20;
@@ -242,8 +255,163 @@ async function hold<K extends typeof ProjectKind | typeof ThreadKind>(
 				ctx: Root,
 			): Promise<null>;
 			forget(args: { id: string }, ctx: Root): Promise<null>;
+			putSchedule(args: ProjectScheduleInput, ctx: Root): Promise<{ id: string }>;
+			dropSchedule(args: { id: string }, ctx: Root): Promise<null>;
+			runSchedule(args: { id: string }, ctx: Root): Promise<{ thread: string }>;
 		},
 		release: () => ref.release(),
+	};
+}
+
+/** Lists every non-archived project below `place` with its settings. */
+export async function listProjects(
+	root: Root,
+	place?: WorkspaceId,
+): Promise<
+	{
+		readonly space: WorkspaceId;
+		readonly project: string;
+		readonly name: string;
+		readonly fields: ProjectWhole;
+	}[]
+> {
+	const parent = place ?? (await (await root.get(Things, {})).pi({}, root));
+	const ws = await root.get(Workspace, { workspace: parent });
+	let rows: readonly {
+		readonly workspace: WorkspaceId;
+		readonly name: string;
+		readonly kind: string;
+		readonly presence: { readonly kind: string };
+	}[];
+	try {
+		const watched = await ws.children.watch(root);
+		try {
+			rows = watched.value.rows;
+		} finally {
+			await watched.stop();
+		}
+	} finally {
+		ws.release();
+	}
+	const out: {
+		readonly space: WorkspaceId;
+		readonly project: string;
+		readonly name: string;
+		readonly fields: ProjectWhole;
+	}[] = [];
+	for (const row of rows) {
+		if (row.kind !== ProjectSpace.name || row.presence.kind !== "present") continue;
+		const project = (await thingsOf(root, row.workspace, ProjectKind.name))[0];
+		if (project === undefined) continue;
+		try {
+			const fields = await within(root, ProjectKind, row.workspace, project, async (held) => held.fields());
+			out.push({ space: row.workspace, project, name: row.name, fields });
+		} catch {
+			// Skip spaces that cannot be opened.
+		}
+	}
+	return out.sort((a, b) => b.fields.activityAt - a.fields.activityAt);
+}
+
+/** Creates a project below `place` on behalf of `owner` (for HTTP API / MCP). */
+export async function createProject(
+	root: Root,
+	place: WorkspaceId,
+	name: string,
+	input: ProjectInput,
+	owner: PersonId,
+): Promise<{ readonly space: WorkspaceId; readonly name: string; readonly fields: ProjectWhole }> {
+	const trimmed = name.trim();
+	if (trimmed === "") throw invalid("args", "rocket: give the project a name");
+	const made = await makeWorkspace(
+		await root.get(Things, {}),
+		ProjectSpace,
+		{ workspace: place, name: trimmed, input, by: { kind: "person", person: owner } },
+		root,
+	);
+	const project = (await thingsOf(root, made.workspace, ProjectKind.name))[0];
+	if (project === undefined) throw invalid("args", "rocket: project settings missing");
+	const fields = await within(root, ProjectKind, made.workspace, project, async (held) => held.fields());
+	return { space: made.workspace, name: trimmed, fields };
+}
+
+/** Sends a message to a project's coordinator as `owner` (for HTTP API / MCP). */
+export async function messageProjectCoordinator(
+	root: Root,
+	space: WorkspaceId,
+	text: string,
+	owner: PersonId,
+): Promise<{ readonly ok: true; readonly space: WorkspaceId }> {
+	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	if (project === undefined) throw invalid("args", `rocket: no such project ${space}`);
+	await within(root, ProjectKind, space, project, async (held) => {
+		const { coordinator } = held.fields();
+		if (coordinator === "") throw invalid("args", "rocket: the coordinator is still being set up");
+		await send(root, coordinator, text.trim(), { from: { person: owner, name: "API" } });
+		await held.ops.set({ suggestions: [], activityAt: Date.now() }, root);
+	});
+	return { ok: true, space };
+}
+
+/** Lists threads in a project (for HTTP API / MCP). */
+export async function listProjectThreads(root: Root, space: WorkspaceId): Promise<ThreadRow[]> {
+	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	if (project === undefined) throw invalid("args", `rocket: no such project ${space}`);
+	return threadsOf(root, space);
+}
+
+/** Starts a thread in a project as `owner` (for HTTP API / MCP). */
+export async function startProjectThread(
+	root: Root,
+	space: WorkspaceId,
+	input: ThreadInput,
+	owner: PersonId,
+): Promise<ThreadRow> {
+	const project = (await thingsOf(root, space, ProjectKind.name))[0];
+	if (project === undefined) throw invalid("args", `rocket: no such project ${space}`);
+	const made = await makeThing(
+		await root.get(Things, {}),
+		ThreadKind,
+		{ workspace: space, name: input.title.trim(), input, by: { kind: "person", person: owner } },
+		root,
+	);
+	return within(root, ThreadKind, space, made.thing as string, async (held) =>
+		rowOf(made.thing as string, held.fields()),
+	);
+}
+
+/** Builds and validates a `ProjectSchedule` from `input`. */
+function buildSchedule(
+	input: ProjectScheduleInput,
+	existing: ProjectSchedule | undefined,
+	now: number,
+): ProjectSchedule {
+	const title = input.title.trim();
+	const brief = input.brief.trim();
+	if (title === "") throw invalid("args", "rocket: give the schedule a title");
+	if (brief === "") throw invalid("args", "rocket: give the schedule a brief");
+	const hours = input.hours ?? existing?.hours ?? 24;
+	const at = (input.at ?? existing?.at ?? "09:00").trim();
+	const zone = (input.zone ?? existing?.zone ?? "UTC").trim() || "UTC";
+	if (input.every !== "hours" && parseTime(at) === undefined)
+		throw invalid("args", `rocket: ${at} is not a 24-hour HH:MM time`);
+	if (!knownZone(zone)) throw invalid("args", `rocket: unknown time zone ${zone}`);
+	const enabled = input.enabled ?? existing?.enabled ?? true;
+	const when = { every: input.every, hours, at, zone };
+	return {
+		id: existing?.id ?? input.id ?? noteId(),
+		title,
+		brief,
+		type: input.type ?? existing?.type ?? "work",
+		every: input.every,
+		hours,
+		at,
+		zone,
+		enabled,
+		nextAt: enabled ? nextRun(when, now) : 0,
+		lastAt: existing?.lastAt ?? 0,
+		lastThread: existing?.lastThread ?? "",
+		runs: existing?.runs ?? 0,
 	};
 }
 
@@ -410,10 +578,20 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 		schema: ProjectMemory,
 		empty: EMPTY_MEMORY,
 	});
+	const Reach = rocketPlugin.thingValue(ProjectKind, "project-reach", {
+		version: 1,
+		schema: ProjectReach,
+		empty: EMPTY_REACH,
+	});
 	const ThreadsHow = rocketPlugin.thingValue(ThreadKind, "thread-how", {
 		version: 1,
 		schema: ThreadHow,
 		empty: EMPTY_THREAD_HOW,
+	});
+	const ThreadsExtra = rocketPlugin.thingValue(ThreadKind, "thread-extra", {
+		version: 1,
+		schema: ThreadExtra,
+		empty: EMPTY_THREAD_EXTRA,
 	});
 	const State = rocketPlugin.thingValue(ThreadKind, "thread-state", {
 		version: 1,
@@ -452,17 +630,78 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	});
 
 	thingServer(host, ProjectKind, {
-		values: [Settings, How, Memory],
-		accepts: { 1: {} },
-		implement: ({ thing, self }) => {
+		values: [Settings, How, Memory, Reach],
+		accepts: { 1: {}, 2: {} },
+		implement: ({ thing, workspace, self }) => {
 			const state = Settings.at(self, thing);
 			const how = How.at(self, thing);
 			const memory = Memory.at(self, thing);
+			const reach = Reach.at(self, thing);
 			const runtime = self.registry(ServerRuntime);
 			return {
 				...members(EMPTY_PROJECT, self as never, state.value),
 				...members(EMPTY_HOW, self as never, how.value),
 				...members(EMPTY_MEMORY, self as never, memory.value),
+				...members(EMPTY_REACH, self as never, reach.value),
+				connect: (connections, ctx) => reach.update((now) => ({ ...now, connections }), ctx),
+				putSchedule: async (input, ctx) => {
+					const current = reach.value.value.schedules;
+					const existing = input.id !== undefined ? current.find((one) => one.id === input.id) : undefined;
+					if (input.id !== undefined && existing === undefined)
+						throw invalid("args", `rocket: no such schedule ${input.id}`);
+					if (existing === undefined && current.length >= SCHEDULES_MAX)
+						throw invalid("args", `rocket: a project keeps at most ${SCHEDULES_MAX} schedules`);
+					const built = buildSchedule(input, existing, Date.now());
+					await reach.update(
+						(now) => ({
+							...now,
+							schedules:
+								existing === undefined
+									? [...now.schedules, built]
+									: now.schedules.map((one) => (one.id === built.id ? built : one)),
+						}),
+						ctx,
+					);
+					return { id: built.id };
+				},
+				dropSchedule: ({ id }, ctx) =>
+					reach.update((now) => ({ ...now, schedules: now.schedules.filter((one) => one.id !== id) }), ctx),
+				runSchedule: async ({ id }, ctx) => {
+					const one = reach.value.value.schedules.find((other) => other.id === id);
+					if (one === undefined) throw invalid("args", `rocket: no such schedule ${id}`);
+					const owner = state.value.value.owner as PersonId;
+					const now = Date.now();
+					const made = await runtime.value.host.root(
+						async (root) =>
+							makeThing(
+								await root.get(Things, {}),
+								ThreadKind,
+								{
+									workspace,
+									name: one.title,
+									input: { title: one.title, brief: one.brief, type: one.type },
+									by: { kind: "person", person: owner },
+								},
+								root,
+							),
+						ctx,
+					);
+					const thread = made.thing as string;
+					const nextAt = one.enabled ? nextRun(one, now) : 0;
+					await reach.update(
+						(curr) => ({
+							...curr,
+							schedules: curr.schedules.map((item) =>
+								item.id === id
+									? { ...item, lastAt: now, lastThread: thread, runs: item.runs + 1, nextAt }
+									: item,
+							),
+						}),
+						ctx,
+					);
+					await state.update((curr) => ({ ...curr, activityAt: now }), ctx);
+					return { thread };
+				},
 				tune: async ({ workflow, coordinatorModel, reviewerModel, autoMemory }, ctx) => {
 					const { coordinator } = state.value.value;
 					// The session first: a model it can't have is refused, and nothing is kept of it.
@@ -555,11 +794,12 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	});
 
 	thingServer(host, ThreadKind, {
-		values: [State, ThreadsHow],
-		accepts: { 1: {} },
+		values: [State, ThreadsHow, ThreadsExtra],
+		accepts: { 1: {}, 2: {} },
 		implement: ({ thing, workspace, self }) => {
 			const state = State.at(self, thing);
 			const how = ThreadsHow.at(self, thing);
+			const extra = ThreadsExtra.at(self, thing);
 			const runtime = self.registry(ServerRuntime);
 			const threads = self.get(ProjectThreads, {});
 			const change = async (given: Partial<ThreadFields>, ctx: Root) => {
@@ -591,6 +831,7 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 			return {
 				...members(EMPTY_THREAD, self as never, state.value),
 				...members(EMPTY_THREAD_HOW, self as never, how.value),
+				...members(EMPTY_THREAD_EXTRA, self as never, extra.value),
 				pull: async (_args, ctx): Promise<PullRead> => {
 					// Only this thread's own: the caller never names one, so Read can't become a way into GitHub.
 					const pr = parsePr(state.value.value.pr);
@@ -711,6 +952,10 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 						? settings.workflow
 						: soundWorkflow({ ...WORKFLOWS[input.workflow], merge: settings.workflow.merge });
 			await ThreadsHow.start(thing, { ...EMPTY_THREAD_HOW, workflow }, ctx);
+			const extraRepos = repositoriesOf(input.repositories ?? []).filter(
+				(one) => one.toLowerCase() !== repository.toLowerCase(),
+			);
+			await ThreadsExtra.start(thing, { repositories: extraRepos }, ctx);
 		},
 		made: async ({ thing, workspace }, ctx) => {
 			await within(ctx, ThreadKind, workspace, thing, async (held) => {
@@ -761,6 +1006,8 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 		const settling = new Map<string, Promise<unknown>>();
 		/** The coordinators whose turn now a person started. */
 		const asked = new Set<string>();
+		/** Project schedules currently firing so overlapping ticks never double-fire. */
+		const runningSchedules = new Set<string>();
 		let clock: ReturnType<typeof setInterval> | undefined;
 
 		const settleNow = async (thread: string, words: string, failed: boolean) => {
@@ -798,11 +1045,41 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		};
 
+		const tickSchedules = async () => {
+			const now = Date.now();
+			let projects: Awaited<ReturnType<typeof listProjects>>;
+			try {
+				projects = await runtime.value.host.root((root) => listProjects(root), BACKGROUND_CONTEXT);
+			} catch {
+				return;
+			}
+			for (const proj of projects) {
+				for (const sched of dueAutomations(proj.fields.schedules, now)) {
+					const key = `${proj.space}:${sched.id}`;
+					if (runningSchedules.has(key)) continue;
+					runningSchedules.add(key);
+					void runtime.value.host
+						.root(
+							(root) =>
+								within(root, ProjectKind, proj.space, proj.project, (held) =>
+									held.ops.runSchedule({ id: sched.id }, root),
+								),
+							BACKGROUND_CONTEXT,
+						)
+						.catch(() => {})
+						.finally(() => runningSchedules.delete(key));
+				}
+			}
+		};
+
 		self.open(
 			async (ctx) => {
 				const kept = await self.tx((tx) => tx.page(table, query(OwedTable), 500), ctx);
 				for (const { data, begun } of kept.items) owed.set(data.thread, { ...data, begun: begun ?? data.since });
-				clock = setInterval(() => void sweep(GRACE_MS), SWEEP_MS);
+				clock = setInterval(() => {
+					void sweep(GRACE_MS);
+					void tickSchedules();
+				}, SWEEP_MS);
 				clock.unref?.();
 			},
 			() => clearInterval(clock),
@@ -1148,6 +1425,93 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 							return refused(String((error as Error).message).replace(/^rocket: /, ""));
 						}
 						return taken("Merged, and the thread is put away.");
+					}),
+
+				projects: (_args, ctx) =>
+					asServer(ctx, async (root): Promise<ProjectSummary[]> => {
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator") return [];
+						const all = await listProjects(root);
+						return all
+							.filter((one) => one.space !== part.space)
+							.map((one) => ({
+								id: one.space,
+								name: one.name,
+								repositories: [...one.fields.repositories],
+								canReceive: one.fields.connections.canReceive,
+							}));
+					}),
+
+				messageProject: ({ project: targetSpace, text }, ctx) =>
+					asServer(ctx, async (root) => {
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator")
+							return refused("Only a project's coordinator messages other projects.");
+						if (targetSpace === part.space) return refused("That is this project itself.");
+						const sender = await within(root, ProjectKind, part.space, part.project, async (held) =>
+							held.fields(),
+						);
+						if (!sender.connections.canSend)
+							return refused(
+								"This project is not allowed to message other projects. Enable it in Settings → Connections.",
+							);
+						const all = await listProjects(root);
+						const selfRow = all.find((one) => one.space === part.space);
+						const target = all.find((one) => one.space === targetSpace);
+						if (target === undefined) return refused(`There is no project ${targetSpace}.`);
+						if (!target.fields.connections.canReceive)
+							return refused(`Project "${target.name}" does not accept messages from other projects.`);
+						if (target.fields.coordinator === "")
+							return refused(`Project "${target.name}" does not have a coordinator yet.`);
+						const senderName = selfRow?.name ?? "Project";
+						await send(
+							root,
+							target.fields.coordinator,
+							`Message from project "${senderName}" (${part.space}):\n\n${text.trim()}`,
+							{ from: { as: `Project: ${senderName}` } },
+						);
+						await within(root, ProjectKind, target.space, target.project, (held) =>
+							held.ops.set({ activityAt: Date.now() }, root),
+						);
+						return taken(`Sent to "${target.name}".`);
+					}),
+
+				schedule: (input, ctx) =>
+					asServer(ctx, async (root) => {
+						const no = (message: string) => ({ ok: false, message, id: "" });
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator") return no("Only a project's coordinator schedules threads.");
+						try {
+							const { id } = await within(root, ProjectKind, part.space, part.project, (held) =>
+								held.ops.putSchedule(input, root),
+							);
+							return { ok: true, message: "Scheduled.", id };
+						} catch (error) {
+							return no(String((error as Error).message).replace(/^rocket: /, ""));
+						}
+					}),
+
+				schedules: (_args, ctx) =>
+					asServer(ctx, async (root) => {
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator") return [];
+						return within(root, ProjectKind, part.space, part.project, async (held) => [
+							...held.fields().schedules,
+						]);
+					}),
+
+				unschedule: ({ id }, ctx) =>
+					asServer(ctx, async (root) => {
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator") return refused("Only a project's coordinator removes schedules.");
+						const exists = await within(root, ProjectKind, part.space, part.project, async (held) =>
+							held.fields().schedules.some((one) => one.id === id),
+						);
+						if (!exists) return refused(`There is no schedule ${id}.`);
+						await within(root, ProjectKind, part.space, part.project, (held) =>
+							held.ops.dropSchedule({ id }, root),
+						);
+						return taken("Removed.");
 					}),
 
 				remember: ({ title, body }, ctx) =>
