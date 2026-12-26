@@ -53,6 +53,49 @@ export function cleanFixtures(fixtures: FixtureDirs | undefined): Promise<void> 
 	return rm(fixtures.scratch, { recursive: true, force: true });
 }
 
+/**
+ * Built-in plugins the server suites do not use: pages and optional apps. Leaving them out skips building their facets
+ * for every test server (all of them are built from source otherwise); the plugins Rocket requires, and their needs,
+ * are kept.
+ */
+export const SERVER_LEAVE_OUT = [
+	"agent-to-agent",
+	"backup",
+	"canvas",
+	"chrome",
+	"context",
+	"debug",
+	"docs",
+	"git",
+	"home",
+	"host-bridge",
+	"html-widgets",
+	"markdown-documents",
+	"mcp",
+	"model-tools",
+	"onboarding",
+	"ports",
+	"public-address",
+	"radius",
+	"search",
+	"shell-env",
+	"ssh",
+	"subagents",
+	"terminals",
+	"things",
+	"tools",
+	"translations",
+	"vcs",
+	"control",
+];
+
+/**
+ * How long a session's worker stays warm in Rocket's suites: a turn's next message usually arrives within a few
+ * seconds, and with the test server's 300 ms default every message restarted the worker (seconds of startup each).
+ * Short enough that a file sharing one server does not pile up workers.
+ */
+export const TEST_WORKER_IDLE_MS = 20_000;
+
 export class RocketHarness {
 	server: TestServer;
 	owner: PagePerson;
@@ -66,7 +109,13 @@ export class RocketHarness {
 
 	static async open(fixtures: FixtureDirs): Promise<RocketHarness> {
 		const server = await testServer(
-			{ plugins: [ROOT], shipped: [fixtures.faux, fixtures.places], builtIn: fixtures.builtIn },
+			{
+				plugins: [ROOT],
+				shipped: [fixtures.faux, fixtures.places],
+				builtIn: fixtures.builtIn,
+				leaveOut: SERVER_LEAVE_OUT,
+				idleMs: TEST_WORKER_IDLE_MS,
+			},
 			context,
 		);
 		const owner = await machineOwner(server, context);

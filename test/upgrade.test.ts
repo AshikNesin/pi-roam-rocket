@@ -12,7 +12,7 @@ import { BACKGROUND_CONTEXT as context, ThingsList, type WorkspaceId, withTicks 
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { ids, owner, type TestServer, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
 import * as now from "../src/project-contract.ts";
-import { cleanFixtures, prepareFixtures, ROOT } from "./harness.ts";
+import { cleanFixtures, prepareFixtures, ROOT, SERVER_LEAVE_OUT, TEST_WORKER_IDLE_MS } from "./harness.ts";
 
 const FROM = process.env.ROCKET_UPGRADE_FROM ?? "origin/main";
 const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, stdio: "pipe", maxBuffer: 1 << 28 });
@@ -40,7 +40,13 @@ it("opens what the last release stored, and its threads go on", { skip: !there &
 	const was: typeof now = await import(join(plugin, "src/project-contract.ts"));
 
 	let server: TestServer = await testServer(
-		{ plugins: [plugin], shipped: [fixtures.faux, fixtures.places], builtIn: fixtures.builtIn },
+		{
+			plugins: [plugin],
+			shipped: [fixtures.faux, fixtures.places],
+			builtIn: fixtures.builtIn,
+			leaveOut: SERVER_LEAVE_OUT,
+			idleMs: TEST_WORKER_IDLE_MS,
+		},
 		context,
 	);
 	try {
@@ -80,6 +86,9 @@ it("opens what the last release stored, and its threads go on", { skip: !there &
 			await rm(join(plugin, part), { recursive: true, force: true });
 			await cp(join(ROOT, part), join(plugin, part), { recursive: true });
 		}
+		// The second server sweeps for a lost turn quickly: the old turn's end went with the old worker.
+		process.env.ROCKET_SWEEP_MS = "100";
+		process.env.ROCKET_GRACE_MS = "5000";
 		server = await server.restart(context);
 
 		await server.host.root(async (ctx) => {
@@ -105,6 +114,8 @@ it("opens what the last release stored, and its threads go on", { skip: !there &
 		}, context);
 		await until(server, now, space, first, (said) => said === "done:Answered.");
 	} finally {
+		delete process.env.ROCKET_SWEEP_MS;
+		delete process.env.ROCKET_GRACE_MS;
 		await server.close(context);
 		await cleanFixtures(fixtures);
 		await rm(work, { recursive: true, force: true });

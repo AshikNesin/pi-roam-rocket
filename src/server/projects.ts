@@ -1085,9 +1085,19 @@ const OwedTableV1 = rocketPlugin.table("owed-reports", {
  */
 const OwedTable = evolveTable(OwedTableV1, (t) => t.add("begun", opt(int())));
 
-/** How often, and how long after a thread was set to work, one is asked whether its turn ended without our hearing. */
+/**
+ * How often, and how long after a thread was set to work, one is asked whether its turn ended without our hearing.
+ * `ROCKET_SWEEP_MS` and `ROCKET_GRACE_MS` override them for tests that exercise a turn whose end was lost, so the test
+ * need not wait the production quarter minute; production keeps these defaults.
+ */
 const SWEEP_MS = 10_000;
 const GRACE_MS = 15_000;
+const envMs = (name: string, fallback: number): number => {
+	const given = process.env[name];
+	if (given === undefined || given.trim() === "") return fallback;
+	const value = Number(given);
+	return Number.isFinite(value) && value >= 0 ? value : fallback;
+};
 
 function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ProjectThreads, (_params, self) => {
@@ -1168,10 +1178,12 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 			async (ctx) => {
 				const kept = await self.tx((tx) => tx.page(table, query(OwedTable), 500), ctx);
 				for (const { data, begun } of kept.items) owed.set(data.thread, { ...data, begun: begun ?? data.since });
+				const sweepMs = envMs("ROCKET_SWEEP_MS", SWEEP_MS);
+				const graceMs = envMs("ROCKET_GRACE_MS", GRACE_MS);
 				clock = setInterval(() => {
-					void sweep(GRACE_MS);
+					void sweep(graceMs);
 					void tickSchedules();
-				}, SWEEP_MS);
+				}, sweepMs);
 				clock.unref?.();
 			},
 			() => clearInterval(clock),

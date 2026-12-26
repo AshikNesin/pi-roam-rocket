@@ -88,8 +88,11 @@ async function opened(setup: Setup = {}) {
 								keys: constant([]),
 								base: constant("/"),
 								pushover: constant(false),
+								globalInstructions: constant(""),
 								setPushover: async () => null,
 								removePushover: async () => null,
+								setGlobalInstructions: async () => null,
+								clearGlobalInstructions: async () => null,
 								repositories: async () => [],
 								newest: async () => {
 									calls.newest += 1;
