@@ -1,5 +1,5 @@
-// The Library in a real browser: every thread of every project grouped by repository, the ones waiting for their
-// person first; a search, a repository and a status narrow it; a row opens the thread in its project.
+// The Inbox in a real browser: its All tab shows every thread of every project grouped by repository, the ones
+// waiting for their person first; a search, a repository and a status narrow it; a row opens the thread in its project.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -34,7 +34,7 @@ function on({ browser }: Rocket) {
 			await browser.wait(
 				`document.getAnimations().every((one) => one.playState !== "running" || one.effect.getTiming().iterations === Infinity)`,
 			);
-			await browser.screenshot(join(SHOTS, `library-${name}.png`));
+			await browser.screenshot(join(SHOTS, `inbox-${name}.png`));
 		},
 		errors: () => browser.errors.filter((line) => !line.includes("reads ")),
 	};
@@ -54,8 +54,8 @@ const clear = (selector: string) => `{
 	field.dispatchEvent(new Event("input", { bubbles: true }));
 }`;
 
-const ROWS = "[data-rocket-library-row]";
-const GROUPS = "[data-rocket-library-repo]";
+const ROWS = "[data-rocket-inbox-all] [data-rocket-inbox-row]";
+const GROUPS = "[data-rocket-inbox-repo]";
 
 it(
 	"groups every thread by repository with what waits first, narrows by search, repository and status, and opens a row",
@@ -106,11 +106,14 @@ it(
 				{ status: "stopped", report: "No more." },
 			);
 
-			await rocket.open("library");
+			await rocket.open("inbox/all");
 			await shows(GROUPS);
+			// The All tab is in the address; the tabs count what each one holds.
+			await shows('[data-rocket-inbox-tab="all"][aria-selected="true"]');
+			assert.deepEqual(await texts("[data-rocket-inbox-tab]"), ["Needs you 2", "Stopped 1", "All 7"]);
 			// What waits comes first, with its count.
-			await shows('[data-rocket-library-waiting="2"]');
-			assert.deepEqual(await texts("[data-rocket-library-waiting] li"), [
+			await shows('[data-rocket-inbox-waiting="2"]');
+			assert.deepEqual(await texts("[data-rocket-inbox-waiting] li"), [
 				"Index the notesNeeds youDistill·now",
 				"Which port?Needs youTiny Agents·now",
 			]);
@@ -127,42 +130,53 @@ it(
 			await theme("dark");
 
 			// The search narrows everywhere.
-			await browser.type("[data-rocket-library-search]", "notes");
-			await gone('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+			await browser.type("[data-rocket-inbox-search]", "notes");
+			await gone('[data-rocket-inbox-repo="ashiknesin/tiny-agents"]');
 			assert.deepEqual(await texts(ROWS), [
 				"Index the notesNeeds youDistill·now",
 				"Index the notesNeeds youDistill·now",
 			]);
-			await browser.evaluate(clear("[data-rocket-library-search]"));
-			await shows('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+			await browser.evaluate(clear("[data-rocket-inbox-search]"));
+			await shows('[data-rocket-inbox-repo="ashiknesin/tiny-agents"]');
 
 			// A repository, then a status.
-			await browser.evaluate(pick("[data-rocket-library-repository]", "distill"));
-			await gone('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+			await browser.evaluate(pick("[data-rocket-inbox-repository]", "distill"));
+			await gone('[data-rocket-inbox-repo="ashiknesin/tiny-agents"]');
 			assert.deepEqual(await texts(GROUPS), [
 				"distillashiknesin/distill2 threadsTwoWorkingDistill·now·ReadingIndex the notesNeeds youDistill·now",
 			]);
-			await browser.evaluate(pick("[data-rocket-library-repository]", "All"));
-			await browser.evaluate(pick("[data-rocket-library-status]", "Archived"));
-			await gone('[data-rocket-library-repo="ashiknesin/distill"]');
+			await browser.evaluate(pick("[data-rocket-inbox-repository]", "All"));
+			await browser.evaluate(pick("[data-rocket-inbox-status]", "Archived"));
+			await gone('[data-rocket-inbox-repo="ashiknesin/distill"]');
 			assert.deepEqual((await texts(GROUPS)).sort(), [
 				"No repository1 threadStopped oneStoppedScratch·now·No more.",
 				"tiny-agentsashiknesin/tiny-agents1 threadSync boilerplatePut awayTiny Agents·now·Merged PR 1013.",
 			]);
-			await browser.evaluate(pick("[data-rocket-library-status]", "All"));
-			await shows('[data-rocket-library-repo="ashiknesin/tiny-agents"]');
+			await browser.evaluate(pick("[data-rocket-inbox-status]", "All"));
+			await shows('[data-rocket-inbox-repo="ashiknesin/tiny-agents"]');
 
 			// Nothing matches says so; nothing at all says so too.
-			await browser.type("[data-rocket-library-search]", "zzz");
-			await shows("[data-rocket-library-empty]");
-			assert.equal(await text("[data-rocket-library-empty]"), "Nothing matches.");
-			await browser.evaluate(clear("[data-rocket-library-search]"));
-			await gone("[data-rocket-library-empty]");
+			await browser.type("[data-rocket-inbox-search]", "zzz");
+			await shows("[data-rocket-inbox-empty]");
+			assert.equal(await text("[data-rocket-inbox-empty]"), "Nothing matches.");
+			await browser.evaluate(clear("[data-rocket-inbox-search]"));
+			await gone("[data-rocket-inbox-empty]");
 
 			// A row opens its thread in its project.
-			await browser.click(`[data-rocket-library-row="${port}"]`);
+			await browser.click(`[data-rocket-inbox-row="${port}"]`);
 			await shows("[data-rocket-project-view]");
 			await browser.wait(`location.pathname.includes("/space/${tiny}") && location.pathname.includes("/t/${port}")`);
+
+			// The other tabs are a click away, in the address; the Inbox opens on Needs, and the Library's old address is
+			// the All tab now.
+			await rocket.open("inbox");
+			await shows('[data-rocket-inbox-tab="needs"][aria-selected="true"]');
+			await browser.click('[data-rocket-inbox-tab="stopped"]');
+			await browser.wait(`location.pathname.endsWith("/-/inbox/stopped")`);
+			await browser.click('[data-rocket-inbox-tab="all"]');
+			await browser.wait(`location.pathname.endsWith("/-/inbox/all")`);
+			await rocket.open("library");
+			await shows("[data-rocket-inbox-all]");
 			assert.deepEqual(errors(), []);
 		} finally {
 			await rocket.close();
@@ -170,7 +184,7 @@ it(
 	},
 );
 
-it("keeps the Library on one column on a phone", OPTIONS, async () => {
+it("keeps the Inbox's All tab on one column on a phone", OPTIONS, async () => {
 	const rocket = await openRocket(PHONE);
 	const { browser } = rocket;
 	const { shows, shot, errors } = on(rocket);
@@ -185,11 +199,11 @@ it("keeps the Library on one column on a phone", OPTIONS, async () => {
 			{ title: "Which port?", brief: "Do it.", repository: "ashiknesin/tiny-agents" },
 			{ status: "needs", report: "8080?" },
 		);
-		await rocket.open("library");
+		await rocket.open("inbox/all");
 		await shows(GROUPS);
 		assert.ok(
 			await browser.evaluate(`document.documentElement.scrollWidth <= window.innerWidth`),
-			"the Library fits the phone's width",
+			"the Inbox's All tab fits the phone's width",
 		);
 		await shot("phone");
 		assert.deepEqual(errors(), []);
@@ -199,7 +213,7 @@ it("keeps the Library on one column on a phone", OPTIONS, async () => {
 });
 
 it(
-	"lists the latest threads in the sidebar, opens one in its project, and All goes to the Library",
+	"lists the latest threads in the sidebar, opens one in its project, and All goes to the Inbox",
 	OPTIONS,
 	async () => {
 		const rocket = await openRocket();
@@ -251,8 +265,8 @@ it(
 
 			// All of them, by repository.
 			await browser.click("[data-rocket-side-threads-all]");
-			await shows("[data-rocket-library]");
-			await browser.wait(`location.pathname.endsWith("/-/library")`);
+			await shows("[data-rocket-inbox-all]");
+			await browser.wait(`location.pathname.endsWith("/-/inbox/all")`);
 			assert.deepEqual(errors(), []);
 		} finally {
 			await rocket.close();

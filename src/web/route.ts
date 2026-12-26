@@ -5,7 +5,6 @@ import type { RouteShape } from "@earendil-works/pi-roam/v1/web";
 export const VIEWS = [
 	"home",
 	"inbox",
-	"library",
 	"projects",
 	"schedules",
 	"stats",
@@ -22,9 +21,14 @@ const THREAD_TABS = ["diff", "proof", "reviewer"] as const;
 export type ThreadTab = (typeof THREAD_TABS)[number];
 const tabOf = (segment: string | undefined): ThreadTab | undefined => THREAD_TABS.find((one) => one === segment);
 
+/** The Inbox's tabs: the threads that need their person, the stopped ones, and every thread by repository. */
+const INBOX_TABS = ["needs", "stopped", "all"] as const;
+export type InboxTab = (typeof INBOX_TABS)[number];
+const inboxTabOf = (segment: string | undefined): InboxTab | undefined => INBOX_TABS.find((one) => one === segment);
+
 /**
- * Rocket's piece of the browser URL: Home, a named page, or a project (`space/<id>`) with the thread open beside it
- * (`t/<thread>[/diff|/proof|/reviewer]`).
+ * Rocket's piece of the browser URL: Home, a named page (the Inbox with its tab: `inbox/[needs|stopped|all]`), or a
+ * project (`space/<id>`) with the thread open beside it (`t/<thread>[/diff|/proof|/reviewer]`).
  */
 export type Screen = {
 	readonly view: View;
@@ -33,6 +37,8 @@ export type Screen = {
 	/** The thread open beside its project, and the tab it shows. */
 	readonly thread?: string;
 	readonly tab?: ThreadTab;
+	/** The Inbox's tab; its first, the threads that need their person, when left out. */
+	readonly inbox?: InboxTab;
 };
 
 export type Go = (screen: Screen) => void;
@@ -42,6 +48,12 @@ export const rocketRoute: RouteShape<Screen> = {
 		if (segments.length === 0) return { value: { view: "home" }, inner: [] };
 		const view = VIEWS.find((one) => one !== "home" && one === segments[0]);
 		if (view !== undefined && segments.length === 1) return { value: { view }, inner: [] };
+		if (segments[0] === "inbox" && segments.length === 2) {
+			const inbox = inboxTabOf(segments[1]);
+			if (inbox !== undefined) return { value: { view: "inbox", inbox }, inner: [] };
+		}
+		// The Library, for a while its own page, is the Inbox's All tab now.
+		if (segments[0] === "library") return { value: { view: "inbox", inbox: "all" }, inner: [] };
 		if (segments[0] === "space" && segments[1] !== undefined) {
 			const at = { view: "projects", space: segments[1] } as const;
 			if (segments.length === 2) return { value: at, inner: [] };
@@ -63,7 +75,8 @@ export const rocketRoute: RouteShape<Screen> = {
 				value.space,
 				...(value.thread !== undefined ? ["t", value.thread, ...(value.tab !== undefined ? [value.tab] : [])] : []),
 			];
-		return value.view === "home" ? [] : [value.view];
+		if (value.view === "home") return [];
+		return value.inbox === undefined ? [value.view] : [value.view, value.inbox];
 	},
 };
 

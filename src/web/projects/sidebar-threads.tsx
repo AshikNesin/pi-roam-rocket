@@ -1,5 +1,5 @@
 // The latest threads across projects in the sidebar: a mark of where each stands, its title, its project. A row opens
-// the thread in its project; "All" goes to the Library.
+// the thread in its project; "All" goes to the Inbox's All tab, every thread by repository.
 
 import { useMemo } from "react";
 import { ago } from "../../domain/readable.ts";
@@ -33,7 +33,7 @@ export function SidebarThreads({
 				<button
 					className={styles.all}
 					data-rocket-side-threads-all=""
-					onClick={() => go({ view: "library" })}
+					onClick={() => go({ view: "inbox", inbox: "all" })}
 					title="Every thread, by repository"
 					type="button"
 				>

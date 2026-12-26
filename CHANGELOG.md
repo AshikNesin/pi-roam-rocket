@@ -1,3 +1,9 @@
+## [2.33.0]
+
+- **The Library is the Inbox's All tab.** One page, three tabs: Needs you, Stopped, and All, where every thread sits
+  grouped by repository with the ones waiting for you first, narrowed by a search, a repository and a status. The
+  address is `inbox/[needs|stopped|all]`; `library` lands on the All tab. One nav item fewer.
+
 ## [2.32.0]
 
 - **A thread without a project.** Home's quick start gains **No project** and a repository picker (your GitHub

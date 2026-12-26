@@ -1,6 +1,6 @@
 # Projects, rebuilt: a coordinator per project
 
-Status: **done. Decisions settled (§10), approved; phases 1-2 in 2.26.0-2.27.0, phase 3 reach in 2.28.0-2.31.0 (Home quick start 2.30.0, `rocket.task` retired 2.31.0), phase 4 polish in 2.29.0-2.30.1. Follow-up 2.32.0, after Claude Code on the web: threads without a project (Home's **No project** → the quick project), the Library by repository, and the latest threads in the sidebar.**
+Status: **done. Decisions settled (§10), approved; phases 1-2 in 2.26.0-2.27.0, phase 3 reach in 2.28.0-2.31.0 (Home quick start 2.30.0, `rocket.task` retired 2.31.0), phase 4 polish in 2.29.0-2.30.1. Follow-up 2.32.0-2.33.0, after Claude Code on the web: threads without a project (Home's **No project** → the quick project), every thread by repository on the Inbox, and the latest threads in the sidebar.**
 
 ## 1. What we want
 
@@ -409,9 +409,9 @@ where it is and never read.
 **Threads without a project (2.32.0).** A thread still lives in a project's place: that is where its instructions,
 memory and tools come from. So Home's **No project** does not make a place-less thread; it starts one in the quick
 project, "Quick tasks", made below the Pi the first time and remembered in the store. Its person can open it like any
-other project. The old per-repository view, which §7 removed, comes back as the **Library**: every thread across
-projects grouped by repository, with the ones waiting for their person first. The sidebar lists the latest threads
-under the projects.
+other project. The old per-repository view, which §7 removed, comes back as the Inbox's **All** tab (2.33.0; for
+one release it was its own Library page): every thread across projects grouped by repository, with the ones waiting
+for their person first. The sidebar lists the latest threads under the projects.
 
 ## 8. Spike results
 

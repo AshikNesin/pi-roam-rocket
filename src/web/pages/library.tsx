@@ -1,4 +1,4 @@
-// Rocket's Library: every thread of every project, grouped by repository, the ones waiting for their person first.
+// The Inbox's All tab: every thread of every project, grouped by repository, the ones waiting for their person first.
 // A search, a repository and a status narrow it. A row opens the thread in its project.
 
 import { SearchIcon } from "@earendil-works/pi-roam/v1/web";
@@ -34,7 +34,8 @@ function Row({ go, one }: { readonly go: Go; readonly one: Somewhere }) {
 		<li>
 			<button
 				className={styles.row}
-				data-rocket-library-row={thread.id}
+				data-rocket-inbox-row={thread.id}
+				data-rocket-inbox-type={thread.status}
 				onClick={() => go({ view: "projects", space, thread: thread.id })}
 				type="button"
 			>
@@ -63,7 +64,7 @@ function Row({ go, one }: { readonly go: Go; readonly one: Somewhere }) {
 	);
 }
 
-export function LibraryPage({
+export function LibraryBody({
 	go,
 	rows,
 }: {
@@ -110,65 +111,61 @@ export function LibraryPage({
 	}, [shown]);
 
 	return (
-		<div className={styles.page} data-rocket-library="">
-			<header className={styles.header}>
-				<h1 className={styles.title}>Library</h1>
-				<p className={styles.lede}>Every thread of every project, by repository.</p>
-				<div className={styles.toolbar}>
-					<label className={styles.search}>
-						<SearchIcon />
-						<input
-							aria-label="Search threads"
-							data-rocket-library-search=""
-							onChange={(event) => setTyped(event.currentTarget.value)}
-							placeholder="Search threads"
-							value={typed}
-						/>
-					</label>
-					<label className={styles.field}>
-						<span>Repository</span>
-						<select
-							aria-label="Repository"
-							data-rocket-library-repository=""
-							onChange={(event) => setRepository(event.currentTarget.value)}
-							value={repository}
-						>
-							<option value="all">All</option>
-							{repositories.map((one) => (
-								<option key={one} value={one}>
-									{nameOf(one)}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className={styles.field}>
-						<span>Status</span>
-						<select
-							aria-label="Status"
-							data-rocket-library-status=""
-							onChange={(event) => setStatus(event.currentTarget.value as Status)}
-							value={status}
-						>
-							{STATUSES.map(([one, label]) => (
-								<option key={one} value={one}>
-									{label}
-								</option>
-							))}
-						</select>
-					</label>
-				</div>
-			</header>
+		<div className={styles.body} data-rocket-inbox-all="">
+			<div className={styles.toolbar}>
+				<label className={styles.search}>
+					<SearchIcon />
+					<input
+						aria-label="Search threads"
+						data-rocket-inbox-search=""
+						onChange={(event) => setTyped(event.currentTarget.value)}
+						placeholder="Search threads"
+						value={typed}
+					/>
+				</label>
+				<label className={styles.field}>
+					<span>Repository</span>
+					<select
+						aria-label="Repository"
+						data-rocket-inbox-repository=""
+						onChange={(event) => setRepository(event.currentTarget.value)}
+						value={repository}
+					>
+						<option value="all">All</option>
+						{repositories.map((one) => (
+							<option key={one} value={one}>
+								{nameOf(one)}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className={styles.field}>
+					<span>Status</span>
+					<select
+						aria-label="Status"
+						data-rocket-inbox-status=""
+						onChange={(event) => setStatus(event.currentTarget.value as Status)}
+						value={status}
+					>
+						{STATUSES.map(([one, label]) => (
+							<option key={one} value={one}>
+								{label}
+							</option>
+						))}
+					</select>
+				</label>
+			</div>
 
 			{rows === undefined ? (
 				<p className={styles.empty}>Loading…</p>
 			) : shown.length === 0 ? (
-				<p className={styles.empty} data-rocket-library-empty="">
+				<p className={styles.empty} data-rocket-inbox-empty="">
 					{rows.length === 0 ? "No threads yet." : "Nothing matches."}
 				</p>
 			) : (
 				<>
 					{waiting.length === 0 ? null : (
-						<section className={styles.group} data-rocket-library-waiting={waiting.length}>
+						<section className={styles.group} data-rocket-inbox-waiting={waiting.length}>
 							<h2 className={styles.groupHead}>Waiting for you</h2>
 							<ul className={styles.rows}>
 								{waiting.map((one) => (
@@ -178,7 +175,7 @@ export function LibraryPage({
 						</section>
 					)}
 					{groups.map(([key, ones]) => (
-						<section className={styles.group} data-rocket-library-repo={key} key={key}>
+						<section className={styles.group} data-rocket-inbox-repo={key} key={key}>
 							<h2 className={styles.groupHead}>
 								<span className={styles.groupName}>
 									{key === NO_REPOSITORY ? "No repository" : nameOf(key)}

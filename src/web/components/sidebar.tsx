@@ -1,5 +1,4 @@
-// Primary sidebar (Home, Inbox, Library, Projects, then the projects and the latest threads) and Settings navigation
-// sidebar.
+// Primary sidebar (Home, Inbox, Projects, then the projects and the latest threads) and Settings navigation sidebar.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
@@ -9,7 +8,6 @@ import {
 	FolderIcon,
 	HomeIcon,
 	InboxIcon,
-	MenuBookIcon,
 	MenuIcon,
 	SearchIcon,
 	SettingsIcon,
@@ -107,7 +105,6 @@ export function Sidebar({
 				{[
 					["home", "Home", <HomeIcon key="home" />, 0] as const,
 					["inbox", "Inbox", <InboxIcon key="inbox" />, waiting] as const,
-					["library", "Library", <MenuBookIcon key="library" />, 0] as const,
 					["projects", "Projects", <FolderIcon key="projects" />, 0] as const,
 				].map(([view, label, icon, badge]) => (
 					<button

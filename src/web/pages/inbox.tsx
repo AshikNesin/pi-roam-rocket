@@ -1,24 +1,30 @@
-// Rocket's Inbox: every thread of every project that needs its person, and the ones that were stopped. A row opens
-// its thread in its project.
+// Rocket's Inbox: every thread of every project that needs its person, the ones that were stopped, and all of them by
+// repository. A row opens its thread in its project. The tab is in the address (`inbox/[needs|stopped|all]`).
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { threadLine } from "../../domain/project.ts";
 import { ago } from "../../domain/readable.ts";
 import styles from "../inbox.module.css";
 import type { Somewhere } from "../projects/thread-counts.tsx";
-import type { Go } from "../route.ts";
+import type { Go, InboxTab } from "../route.ts";
+import { LibraryBody } from "./library.tsx";
 
-export type InboxTab = "needs" | "stopped";
+const TABS = [
+	["needs", "Needs you"],
+	["stopped", "Stopped"],
+	["all", "All"],
+] as const satisfies readonly (readonly [InboxTab, string])[];
 
 export function InboxPage({
 	go,
 	rows,
+	tab,
 }: {
 	readonly go: Go;
 	/** Every thread with its project; `undefined` while they load. */
 	readonly rows: readonly Somewhere[] | undefined;
+	readonly tab: InboxTab;
 }) {
-	const [tab, setTab] = useState<InboxTab>("needs");
 	const shown = useMemo(
 		() =>
 			(rows ?? [])
@@ -26,37 +32,33 @@ export function InboxPage({
 				.sort((a, b) => b.thread.updatedAt - a.thread.updatedAt),
 		[rows, tab],
 	);
-
+	const count = (one: InboxTab) =>
+		(rows ?? []).filter(({ thread }) => (one === "all" ? true : thread.status === one)).length;
 	return (
 		<div className={`${styles.page} ${styles.pageSingle}`} data-rocket-inbox="">
 			<section className={styles.listPane}>
 				<header className={styles.header}>
 					<h1 className={styles.title}>Inbox</h1>
 					<div className={styles.tabs} role="tablist">
-						{(
-							[
-								["needs", "Needs you"],
-								["stopped", "Stopped"],
-							] as const
-						).map(([one, label]) => (
+						{TABS.map(([one, label]) => (
 							<button
 								aria-selected={tab === one}
 								className={tab === one ? `${styles.tab} ${styles.tabActive}` : styles.tab}
 								data-rocket-inbox-tab={one}
 								key={one}
-								onClick={() => setTab(one)}
+								onClick={() => go({ view: "inbox", inbox: one })}
 								role="tab"
 								type="button"
 							>
 								{label}
-								{(rows ?? []).filter(({ thread }) => thread.status === one).length > 0 ? (
-									<span> {(rows ?? []).filter(({ thread }) => thread.status === one).length}</span>
-								) : null}
+								{count(one) > 0 ? <span> {count(one)}</span> : null}
 							</button>
 						))}
 					</div>
 				</header>
-				{rows === undefined ? (
+				{tab === "all" ? (
+					<LibraryBody go={go} rows={rows} />
+				) : rows === undefined ? (
 					<p className={styles.empty}>Loading…</p>
 				) : shown.length === 0 ? (
 					<p className={styles.empty} data-rocket-inbox-empty="">

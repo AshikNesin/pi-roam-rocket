@@ -87,8 +87,7 @@ You find out from:
 | | |
 | --- | --- |
 | **Home** | A quick start: pick a project under the composer and send, and Rocket opens that project to follow the answer. Pick **No project** to start a thread of its own instead, in the repository you pick; it goes to **Quick tasks**, a project Rocket keeps for them. What waits for you is listed right under. |
-| **Inbox** | The threads that need you across projects, and the stopped ones. |
-| **Library** | Every thread across projects, grouped by repository, the ones waiting for you first; a search, a repository and a status narrow it. |
+| **Inbox** | Three tabs: the threads that **need you** across projects, the **stopped** ones, and **All**: every thread grouped by repository, the ones waiting for you first, narrowed by a search, a repository and a status. |
 | **Projects** | Every project as a card: pin, search, sort, archive. |
 | **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any page or project. `N` makes a new project. |
 | **Board** | Each project's thread pane switches between a list and a board of columns by where each thread stands. |
@@ -105,7 +104,7 @@ The sidebar lists your pinned and recent projects, then the latest threads acros
 <table>
   <tr>
     <td width="50%"><b>Home</b><br><br><img src="docs/screenshots/home.webp" alt="Home"></td>
-    <td width="50%"><b>Library</b><br><br><img src="docs/screenshots/library.webp" alt="Library"></td>
+    <td width="50%"><b>Inbox, every thread by repository</b><br><br><img src="docs/screenshots/inbox-all.webp" alt="Inbox, All tab"></td>
   </tr>
   <tr>
     <td width="50%"><b>A project's board</b><br><br><img src="docs/screenshots/board.webp" alt="Board"></td>
@@ -117,7 +116,7 @@ The sidebar lists your pinned and recent projects, then the latest threads acros
   </tr>
   <tr>
     <td width="50%"><b>Command palette</b><br><br><img src="docs/screenshots/palette.webp" alt="Command palette"></td>
-    <td></td>
+    <td width="50%"><b>Inbox, what needs you</b><br><br><img src="docs/screenshots/inbox.webp" alt="Inbox"></td>
   </tr>
 </table>
 
