@@ -9,7 +9,16 @@ import { repositoryOf } from "../src/domain/readable.ts";
 import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/schedule.ts";
 import { countedOf, statsOf } from "../src/domain/stats.ts";
 import { askAgain, countChecks, keptAfter, pauseAfter, pullViewOf, statusOf } from "../src/domain/status.ts";
-import { isNewer, rocketIn, VERSION, versionIn, wayOf } from "../src/domain/update.ts";
+import {
+	autoAttemptOf,
+	autoAttemptText,
+	isNewer,
+	rocketIn,
+	shouldAutoUpdate,
+	VERSION,
+	versionIn,
+	wayOf,
+} from "../src/domain/update.ts";
 import { plain } from "../src/domain/words.ts";
 import { checksOf, parsePr, sameCommit } from "../src/server/github.ts";
 import { rocketRoute } from "../src/web/route.ts";
@@ -265,6 +274,36 @@ it("knows its version from plugin.json, whether another is newer, and how each i
 	assert.match(pinned.kind === "command" ? pinned.command : "", /plugin remove git:x@v1 && .*plugin install /);
 	assert.equal(wayOf({ ...row, running: { kind: "dir" } }).kind, "command");
 	assert.equal(wayOf(rocketIn([])).kind, "command");
+	const press = { kind: "press", source: "key" } as const;
+	const command = { kind: "command", why: "folder", command: "git pull" } as const;
+	const failed = { version: "3.0.0", outcome: "failed" } as const;
+	assert.deepEqual(autoAttemptOf(autoAttemptText(failed)), failed);
+	assert.equal(autoAttemptOf("not json"), undefined);
+	assert.equal(autoAttemptOf('{"version":"3.0.0","outcome":"bogus"}'), undefined);
+	assert.equal(
+		shouldAutoUpdate({ newer: "3.0.0", way: press, automatic: true, busy: undefined, attempted: undefined }),
+		true,
+	);
+	assert.equal(
+		shouldAutoUpdate({ newer: "3.0.0", way: press, automatic: true, busy: undefined, attempted: failed }),
+		false,
+	);
+	assert.equal(
+		shouldAutoUpdate({ newer: "3.1.0", way: press, automatic: true, busy: undefined, attempted: failed }),
+		true,
+	);
+	assert.equal(
+		shouldAutoUpdate({ newer: "3.0.0", way: command, automatic: true, busy: undefined, attempted: undefined }),
+		false,
+	);
+	assert.equal(
+		shouldAutoUpdate({ newer: "3.0.0", way: press, automatic: false, busy: undefined, attempted: undefined }),
+		false,
+	);
+	assert.equal(
+		shouldAutoUpdate({ newer: "3.0.0", way: press, automatic: true, busy: "updating", attempted: undefined }),
+		false,
+	);
 });
 
 it("normalizes repositories", () => {

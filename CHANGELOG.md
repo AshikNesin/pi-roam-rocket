@@ -5,6 +5,14 @@
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.34.0]
+
+- **Rocket updates itself.** When a newer release is found and Pi Roam can install it with a press, Rocket runs the
+  update and reloads without a button press, following the usual check cadence and Pi Roam's automatic update-check
+  setting. A failed, blocked or stuck automatic update is remembered for that release (across reloads too), so it does
+  not retry every minute or reload in a loop; the visible notice and Settings keep **Try again** / **Update**, and a
+  later release is tried automatically. Folder and pinned installs still show the command to run.
+
 ## [2.33.0]
 
 - **The Library is the Inbox's All tab.** One page, three tabs: Needs you, Stopped, and All, where every thread sits
