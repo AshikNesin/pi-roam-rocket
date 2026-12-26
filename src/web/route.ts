@@ -5,6 +5,7 @@ import type { RouteShape } from "@earendil-works/pi-roam/v1/web";
 export const VIEWS = [
 	"home",
 	"inbox",
+	"library",
 	"projects",
 	"schedules",
 	"stats",

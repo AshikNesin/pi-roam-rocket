@@ -17,6 +17,7 @@ import { UpdatesProvider } from "./hooks/use-updates.tsx";
 import { ApiPage } from "./pages/api.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { InboxPage } from "./pages/inbox.tsx";
+import { LibraryPage } from "./pages/library.tsx";
 import { SchedulesPage } from "./pages/schedules.tsx";
 import { GeneralSettingsPage, LoginPage, NotificationsPage } from "./pages/settings.tsx";
 import { StatsPage } from "./pages/stats.tsx";
@@ -175,6 +176,8 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								<ProjectView go={go} key={screen.space} place={place} screen={screen} space={screen.space} />
 							) : screen.view === "inbox" ? (
 								<InboxPage go={go} rows={rows} />
+							) : screen.view === "library" ? (
+								<LibraryPage go={go} rows={rows} />
 							) : screen.view === "projects" ? (
 								<ProjectsPage go={go} make={() => setMaking(true)} place={place} />
 							) : screen.view === "schedules" ? (

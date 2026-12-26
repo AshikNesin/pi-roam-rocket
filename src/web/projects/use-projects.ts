@@ -176,6 +176,8 @@ type ThreadEdit = {
 export type Thread = ThreadFields &
 	ThreadHow & {
 		readonly id: ThreadId;
+		/** Every repository the thread works in; its `repository` first when it has one. */
+		readonly repositories: readonly string[];
 		readonly diff: ((args: Record<string, never>, ctx: Context) => Promise<readonly FileDiff[]>) | undefined;
 		/** Its pull request as GitHub has it now. */
 		readonly pull: ((args: Record<string, never>, ctx: Context) => Promise<PullRead>) | undefined;
