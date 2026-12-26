@@ -3,10 +3,10 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, before, beforeEach, it } from "node:test";
+import { after, before, beforeEach, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
 	type SessionId,
@@ -54,19 +54,23 @@ process.env.ROCKET_OFFLINE = "1";
 let fixtures: FixtureDirs;
 let h: RocketHarness;
 let work: string;
+/** When the running test began: what it keeps, `kept` reads of the transcript, was written after it. */
+let since = 0;
 
 before(async () => {
 	fixtures = await prepareFixtures();
 	work = await mkdtemp(join(tmpdir(), "rocket-projects-"));
+	// One server for the file: each test makes projects of its own under `h.pi`, so they never share state.
+	h = await RocketHarness.open(fixtures);
 });
 after(async () => {
+	await h?.close();
 	await cleanFixtures(fixtures);
 	await rm(work, { recursive: true, force: true });
 });
-beforeEach(async () => {
-	h = await RocketHarness.open(fixtures);
+beforeEach(() => {
+	since = Date.now();
 });
-afterEach(() => h?.close());
 
 const start = (args: object) =>
 	callAnswer("codemode", { code: `return await tools.rocket__project__start_thread(${JSON.stringify(args)});` });
@@ -183,11 +187,14 @@ const answers = (session: string) =>
 		}
 	});
 
-/** Whether `text` is in anything the server keeps: here, in a session's transcript. */
+/** Whether `text` is in anything the server kept during this test: here, in a session's transcript. */
 async function kept(text: string): Promise<boolean> {
 	for (const entry of await readdir(h.server.dataDir, { recursive: true, withFileTypes: true })) {
 		if (!entry.isFile()) continue;
-		const found = await readFile(join(entry.parentPath, entry.name)).catch(() => undefined);
+		const file = join(entry.parentPath, entry.name);
+		const info = await stat(file).catch(() => undefined);
+		if (info === undefined || info.mtimeMs < since) continue;
+		const found = await readFile(file).catch(() => undefined);
 		if (found?.includes(text)) return true;
 	}
 	return false;

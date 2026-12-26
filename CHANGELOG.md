@@ -6,6 +6,13 @@
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.36.0]
+
+- **Faster development tests:** server test servers leave out unused built-in plugins and keep session workers warm,
+  `projects.test.ts` shares one server across its isolated tests, and the upgrade test overrides the report-sweep
+  timings for its lost turn instead of waiting. The full suite takes about 1.5–2 minutes instead of ~10, and
+  `AGENTS.md` / `docs/develop.md` explain how to iterate fast.
+
 ## [2.35.0]
 
 - **Global instructions.** **Settings → General** has a Global instructions block for the Pi's owner: up to 16,000
