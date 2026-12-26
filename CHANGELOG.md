@@ -1,3 +1,10 @@
+## [2.25.1]
+
+- A cleaner model picker while Rocket is open: search on top, providers as quiet tabs, one plain row per model with its
+  alias in small grey type and a check on the chosen one, the star shown on hover unless set, and the reasoning level
+  as one segmented control at the foot. The picker is only as tall as its models.
+- The model under the composer reads quieter: its name, then its provider and level in grey, and a small chevron.
+
 ## [2.25.0]
 
 - A darker, calmer look in dark mode, after a cloud agent's console: neutral greys a step apart, the sidebar and stage

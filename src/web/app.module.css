@@ -3125,3 +3125,365 @@
 	margin: 0;
 	color: var(--muted);
 }
+
+/*
+ * Pi Roam's model picker, in Rocket's look while Rocket is open. Its popup is portalled to the page's end, outside
+ * Rocket, so it reads none of Rocket's tokens: its own are set on it, following Pi Roam's light or dark (`light-dark()`
+ * reads the colour scheme Pi Roam sets on the root). A search field on top, the providers as quiet tabs under it, one
+ * plain row per model with a check on the chosen one, and the reasoning level as a segmented control at the foot.
+ * Class names are matched by their local part (`…_model_picker_row`), which stays when Pi Roam's build changes.
+ */
+:root:has([data-rocket-app]) [data-composer-model-picker] {
+	--mp-fg: light-dark(oklch(0.21 0 0), oklch(0.97 0 0));
+	--mp-muted: light-dark(oklch(0.21 0 0 / 64%), oklch(0.97 0 0 / 70%));
+	--mp-faint: light-dark(oklch(0.21 0 0 / 48%), oklch(0.97 0 0 / 50%));
+	--mp-line: light-dark(oklch(0.21 0 0 / 8%), oklch(0.97 0 0 / 8%));
+	--mp-hover: light-dark(oklch(0.21 0 0 / 5%), oklch(0.97 0 0 / 6%));
+	--mp-active: light-dark(oklch(0.21 0 0 / 8%), oklch(0.97 0 0 / 9%));
+	--mp-surface: light-dark(oklch(1 0 0), oklch(0.213 0 0));
+	--mp-raised: light-dark(oklch(1 0 0), oklch(0.33 0 0));
+	--mp-star: light-dark(oklch(0.66 0.15 70), #f9b25a);
+	--mp-font:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
+
+	inline-size: min(28rem, calc(100dvw - 16px), var(--available-width, 100dvw));
+	max-block-size: min(26rem, calc(100dvh - 16px), var(--available-height, 100dvh));
+	border: 1px solid light-dark(oklch(0.21 0 0 / 10%), oklch(0.97 0 0 / 10%));
+	border-radius: 14px;
+	background: var(--mp-surface);
+	box-shadow:
+		0 1px 2px rgb(0 0 0 / 12%),
+		0 18px 48px -12px rgb(0 0 0 / 45%);
+	color: var(--mp-fg);
+	font-family: var(--mp-font);
+	letter-spacing: -0.01em;
+	-webkit-font-smoothing: antialiased;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] :is(button, input, a) {
+	font-family: var(--mp-font);
+	letter-spacing: inherit;
+}
+
+/* As tall as its models, up to the popup's cap: no empty well under a short list. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_panel"] {
+	flex: 0 1 auto;
+	max-block-size: inherit;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-providers-models] {
+	flex: 0 1 auto;
+	min-block-size: 3rem;
+}
+
+/* The choice is shown by the row's check and by the trigger: no line of its own. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_currentChoice"] {
+	display: none;
+}
+
+/* Search first, then the providers, then the models. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_searchBar"] {
+	position: relative;
+	order: -2;
+	gap: 0.625rem;
+	min-block-size: 2.75rem;
+	padding: 0 0.875rem;
+	border-block-end: 1px solid var(--mp-line);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_searchBar"]::before {
+	flex: none;
+	box-sizing: border-box;
+	inline-size: 0.75rem;
+	block-size: 0.75rem;
+	margin-block-start: -0.125rem;
+	border: 1.5px solid var(--mp-faint);
+	border-radius: 50%;
+	content: "";
+}
+
+/* The magnifier's handle, under its ring. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_searchBar"]::after {
+	position: absolute;
+	inset-block-start: calc(50% + 0.125rem);
+	inset-inline-start: calc(0.875rem + 0.5625rem);
+	inline-size: 0.3125rem;
+	block-size: 1.5px;
+	border-radius: 1px;
+	background: var(--mp-faint);
+	content: "";
+	rotate: 45deg;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_searchBar"]:focus-within::before {
+	border-color: var(--mp-fg);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_searchBar"]:focus-within::after {
+	background: var(--mp-fg);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-providers-search] {
+	color: var(--mp-fg);
+	font-size: 0.875rem;
+	font-weight: 400;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-providers-search]::placeholder {
+	color: var(--mp-faint);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_tabBar"] {
+	order: -1;
+	padding: 0.375rem 0.5rem;
+	border-block-end: 1px solid var(--mp-line);
+	background: none;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-picker-tab] {
+	block-size: 1.625rem;
+	padding: 0 0.5rem;
+	border: 0;
+	border-radius: 7px;
+	color: var(--mp-muted);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-picker-tab]:hover {
+	background: var(--mp-hover);
+	color: var(--mp-fg);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-picker-tab][data-active] {
+	border: 0;
+	background: var(--mp-active);
+	color: var(--mp-fg);
+	font-weight: 500;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-picker-tab] small {
+	color: var(--mp-faint);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_starIcon"] {
+	color: var(--mp-star);
+	font-size: 0.8125rem;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_addProviderBtn"] {
+	inline-size: 1.625rem;
+	block-size: 1.625rem;
+	border-radius: 7px;
+	color: var(--mp-faint);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_addProviderBtn"]:hover {
+	background: var(--mp-hover);
+	color: var(--mp-fg);
+}
+
+/* "No model" is a row like the models', at the list's head. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-providers-no-model] {
+	margin: 0.375rem 0.375rem 0;
+	padding: 0.4375rem 0.625rem;
+	border: 0;
+	border-radius: 8px;
+	color: var(--mp-muted);
+	font-size: 0.875rem;
+	font-weight: 400;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-providers-no-model]:hover {
+	background: var(--mp-hover);
+	color: var(--mp-fg);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-providers-models] {
+	padding: 0.375rem;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_sectionLabel"] {
+	padding: 0.5rem 0.625rem 0.25rem;
+	color: var(--mp-faint);
+	font-size: 0.75rem;
+	font-weight: 500;
+	letter-spacing: 0;
+	text-transform: none;
+}
+
+:root:has([data-rocket-app])
+	[data-composer-model-picker]
+	:is([class$="_model_picker_row"], [class*="_model_picker_row "]) {
+	gap: 0.25rem;
+	min-block-size: 2.25rem;
+	padding: 0 0.5rem 0 0.25rem;
+	border-radius: 8px;
+	background: none;
+}
+
+:root:has([data-rocket-app])
+	[data-composer-model-picker]
+	:is([class$="_model_picker_row"], [class*="_model_picker_row "]):is(:hover, [data-highlighted]) {
+	background: var(--mp-hover);
+}
+
+/* The star waits for the pointer unless it is set. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_starBtn"] {
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	color: var(--mp-faint);
+	font-size: 0.8125rem;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+
+:root:has([data-rocket-app])
+	[data-composer-model-picker]
+	:is([class$="_model_picker_row"], [class*="_model_picker_row "]):is(:hover, [data-highlighted])
+	[class*="_model_picker_starBtn"],
+:root:has([data-rocket-app])
+	[data-composer-model-picker]
+	[class*="_model_picker_starBtn"]:is([data-starred], :focus-visible) {
+	opacity: 1;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_starBtn"]:is([data-starred], :hover) {
+	background: none;
+	color: var(--mp-star);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [data-providers-model] {
+	gap: 0.5rem;
+	padding: 0.375rem 0.125rem;
+	color: var(--mp-fg);
+	font-size: 0.875rem;
+	font-weight: 400;
+	line-height: 1.43;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_rowTitle"] small {
+	color: var(--mp-faint);
+	font-size: 0.75rem;
+}
+
+/* An alias is a quiet handle beside the name, not a badge. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_aliasTag"] {
+	padding: 0;
+	background: none;
+	color: var(--mp-faint);
+	font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+	font-size: 0.75rem;
+	font-weight: 400;
+	letter-spacing: 0;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_check"] {
+	color: var(--mp-fg);
+}
+
+/* One reasoning control, at the foot: the rows don't repeat it. */
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_effortPills"] {
+	display: none;
+}
+
+:root:has([data-rocket-app])
+	[data-composer-model-picker]
+	:is([class$="_model_picker_footer"], [class*="_model_picker_footer "]) {
+	gap: 0.5rem;
+	padding: 0.5rem 0.625rem 0.5rem 0.875rem;
+	border-block-start: 1px solid var(--mp-line);
+	background: none;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_footerLabel"] {
+	color: var(--mp-muted);
+	font-size: 0.8125rem;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_thinkingGroup"] {
+	gap: 0.125rem;
+	padding: 0.125rem;
+	border: 0;
+	border-radius: 8px;
+	background: var(--mp-hover);
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_thinkingGroup"] button {
+	padding: 0.1875rem 0.4375rem;
+	border-radius: 6px;
+	color: var(--mp-muted);
+	font-size: 0.75rem;
+	font-weight: 400;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_thinkingGroup"] button:hover {
+	color: var(--mp-fg);
+}
+
+:root:has([data-rocket-app])
+	[data-composer-model-picker]
+	[class*="_model_picker_thinkingGroup"]
+	button[aria-pressed="true"] {
+	background: var(--mp-raised);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 18%);
+	color: var(--mp-fg);
+	font-weight: 500;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_editPresetsLink"] {
+	margin-inline-start: auto;
+	color: var(--mp-muted);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+:root:has([data-rocket-app]) [data-composer-model-picker] [class*="_model_picker_editPresetsLink"]:hover {
+	color: var(--mp-fg);
+	text-decoration: none;
+}
+
+/* The trigger under the composer: the model's name, its provider and level quieter beside it, and a chevron. */
+:root:has([data-rocket-app]) [data-providers-model-trigger] {
+	color: var(--muted, inherit);
+	font-family: inherit;
+	font-size: 0.8125rem;
+	font-weight: 400;
+	letter-spacing: inherit;
+}
+
+:root:has([data-rocket-app]) [data-providers-model-trigger]:hover,
+:root:has([data-rocket-app]) [data-providers-model-trigger][aria-expanded="true"] {
+	color: var(--fg, inherit);
+}
+
+:root:has([data-rocket-app]) [data-providers-model-trigger] [class*="_model_picker_triggerName"] {
+	color: var(--fg, inherit);
+}
+
+:root:has([data-rocket-app]) [data-providers-model-trigger] [class*="_model_picker_triggerProvider"] {
+	color: var(--faint, inherit);
+	font-size: 0.8125rem;
+}
+
+:root:has([data-rocket-app]) [data-providers-model-trigger] [class*="_model_picker_triggerThinking"] {
+	padding: 0;
+	background: none;
+	color: var(--faint, inherit);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+:root:has([data-rocket-app]) [data-providers-model-trigger]::after {
+	flex: none;
+	inline-size: 0.3125rem;
+	block-size: 0.3125rem;
+	margin: -0.1875rem 0.125rem 0 0.125rem;
+	border-block-end: 1.5px solid currentcolor;
+	border-inline-end: 1.5px solid currentcolor;
+	content: "";
+	opacity: 0.7;
+	rotate: 45deg;
+}
