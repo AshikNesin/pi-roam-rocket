@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-rocket",
-	"version": "2.26.1",
+	"version": "2.27.0",
 	"type": "module",
 	"exports": {
 		"./contract": "./src/contract.ts"
@@ -20,7 +20,7 @@
 	"scripts": {
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 test/domain.test.ts test/server.test.ts test/requests.test.ts test/projects.test.ts",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 test/domain.test.ts test/server.test.ts test/requests.test.ts test/projects.test.ts test/upgrade.test.ts",
 		"test:browser": "PI_ROAM_BROWSER_TESTS=1 node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 test/browser.test.ts test/projects-page.browser.test.ts test/project-view.browser.test.ts test/project-settings.browser.test.ts test/steps.browser.test.ts"
 	},
 	"dependencies": {

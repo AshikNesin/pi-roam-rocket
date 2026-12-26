@@ -1,14 +1,11 @@
 // The server's own store of threads (`rocket.project-threads`): their patches and the reports they still owe. Its
 // contract alone, so a test can hold it; `projects.ts` serves it.
 
-import { bool, int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { bool, int, method, nul, obj, type Static, str } from "@earendil-works/pi-roam/v1";
 import { rocketPlugin } from "../plugin.ts";
 
-/**
- * A thread that owes its coordinator a report: `since` it was last set to work, by a message or for a review, and
- * `begun` when it first was since the coordinator last heard of it.
- */
-export const Owed = obj({ thread: str(), space: str(), since: int(), begun: opt(int()) });
+/** A thread that owes its coordinator a report, `since` it was last set to work: by a message, or for a review. */
+export const Owed = obj({ thread: str(), space: str(), since: int() });
 /** A thread that owes a report (see `Owed`). */
 export type Owed = Static<typeof Owed>;
 
@@ -18,7 +15,7 @@ export type Owed = Static<typeof Owed>;
  * moment its turn ends, and a turn's end that was never heard is found by the sweep.
  */
 export const ProjectThreads = rocketPlugin.local("project-threads", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		/** Adds a piece of a patch at `at`; the first starts it over. Answers why not, "" when it is kept. */

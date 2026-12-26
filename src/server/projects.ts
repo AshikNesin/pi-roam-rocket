@@ -13,10 +13,13 @@ import {
 	BACKGROUND_CONTEXT,
 	constant,
 	deny,
+	evolveTable,
 	type FacetHost,
 	type IdOf,
+	int,
 	invalid,
 	json,
+	opt,
 	type PersonId,
 	type PiRoamPrincipal,
 	query,
@@ -734,12 +737,16 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	serveRemote(host);
 }
 
-/** The reports owed, kept over a restart. */
-const OwedTable = rocketPlugin.table("owed-reports", {
+const OwedTableV1 = rocketPlugin.table("owed-reports", {
 	version: 1,
 	columns: { id: str(), data: json(Owed, { version: 1 }) },
 	key: ["id"],
 });
+/**
+ * The reports owed, kept over a restart. `begun`: when the thread was first set to work since the coordinator last
+ * heard of it; `since` moves on when its review starts.
+ */
+const OwedTable = evolveTable(OwedTableV1, (t) => t.add("begun", opt(int())));
 
 /** How often, and how long after a thread was set to work, one is asked whether its turn ended without our hearing. */
 const SWEEP_MS = 10_000;
@@ -749,7 +756,7 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ProjectThreads, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
 		const table = self.table(OwedTable);
-		const owed = new Map<string, Owed>();
+		const owed = new Map<string, Owed & { readonly begun: number }>();
 		/** Each thread's hand-over under way: the next waits for it. */
 		const settling = new Map<string, Promise<unknown>>();
 		/** The coordinators whose turn now a person started. */
@@ -759,7 +766,7 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 		const settleNow = async (thread: string, words: string, failed: boolean) => {
 			const one = owed.get(thread);
 			if (one === undefined) return;
-			const { space, since, begun = since } = one;
+			const { space, since, begun } = one;
 			const told = await runtime.value.host.root(
 				(root) => handOver(root, space as WorkspaceId, thread, words, failed, since, begun),
 				BACKGROUND_CONTEXT,
@@ -794,7 +801,7 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 		self.open(
 			async (ctx) => {
 				const kept = await self.tx((tx) => tx.page(table, query(OwedTable), 500), ctx);
-				for (const { data } of kept.items) owed.set(data.thread, data);
+				for (const { data, begun } of kept.items) owed.set(data.thread, { ...data, begun: begun ?? data.since });
 				clock = setInterval(() => void sweep(GRACE_MS), SWEEP_MS);
 				clock.unref?.();
 			},
@@ -814,9 +821,10 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 			owe: async ({ thread, space }, ctx) => {
 				const before = owed.get(thread);
 				const since = Math.max(Date.now(), (before?.since ?? 0) + 1);
-				const data = { thread, space, since, begun: before === undefined ? since : (before.begun ?? before.since) };
-				await self.tx((tx) => tx.put(table, { id: thread, data }), ctx);
-				owed.set(thread, data);
+				const begun = before?.begun ?? since;
+				const data = { thread, space, since };
+				await self.tx((tx) => tx.put(table, { id: thread, data, begun }), ctx);
+				owed.set(thread, { ...data, begun });
 				return null;
 			},
 			settle: async ({ thread, said: words, failed }) => {

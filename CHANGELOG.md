@@ -1,3 +1,19 @@
+## [2.27.0]
+
+- A project's Settings tab: its name, icon and color, the models of its coordinator, threads and reviewer, and its
+  workflow. Archive and delete are there too.
+- Workflows: **Direct** (threads do the work and leave the changes for you to decide), **Pull request** (every change
+  comes as one, its checks green) and **Reviewed** (a second agent reads each pull request, and threads prove what they
+  did). Each can be fine-tuned, and a single thread can be asked for with another. New projects are Direct.
+- A thread's Proof tab shows what was checked, how, and what came of it, with the reviewer's findings; its Reviewer tab
+  is the review itself. What a reviewer objects to goes back to the thread, up to three rounds, and then to you.
+- Merge a thread's pull request from its header, or ask the coordinator to. It merges only when you asked, unless the
+  project is set to merge by itself. It hears of merges you make.
+- Memory: agents note what later threads should know, and say so in the chat. Read, edit, add and delete notes in
+  Context, or switch agents' notes off.
+- The older Repositories lists and pages are gone, with their stored instructions, and so are the API's `/projects` and
+  its MCP tools. Tasks, the Board, the Inbox and Automations work as before.
+
 ## [2.26.1]
 
 - In a project, an agent's steps open in the pane at the side, at its full width, with Back, Expand and Close, instead of

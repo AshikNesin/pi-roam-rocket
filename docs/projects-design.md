@@ -339,12 +339,12 @@ A press sends the prompt to the coordinator as the person. The coordinator can p
 
 ### 5.4 Memory (`rocket__memory__*`, every session in the project)
 
-- **Stored** in the project's `rocket.memory` thing as notes `{ id, title, body, source, at }`. `MEMORY.md` is an index
-  written from the notes' titles; its first 2,000 characters are what gets injected.
-- **Injected** as a prompt section in every session of the project: the instructions, then "Project memory (index):
-  …", plus a hint to `read` a note before relying on it.
-- **Tools:** `remember({ title, body })`, `read_note({ note })`, `forget({ note })`. A thread's notes are marked with the
-  thread. A reviewer only reads. An agent can't drop a note its person wrote.
+- **Stored** on the project itself (`rocket.project`) as notes `{ id, title, body, by, from, at }`: by its person, the
+  coordinator or a thread, and which thread.
+- **Injected** as a prompt section in every session of the project: the instructions, then an index of the notes, each
+  one's title with its id.
+- **Tools:** `remember({ title, body })`, `read_note({ note })` and `forget({ note })`. A reviewer only reads. An agent
+  can't drop a note its person wrote.
 - **Auto memory off** removes `remember` and `forget` from the agents. You still edit notes in Context.
 - **Nothing is learned silently:** the coordinator's own note shows as a line in its chat, and a thread's report names
   what it noted.

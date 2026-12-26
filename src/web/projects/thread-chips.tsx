@@ -195,7 +195,8 @@ function MergedThread({ call }: { readonly call: ItemCall }) {
 	return (
 		<ThreadChip
 			lead={lead}
-			stand={thread && standOf(thread)}
+			// Refused then, whatever became of it since: its state now would read as a contradiction.
+			stand={took === false ? undefined : thread && standOf(thread)}
 			thread={thread?.id}
 			title={thread?.title ?? "a thread"}
 		/>
