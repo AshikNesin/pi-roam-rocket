@@ -1,11 +1,13 @@
 // Personal Settings pages: General (Theme, Global instructions & Version), Notifications (Browser & Pushover), and
 // Login (device link).
 
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { type EpochMs, isLoopback, PublicBase } from "@earendil-works/pi-roam/v1";
+import { MySignIns, messages as signInMessages } from "@earendil-works/pi-roam/v1/sign-in";
+import { ErrorLine, type Held, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { SignInAnotherDevice } from "@earendil-works/pi-roam/v1/web/sign-in";
-import { useState } from "react";
+import { PublicAddressPartsAt, QrCode } from "@earendil-works/pi-roam/v1/web/things";
+import { useEffect, useRef, useState } from "react";
 import { INSTRUCTIONS_MAX } from "../../contract.ts";
 import styles from "../app.module.css";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
@@ -300,12 +302,206 @@ export function NotificationsPage({
 	);
 }
 
+/** A device link made: where it leads and when it stops working. */
+type MadeLink = { readonly url: string; readonly expiresAt: EpochMs };
+
+/** Nothing read of the person's sign-ins: the panel only calls `linkDevice`. */
+const NO_READ = [] as const;
+
+/** What the panel reads of the Pi's public addresses: its host name's. */
+const HOSTS = ["host"] as const;
+
+/** Rocket's own Login section: a one-time sign-in link for another browser or device, drawn with Rocket's settings controls. */
+function DeviceLinkPanel() {
+	const hold = useHeld(MySignIns, {}, NO_READ);
+	const origins = useHeld(PublicBase, {}, HOSTS);
+	// Waited for: without knowing whether the Pi has a host name the panel would show the wrong wording.
+	if (origins.kind === "loading") return null;
+	// Not known (failed, unavailable): as with one, the server decides where the link opens.
+	const hosted = origins.kind !== "ready" || origins.held.data.host !== null;
+	switch (hold.kind) {
+		case "loading":
+			return null;
+		case "unavailable":
+			return (
+				<p className={styles.none} data-rocket-device-link-unavailable="">
+					Sign-in links aren’t available for this sign-in.
+				</p>
+			);
+		case "failed":
+			return <ErrorLine text={hold.error} />;
+		case "ready":
+			return (
+				<div className={styles.deviceLink} data-device-link="" data-rocket-device-link-panel="">
+					{hosted ? null : <PublicAddressPartsAt slot="device" />}
+					<DeviceLinkMaker
+						hint={hosted || !isLoopback(new URL(location.href)) ? "deviceLinkHint" : "deviceLinkHere"}
+						held={hold.held}
+						label={hosted ? "signInAnotherDevice" : "signInAnotherBrowser"}
+					/>
+				</div>
+			);
+	}
+}
+
+/** The hint or the link made, then the Rocket button making one (or a new one). */
+function DeviceLinkMaker({
+	held,
+	hint,
+	label,
+}: {
+	readonly held: Held<typeof MySignIns, typeof NO_READ>;
+	readonly hint: "deviceLinkHint" | "deviceLinkHere";
+	readonly label: "signInAnotherDevice" | "signInAnotherBrowser";
+}) {
+	const { t } = useMessages(signInMessages);
+	const action = useAction(held);
+	const [made, setMade] = useState<MadeLink>();
+	const make = async () => {
+		const result = await action.run((ctx) => held.plain.linkDevice({ origin: location.origin }, ctx));
+		if (result.kind === "done") setMade(result.value);
+	};
+	return (
+		<div className={styles.deviceLinkFlow} data-rocket-device-link-flow="">
+			{made === undefined ? (
+				<p className={styles.deviceLinkNote} data-rocket-device-link-hint="">
+					{t(hint)}
+				</p>
+			) : (
+				<DeviceLink key={made.url} made={made} />
+			)}
+			<div className={styles.deviceLinkActions}>
+				<button
+					className={made === undefined ? styles.primary : styles.quiet}
+					data-device-link-make=""
+					disabled={action.pending}
+					onClick={() => void make()}
+					type="button"
+				>
+					{made === undefined ? t(label) : t("newDeviceLink")}
+				</button>
+			</div>
+			<ErrorLine text={action.error} />
+		</div>
+	);
+}
+
+/** Link `made`: its URL, Copy, when it stops working, its QR code; once expired, a line saying so. */
+function DeviceLink({ made }: { readonly made: MadeLink }) {
+	const { t } = useMessages(signInMessages);
+	const expired = useExpired(made.expiresAt);
+	const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
+	if (expired) {
+		return (
+			<p className={styles.deviceLinkNote} data-device-link-expired="">
+				{t("deviceLinkExpired")}
+			</p>
+		);
+	}
+	// A link on a loopback address opens in another browser here, never on another device: no QR code for one.
+	const local = isLoopback(new URL(made.url));
+	const copy = async () => {
+		clearTimeout(timer.current);
+		try {
+			await writeClipboard(made.url);
+			setCopyState("copied");
+			timer.current = setTimeout(() => setCopyState("idle"), 2_000);
+		} catch {
+			setCopyState("error");
+		}
+	};
+	const copyLabel = copyState === "copied" ? "Copied" : copyState === "error" ? "Could not copy" : t("copy");
+	return (
+		<div className={styles.deviceLinkMade} data-device-link-made="">
+			<p className={styles.deviceLinkNote} {...(local ? { "data-device-link-local": "" } : {})}>
+				{t(local ? "deviceLinkOpenHere" : "deviceLinkOpen", made.expiresAt)}
+			</p>
+			<div className={styles.deviceLinkUrlRow}>
+				<input
+					aria-label={t("deviceLinkLabel")}
+					className={`${styles.field} ${styles.deviceLinkUrl}`}
+					data-device-link-url=""
+					readOnly
+					value={made.url}
+				/>
+				<button
+					className={`${styles.quiet} ${styles.deviceLinkCopy}`}
+					data-copy-state={copyState}
+					data-device-link-copy=""
+					onClick={() => void copy()}
+					type="button"
+				>
+					{copyState === "copied" ? <CheckIcon /> : <CopyIcon />}
+					{copyLabel}
+				</button>
+			</div>
+			{local ? null : (
+				<div className={styles.deviceLinkQr} data-rocket-device-link-qr="">
+					<QrCode label={t("deviceLinkQr")} text={made.url} />
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** Whether `expiresAt` has passed, by this page's clock: true from then on (a timer started while it is mounted). */
+function useExpired(expiresAt: EpochMs): boolean {
+	const [expired, setExpired] = useState(() => Date.now() >= expiresAt);
+	useEffect(() => {
+		const timer = setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()));
+		return () => clearTimeout(timer);
+	}, [expiresAt]);
+	return expired;
+}
+
+/** Copies `text`, with a selection fallback for pages served without the asynchronous clipboard API. */
+async function writeClipboard(text: string): Promise<void> {
+	if (navigator.clipboard?.writeText !== undefined) {
+		try {
+			await navigator.clipboard.writeText(text);
+			return;
+		} catch {
+			// Fall back to a selected field below (an insecure page or denied permission).
+		}
+	}
+	const area = document.createElement("textarea");
+	area.value = text;
+	area.setAttribute("readonly", "");
+	area.style.position = "fixed";
+	area.style.opacity = "0";
+	document.body.append(area);
+	area.select();
+	try {
+		if (!document.execCommand("copy")) throw new Error("Could not copy");
+	} finally {
+		area.remove();
+	}
+}
+
+function CopyIcon() {
+	return (
+		<svg aria-hidden="true" focusable="false" viewBox="0 -960 960 960">
+			<path d="M360-240q-29.7 0-50.85-21.15Q288-282.3 288-312v-480q0-29.7 21.15-50.85Q330.3-864 360-864h384q29.7 0 50.85 21.15Q816-821.7 816-792v480q0 29.7-21.15 50.85Q773.7-240 744-240H360Zm0-72h384v-480H360v480ZM216-96q-29.7 0-50.85-21.15Q144-138.3 144-168v-552h72v552h456v72H216Zm144-216v-480 480Z" />
+		</svg>
+	);
+}
+
+function CheckIcon() {
+	return (
+		<svg aria-hidden="true" focusable="false" viewBox="0 -960 960 960">
+			<path d="M389-267 195-460l51-52 143 143 325-324 51 51-376 375Z" />
+		</svg>
+	);
+}
+
 export function LoginPage() {
 	return (
 		<SettingsPage lede="A one-time Pi Roam link signs one more browser or device in as you." title="Login">
 			<section aria-label="Sign in another device" className={styles.settingsBlock} data-rocket-device-link="">
 				<h2 className={styles.heading}>Sign in another device</h2>
-				<SignInAnotherDevice />
+				<DeviceLinkPanel />
 			</section>
 		</SettingsPage>
 	);

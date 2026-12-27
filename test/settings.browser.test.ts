@@ -7,7 +7,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, ThingsList, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
-import { BROWSER_SKIP, DESKTOP, SHOTS } from "@earendil-works/pi-roam/v1/testing";
+import { PublicAddressKind } from "@earendil-works/pi-roam/v1/public-address";
+import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
 import { ProjectKind, type ProjectScheduleInput } from "../src/project-contract.ts";
 import { openRocket } from "./projects-fixture.ts";
 
@@ -331,6 +332,203 @@ it(
 			if (before === undefined) delete process.env.ROCKET_RELEASE_URL;
 			else process.env.ROCKET_RELEASE_URL = before;
 			await new Promise<void>((resolve) => releases.close(() => resolve()));
+		}
+	},
+);
+
+/** Gives the Pi a host name, so a device link is made for another device (with a QR code) instead of loopback. */
+async function addHostName(rocket: Rocket, host: string): Promise<void> {
+	await rocket.server.host.root(async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: rocket.pi, kind: PublicAddressKind.name, from: "" });
+		const listed = await list.list.watch(ctx);
+		const thing = listed.value.rows[0]!.thing;
+		await listed.stop();
+		list.release();
+		const ref = await ctx.get(PublicAddressKind.contract, { workspace: rocket.pi, thing: thing as never });
+		try {
+			await withTicks(ref, "edit")!.change({ add: [host] }, ctx);
+		} finally {
+			ref.release();
+		}
+	}, context);
+}
+
+it(
+	"makes a one-time sign-in link in Settings with Rocket controls, Copy, a QR code and a new link",
+	OPTIONS,
+	async () => {
+		const rocket = await openRocket();
+		const { browser } = rocket;
+		const { shows, says, shot, theme, errors } = on(rocket);
+		try {
+			const HOST = "rocket.example.test";
+			await addHostName(rocket, HOST);
+			await rocket.open("login");
+			await shows("[data-rocket-device-link]");
+			await shows("[data-device-link-make]");
+			await says("[data-device-link-make]", "Sign in another device");
+			await says("[data-rocket-device-link]", "Open it there, or scan its QR code");
+			await shot("login-dark");
+
+			// Before a link is made, the button is Rocket's own pill, not an unstyled browser control.
+			const before = await browser.evaluate<{
+				readonly radius: number;
+				readonly border: number;
+				readonly background: string;
+				readonly color: string;
+			}>(`(() => {
+				const el = document.querySelector("[data-device-link-make]");
+				const cs = getComputedStyle(el);
+				return {
+					radius: parseFloat(cs.borderTopLeftRadius),
+					border: parseFloat(cs.borderTopWidth),
+					background: cs.backgroundColor,
+					color: cs.color,
+				};
+			})()`);
+			assert.ok(before.radius >= 100, `button should be a Rocket pill, got radius ${before.radius}px`);
+			assert.notEqual(before.background, "rgba(0, 0, 0, 0)", "the button should have Rocket's primary fill");
+
+			await browser.click("[data-device-link-make]");
+			await shows("[data-device-link-made]");
+			await shows("[data-device-link-url]");
+			await shows("[data-device-link-copy]");
+			await shows("[data-rocket-device-link-qr] [data-things-qr]");
+			await says("[data-device-link-made]", "Open this link on the other device before");
+			await says("[data-device-link-make]", "Make a new link");
+			const url = await browser.evaluate<string>("document.querySelector('[data-device-link-url]').value");
+			assert.ok(url.startsWith(`https://${HOST}/_pi-roam/sign-in/link/#`), `unexpected link: ${url}`);
+
+			// After making it, the URL field, Copy, Make a new link and QR code are Rocket-styled and sized.
+			const after = await browser.evaluate<{
+				readonly input: { readonly radius: number; readonly border: number; readonly font: string };
+				readonly copy: {
+					readonly radius: number;
+					readonly border: number;
+					readonly iconWidth: number;
+				};
+				readonly make: { readonly radius: number; readonly border: number };
+				readonly qr: {
+					readonly width: number;
+					readonly height: number;
+					readonly background: string;
+					readonly fill: string;
+					readonly label: string | null;
+				};
+			}>(`(() => {
+				const input = document.querySelector("[data-device-link-url]");
+				const copy = document.querySelector("[data-device-link-copy]");
+				const make = document.querySelector("[data-device-link-make]");
+				const qr = document.querySelector("[data-things-qr]");
+				const ics = getComputedStyle(input);
+				const ccs = getComputedStyle(copy);
+				const mcs = getComputedStyle(make);
+				const qcs = getComputedStyle(qr);
+				const icon = copy.querySelector("svg");
+				const box = qr.getBoundingClientRect();
+				return {
+					input: { radius: parseFloat(ics.borderTopLeftRadius), border: parseFloat(ics.borderTopWidth), font: ics.fontFamily },
+					copy: {
+						radius: parseFloat(ccs.borderTopLeftRadius),
+						border: parseFloat(ccs.borderTopWidth),
+						iconWidth: icon === null ? 0 : icon.getBoundingClientRect().width,
+					},
+					make: { radius: parseFloat(mcs.borderTopLeftRadius), border: parseFloat(mcs.borderTopWidth) },
+					qr: {
+						width: box.width,
+						height: box.height,
+						background: qcs.backgroundColor,
+						fill: qcs.fill,
+						label: qr.getAttribute("aria-label"),
+					},
+				};
+			})()`);
+			assert.equal(after.input.radius, 8);
+			assert.ok(after.input.border >= 1, "the link field should have a border");
+			assert.ok(after.input.font.toLowerCase().includes("mono"), `link should be monospace: ${after.input.font}`);
+			assert.ok(after.copy.radius >= 100, `Copy should be a Rocket pill, got ${after.copy.radius}px`);
+			assert.ok(after.copy.border >= 1, "Copy should have a quiet border");
+			assert.ok(after.copy.iconWidth >= 12, `Copy icon too small: ${after.copy.iconWidth}px`);
+			assert.ok(after.make.radius >= 100, `Make a new link should be a Rocket pill, got ${after.make.radius}px`);
+			assert.ok(after.make.border >= 1, "Make a new link should have a quiet border");
+			assert.ok(
+				after.qr.width >= 120 && Math.abs(after.qr.width - after.qr.height) < 1,
+				`QR too small: ${after.qr.width}x${after.qr.height}`,
+			);
+			assert.equal(after.qr.label, "The sign-in link as a QR code");
+			assert.ok(after.qr.background !== "rgba(0, 0, 0, 0)", "QR should stay white-backed for scanning");
+
+			// Copy copies the link and says so, then returning to idle; a new link replaces the URL.
+			await browser.click("[data-device-link-copy]");
+			await browser.wait(`document.querySelector("[data-device-link-copy]").dataset.copyState === "copied"`);
+			await says("[data-device-link-copy]", "Copied");
+			await browser.click("[data-device-link-make]");
+			await browser.wait(`document.querySelector("[data-device-link-url]").value !== ${JSON.stringify(url)}`);
+			const next = await browser.evaluate<string>("document.querySelector('[data-device-link-url]').value");
+			assert.ok(next.startsWith(`https://${HOST}/_pi-roam/sign-in/link/#`), `unexpected new link: ${next}`);
+			assert.notEqual(next, url);
+
+			// Light theme: the controls follow Rocket's light palette and the QR stays dark on light.
+			const darkColor = await browser.evaluate<string>(
+				`getComputedStyle(document.querySelector("[data-device-link-make]")).color`,
+			);
+			await theme("light");
+			const light = await browser.evaluate<{
+				readonly color: string;
+				readonly background: string;
+				readonly fill: string;
+			}>(`(() => {
+				const make = document.querySelector("[data-device-link-make]");
+				const qr = document.querySelector("[data-things-qr]");
+				return {
+					color: getComputedStyle(make).color,
+					background: getComputedStyle(qr).backgroundColor,
+					fill: getComputedStyle(qr).fill,
+				};
+			})()`);
+			assert.notEqual(light.color, darkColor, "button colour should follow the light theme");
+			assert.ok(light.background !== "rgba(0, 0, 0, 0)");
+			assert.equal(light.fill, after.qr.fill);
+			await shot("login-light");
+			await theme("dark");
+
+			// Phone width: the URL field, Copy and QR code wrap inside the viewport without horizontal scroll.
+			await browser.size(PHONE);
+			const narrow = await browser.evaluate<{
+				readonly viewport: number;
+				readonly scrollWidth: number;
+				readonly input: { readonly width: number; readonly right: number };
+				readonly copyRight: number;
+				readonly qr: { readonly width: number; readonly right: number };
+			}>(`(() => {
+				const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+				const input = box("[data-device-link-url]");
+				const qr = box("[data-things-qr]");
+				return {
+					viewport: window.innerWidth,
+					scrollWidth: document.documentElement.scrollWidth,
+					input: { width: input.width, right: input.right },
+					copyRight: box("[data-device-link-copy]").right,
+					qr: { width: qr.width, right: qr.right },
+				};
+			})()`);
+			assert.ok(
+				narrow.scrollWidth <= narrow.viewport + 1,
+				`horizontal overflow at phone width: ${JSON.stringify(narrow)}`,
+			);
+			assert.ok(
+				narrow.input.width > 100 && narrow.input.right <= narrow.viewport + 1,
+				`input overflow: ${JSON.stringify(narrow)}`,
+			);
+			assert.ok(narrow.copyRight <= narrow.viewport + 1, `Copy overflow: ${JSON.stringify(narrow)}`);
+			assert.ok(
+				narrow.qr.width >= 120 && narrow.qr.right <= narrow.viewport + 1,
+				`QR overflow: ${JSON.stringify(narrow)}`,
+			);
+			await browser.size(DESKTOP);
+			assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
+		} finally {
+			await rocket.close();
 		}
 	},
 );
