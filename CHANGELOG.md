@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- **Rocket's original logo is back:** the climbing rocket with a square of thrust behind it, as drawn when
+the logo was first added, replaces the outline rocket introduced by the 2.24.0 layout refactor in the sidebar and
+Pi Roam's app switcher. The bolt remains for quick tasks.
 - A thread's **Proof** tab is now called **Verification**. Its address (`/proof`) and identifiers are unchanged.
 - **YOLO workflow:** a fourth preset alongside Direct, Pull request and Reviewed. Threads open a pull request with
   proof, a fresh reviewer checks the change against the thread's brief and goal, and once its checks and review pass
