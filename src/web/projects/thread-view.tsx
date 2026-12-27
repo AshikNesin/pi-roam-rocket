@@ -9,6 +9,7 @@ import { nameOf } from "../../domain/readable.ts";
 import { costText, tokensText } from "../../domain/stats.ts";
 import { plain } from "../../domain/words.ts";
 import styles from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import { type ShownPull, usePull } from "../hooks/use-pull.ts";
 import { DiffView } from "../pages/diff.tsx";
 import type { ThreadTab } from "../route.ts";
@@ -278,8 +279,12 @@ export function ThreadView({
 					onOpenSide={onOpenSide}
 					session={thread.session as SessionId}
 				/>
+			) : status === "needs" ? (
+				<p className={styles.empty} data-selectable="">
+					{thread.report}
+				</p>
 			) : (
-				<p className={styles.empty}>{status === "needs" ? thread.report : "Starting the thread…"}</p>
+				<LoadingStatus className={styles.empty} label="Starting the thread…" />
 			)}
 		</div>
 	);

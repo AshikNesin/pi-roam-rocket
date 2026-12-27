@@ -1,9 +1,12 @@
 // Rocket's Inbox: every thread of every project that needs its person, the ones that were stopped, and all of them by
 // repository. A row opens its thread in its project. The tab is in the address (`inbox/[needs|stopped|all]`).
 
+import { EmptyState } from "@earendil-works/elanor-react";
 import { useMemo } from "react";
 import { threadLine } from "../../domain/project.ts";
 import { ago } from "../../domain/readable.ts";
+import app from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import styles from "../inbox.module.css";
 import type { Somewhere } from "../projects/thread-counts.tsx";
 import type { Go, InboxTab } from "../route.ts";
@@ -59,11 +62,21 @@ export function InboxPage({
 				{tab === "all" ? (
 					<LibraryBody go={go} rows={rows} />
 				) : rows === undefined ? (
-					<p className={styles.empty}>Loading…</p>
+					<LoadingStatus className={styles.empty} label="Loading…" />
 				) : shown.length === 0 ? (
-					<p className={styles.empty} data-rocket-inbox-empty="">
-						{tab === "needs" ? "Nothing needs you." : "No stopped threads."}
-					</p>
+					<EmptyState.Root
+						className={`${app.emptyState} ${styles.emptyState}`}
+						data-rocket-empty-state=""
+						data-rocket-inbox-empty=""
+					>
+						<EmptyState.Body>
+							<EmptyState.Copy>
+								<EmptyState.Description>
+									{tab === "needs" ? "Nothing needs you." : "No stopped threads."}
+								</EmptyState.Description>
+							</EmptyState.Copy>
+						</EmptyState.Body>
+					</EmptyState.Root>
 				) : (
 					<ul className={styles.list} data-rocket-inbox-list="">
 						{shown.map(({ space, name, thread }) => (

@@ -51,11 +51,12 @@ export function formatFreeBytes(bytes: number): string {
 	return `${Math.round(safe)}B`;
 }
 
-/** The status bar's muted line, e.g. `CPU 70% · RAM 31% · 14G free`. */
+/** The status bar's muted line, e.g. `CPU 70% · RAM 31% · 14G free`; CPU is `–` until a tick delta exists. */
 export function hostStatusText(status: {
-	readonly cpuPercent: number;
+	readonly cpuPercent: number | null;
 	readonly ramPercent: number;
 	readonly freeBytes: number;
 }): string {
-	return `CPU ${Math.round(clampPercent(status.cpuPercent))}% · RAM ${Math.round(clampPercent(status.ramPercent))}% · ${formatFreeBytes(status.freeBytes)} free`;
+	const cpu = status.cpuPercent === null ? "–" : `${Math.round(clampPercent(status.cpuPercent))}%`;
+	return `CPU ${cpu} · RAM ${Math.round(clampPercent(status.ramPercent))}% · ${formatFreeBytes(status.freeBytes)} free`;
 }

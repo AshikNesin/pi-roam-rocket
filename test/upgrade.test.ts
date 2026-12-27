@@ -118,9 +118,13 @@ it("opens what the last release stored, and its threads go on", { skip: !there &
 			return { text, status };
 		}, context);
 		assert.equal(adminRead.text, "KEEP THE OWNER WORDS");
-		assert.ok(adminRead.status.cpuPercent >= 0 && adminRead.status.cpuPercent <= 100);
+		assert.ok(
+			adminRead.status.cpuPercent === null ||
+				(adminRead.status.cpuPercent >= 0 && adminRead.status.cpuPercent <= 100),
+		);
 		assert.ok(adminRead.status.ramPercent >= 0 && adminRead.status.ramPercent <= 100);
 		assert.ok(adminRead.status.freeBytes >= 0);
+		assert.ok(adminRead.status.at > 0, `sampled at ${adminRead.status.at}`);
 
 		await server.host.root(async (ctx) => {
 			const list = await ctx.get(ThingsList, { workspace: space, kind: now.ProjectKind.name, from: "" });

@@ -2,14 +2,16 @@
 // reports its research threads wrote.
 
 import { AddIcon, CloseSmallIcon, EditIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
 import { ago, repositoryOf } from "../../domain/readable.ts";
 import { inWords } from "../../domain/schedule.ts";
 import { INSTRUCTIONS_MAX, REPOSITORIES_MAX, SCHEDULES_MAX } from "../../project-contract.ts";
 import styles from "../app.module.css";
 import { Avatar } from "../components/avatar.tsx";
+import { useFocusAfterRemoval } from "../components/focus-after-removal.ts";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import { RepoPicker } from "../components/repo-picker.tsx";
 import css from "./project-context.module.css";
 import { Memory, type MemoryAsked } from "./project-memory.tsx";
@@ -92,7 +94,7 @@ function Instructions({ project }: { readonly project: Project }) {
 					</div>
 				</>
 			) : instructions !== "" ? (
-				<p className={css.text} data-rocket-instructions="">
+				<p className={css.text} data-rocket-instructions="" data-selectable="">
 					{instructions}
 				</p>
 			) : (
@@ -121,8 +123,20 @@ function Repositories({ project }: { readonly project: Project }) {
 	const { edit, repositories } = project;
 	const [adding, setAdding] = useState<string | undefined>(undefined);
 	const [wrong, setWrong] = useState("");
+	const heading = useRef<HTMLHeadingElement>(null);
+	const focusAfter = useFocusAfterRemoval(repositories.join("\n"));
 	const set = (next: readonly string[]) =>
 		edit === undefined ? undefined : action.run((ctx) => edit.configure({ repositories: next as string[] }, ctx));
+	const remove = async (repository: string) => {
+		const next = repositories[repositories.indexOf(repository) + 1];
+		const done = await set(repositories.filter((one) => one !== repository));
+		if (done?.kind !== "done") return;
+		focusAfter(`[data-rocket-project-repository="${repository}"]`, () =>
+			next === undefined
+				? heading.current
+				: document.querySelector<HTMLElement>(`[data-rocket-project-repository="${next}"] a`),
+		);
+	};
 	const add = async (given: string) => {
 		const repository = repositoryOf(given);
 		if (repository === undefined) return setWrong("Write it as owner/name.");
@@ -138,7 +152,9 @@ function Repositories({ project }: { readonly project: Project }) {
 	return (
 		<section className={css.part} data-rocket-context="repositories">
 			<header>
-				<h3>Repositories</h3>
+				<h3 ref={heading} tabIndex={-1}>
+					Repositories
+				</h3>
 			</header>
 			{repositories.length === 0 ? (
 				<p className={css.hint}>None. Threads here work without a repository unless you name one.</p>
@@ -175,7 +191,7 @@ function Repositories({ project }: { readonly project: Project }) {
 									className={`${css.act} ${css.remove}`}
 									data-rocket-repository-remove={repository}
 									disabled={action.pending}
-									onClick={() => void set(repositories.filter((one) => one !== repository))}
+									onClick={() => void remove(repository)}
 									title="Remove from the project"
 									type="button"
 								>
@@ -229,7 +245,7 @@ function Repositories({ project }: { readonly project: Project }) {
 					</button>
 				</div>
 			)}
-			{wrong !== "" ? <p className={css.wrong}>{wrong}</p> : null}
+			<ErrorLine text={wrong === "" ? undefined : wrong} />
 			<ErrorLine text={action.error} />
 		</section>
 	);
@@ -249,7 +265,7 @@ function Reports({
 				<h3>Reports</h3>
 			</header>
 			{reports === undefined ? (
-				<p className={css.hint}>Reading the reports…</p>
+				<LoadingStatus className={css.hint} label="Reading the reports…" />
 			) : reports.length === 0 ? (
 				<p className={css.hint}>What research threads find out is kept here.</p>
 			) : (
@@ -277,6 +293,8 @@ function Reports({
 function Schedules({ project, open }: { readonly project: Project; readonly open: (thread: string) => void }) {
 	const action = useActionOn(project.held);
 	const { edit, schedules } = project;
+	const heading = useRef<HTMLHeadingElement>(null);
+	const focusAfter = useFocusAfterRemoval(schedules.map((one) => one.id).join("|"));
 	const [adding, setAdding] = useState(false);
 	const [title, setTitle] = useState("");
 	const [brief, setBrief] = useState("");
@@ -312,7 +330,9 @@ function Schedules({ project, open }: { readonly project: Project; readonly open
 	return (
 		<section className={css.part} data-rocket-context="schedules">
 			<header>
-				<h3>Schedules</h3>
+				<h3 ref={heading} tabIndex={-1}>
+					Schedules
+				</h3>
 			</header>
 			{schedules.length === 0 ? (
 				<p className={css.hint}>Recurring threads for this project. Ask the coordinator, or add one here.</p>
@@ -385,7 +405,21 @@ function Schedules({ project, open }: { readonly project: Project; readonly open
 										className={`${css.act} ${css.remove}`}
 										data-rocket-schedule-remove={one.id}
 										disabled={action.pending}
-										onClick={() => void action.run((ctx) => edit.dropSchedule({ id: one.id }, ctx))}
+										onClick={() => {
+											const next = schedules[schedules.indexOf(one) + 1];
+											void action
+												.run((ctx) => edit.dropSchedule({ id: one.id }, ctx))
+												.then((done) => {
+													if (done.kind !== "done") return;
+													focusAfter(`[data-rocket-project-schedule="${one.id}"]`, () =>
+														next === undefined
+															? heading.current
+															: document.querySelector<HTMLElement>(
+																	`[data-rocket-project-schedule="${next.id}"] button`,
+																),
+													);
+												});
+										}}
 										title="Delete schedule"
 										type="button"
 									>

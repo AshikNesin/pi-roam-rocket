@@ -1,4 +1,4 @@
-// `RocketAdmin` (`rocket.admin` v11): owner-only control plane for API keys, Pushover notifications, GitHub repository
+// `RocketAdmin` (`rocket.admin` v12): owner-only control plane for API keys, Pushover notifications, GitHub repository
 // listing, release checks, host metrics, Home's quick start, and the global instructions every project's sessions get.
 
 import {

@@ -5,6 +5,7 @@
 import {
 	arr,
 	bool,
+	EpochMs,
 	int,
 	lit,
 	method,
@@ -116,11 +117,14 @@ export const Repository = obj({ name: str(), private: bool(), about: str() });
 /** A repository to pick (see `Repository`). */
 export type Repository = Static<typeof Repository>;
 
-/** The host machine's live load: CPU use, RAM use and free memory in bytes. */
+/** The host machine's live load: CPU use, RAM use, free memory in bytes and when it was sampled. */
 export const HostStatus = obj({
-	cpuPercent: num({ min: 0, max: 100 }),
+	/** CPU use between this reading and the previous one; null until a tick delta exists. */
+	cpuPercent: union([num({ min: 0, max: 100 }), nul()]),
 	ramPercent: num({ min: 0, max: 100 }),
 	freeBytes: int({ min: 0 }),
+	/** When this reading was sampled. */
+	at: EpochMs,
 });
 /** The host's live load (see `HostStatus`). */
 export type HostStatus = Static<typeof HostStatus>;
@@ -131,7 +135,7 @@ export type HostStatus = Static<typeof HostStatus>;
  * are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 11,
+	version: 12,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -165,7 +169,7 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		repositories: method(obj({ fresh: opt(bool()) }), arr(Repository)),
 		/** The version of Rocket that is out, read from its repository; none when that can't be reached. */
 		newest: method(obj({}), obj({ version: opt(str()) })),
-		/** The machine the Pi runs on: CPU and RAM use and free memory, sampled since the previous read. */
+		/** The machine the Pi runs on: CPU and RAM use, free memory and when it was sampled. */
 		hostStatus: method(obj({}), HostStatus),
 		/** Sends a notification now, and answers how Pushover took it. */
 		testPushover: method(obj({}), ToolAnswer),

@@ -35,6 +35,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import css from "./project-view.module.css";
 
 export type SidePart = Extract<SessionPart, { readonly slot: "side" }>;
@@ -302,7 +303,7 @@ export function SidePane({
 								/>
 							)
 						) : thingPlace.kind === "loading" ? (
-							<p className={styles.empty}>Opening…</p>
+							<LoadingStatus label="Opening…" />
 						) : thingPlace.kind === "unavailable" ? (
 							<div className={css.gone}>
 								<NotAvailable />

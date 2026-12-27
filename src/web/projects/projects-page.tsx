@@ -1,6 +1,7 @@
 // The projects page: every project as a card, the pinned ones first in the person's own order. Search, sort, pin and
 // archive live here; a card opens its project.
 
+import { EmptyState } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ArchiveIcon,
@@ -306,14 +307,24 @@ export function ProjectsPage({
 		);
 	else if (projects.length === 0)
 		body = (
-			<div className={styles.empty} data-rocket-projects-empty="">
-				<ProjectIcon color="gray" icon="orbit" size="large" />
-				<p>
-					A project is one long conversation about related work: say what you want, and it starts threads to do it
-					and tells you how they went.
-				</p>
-				{mayMake ? newProject : <p>Someone who can edit here can make the first one.</p>}
-			</div>
+			<EmptyState.Root className={styles.empty} data-rocket-empty-state="" data-rocket-projects-empty="">
+				<EmptyState.Illustration>
+					<ProjectIcon color="gray" icon="orbit" size="large" />
+				</EmptyState.Illustration>
+				<EmptyState.Body>
+					<EmptyState.Copy>
+						<EmptyState.Description>
+							A project is one long conversation about related work: say what you want, and it starts threads to
+							do it and tells you how they went.
+						</EmptyState.Description>
+					</EmptyState.Copy>
+				</EmptyState.Body>
+				{mayMake ? (
+					<EmptyState.Actions>{newProject}</EmptyState.Actions>
+				) : (
+					<EmptyState.Description>Someone who can edit here can make the first one.</EmptyState.Description>
+				)}
+			</EmptyState.Root>
 		);
 	else if (found?.length === 0)
 		body = (

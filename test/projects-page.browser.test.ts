@@ -71,7 +71,7 @@ it("makes the first project through the sheet, with two repositories, and lands 
 	const { shows, gone, press, clear, shot, errors } = on(rocket);
 	try {
 		await rocket.open("projects");
-		await shows("[data-rocket-projects-empty]");
+		await shows("[data-rocket-projects-empty][data-rocket-empty-state]");
 		await shows("[data-rocket-side-projects] [data-rocket-side-new]");
 		await shot("empty");
 
@@ -381,7 +381,7 @@ it("starts a project from Home and folds the sidebar on a phone", OPTIONS, async
 		// A chip opens the project, and its empty pane says how threads arrive.
 		await browser.click(`[data-rocket-home-project="${beta}"]`);
 		await shows("[data-rocket-project-view]");
-		await shows("[data-rocket-threads-empty]");
+		await shows("[data-rocket-threads-empty][data-rocket-empty-state]");
 		assert.equal(await browser.evaluate(`document.querySelector("[data-rocket-threads-mode]")`), null);
 
 		// On a phone the nav stays, the lists fold behind the toggle, and picking a project folds them again.

@@ -9,6 +9,16 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.37.0]
+
+- **Quick UI/UX pass from the design-guide audit:** labelled `WorkingMark` loading states, Pi Roam `NotAvailable`
+  refusals and Elanor `EmptyState` empties, `ErrorLine` setup/repository errors, honest Stats and HostStatus readings
+  (sampled timestamps, explicit loading/unavailable/ready, CPU unknown without a tick delta), focus after row removal,
+  command palette Tab trapping, Escape from anywhere and focus restore, `aria-current` on the active sidebar item, host
+  icons and working marks in sidebar/chips, stable schedule switch names, `data-selectable` read-only content, and
+  documented Rocket chrome/type/Elanor-layering decisions in `docs/projects-design.md`.
+- `rocket.admin` is v12: `hostStatus` adds `at` (when sampled) and `cpuPercent` is null until a tick delta exists.
+
 ## [2.36.4]
 
 - **Rocket updates on Pi Roam 1.11.x again:** `package.json` now declares a peer dependency on Pi Roam `^1.11.0`,

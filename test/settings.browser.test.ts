@@ -152,6 +152,7 @@ it("gathers every project's schedules on one page: runs, pauses, deletes and add
 
 		await rocket.open("schedules");
 		await shows("[data-rocket-schedules]");
+		await shows("[data-rocket-schedules] [data-rocket-empty-state]");
 		await says("[data-rocket-schedules]", "No schedules yet");
 		const daily = await schedule(rocket, agents, {
 			title: "Daily triage",
@@ -181,16 +182,38 @@ it("gathers every project's schedules on one page: runs, pauses, deletes and add
 		await shot("schedules-light");
 		await on(rocket).theme("dark");
 
-		// Paused resumes; resumed pauses.
+		// Paused resumes; resumed pauses. The switch keeps one accessible name and puts its state in aria-checked.
+		const toggleName = await browser.evaluate(
+			`document.querySelector('[data-rocket-schedule-toggle="${weekly}"]')?.getAttribute("aria-label")`,
+		);
+		assert.equal(toggleName, "Weekly dependencies enabled");
 		await browser.click(`[data-rocket-schedule-toggle="${weekly}"]`);
 		await gone(`[data-rocket-schedule-card="${weekly}"][data-rocket-schedule="off"]`);
 		await browser.wait(
 			`document.querySelector('[data-rocket-schedule-card="${weekly}"]').dataset.rocketSchedule === "on"`,
 		);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-schedule-toggle="${weekly}"]')?.getAttribute("aria-label")`,
+			),
+			toggleName,
+		);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-schedule-toggle="${weekly}"]')?.getAttribute("aria-checked")`,
+			),
+			"true",
+		);
 		await says(`[data-rocket-schedule-card="${weekly}"]`, "Next run");
 		await browser.click(`[data-rocket-schedule-toggle="${weekly}"]`);
 		await browser.wait(
 			`document.querySelector('[data-rocket-schedule-card="${weekly}"]').dataset.rocketSchedule === "off"`,
+		);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-schedule-toggle="${weekly}"]')?.getAttribute("aria-checked")`,
+			),
+			"false",
 		);
 
 		// Run now starts a thread and opens it in its project.
@@ -213,9 +236,12 @@ it("gathers every project's schedules on one page: runs, pauses, deletes and add
 		await says("[data-rocket-schedules]", "Nightly report");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-rocket-schedule-card]').length"), 3);
 
-		// Delete takes it away.
+		// Delete takes it away, and focus moves to the next schedule row (not to the body).
 		await browser.evaluate(`document.querySelector('[data-rocket-schedule-remove="${weekly}"]').click()`);
 		await gone(`[data-rocket-schedule-card="${weekly}"]`);
+		await browser.wait(
+			`document.activeElement?.closest("[data-rocket-schedule-card]") !== null && document.activeElement?.closest("[data-rocket-schedule-card]")?.dataset.rocketScheduleCard !== "${weekly}"`,
+		);
 		assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
 	} finally {
 		await rocket.close();
@@ -246,6 +272,8 @@ it(
 			// Stats.
 			await rocket.open("stats");
 			await shows('[data-rocket-stats="3"]');
+			await shows("[data-rocket-stats-at]");
+			await says("[data-rocket-stats-at]", "Sampled at");
 			await says("[data-rocket-stats]", "Threads");
 			await says("[data-rocket-stats]", "1 needs you");
 			await says("table", "acme/tiny-agents");
@@ -256,6 +284,8 @@ it(
 
 			// The API page.
 			await rocket.open("api");
+			await shows("[data-rocket-api-url][data-selectable]");
+			await shows("[data-rocket-mcp-url][data-selectable]");
 			await says("[data-rocket-api-url]", "/projects");
 			await says("table", "GET /projects");
 			await says("table", "POST /projects/:id/threads");
@@ -269,11 +299,32 @@ it(
 			await shot("api");
 			await browser.evaluate(`document.querySelector('[data-rocket-key="read"] button').click()`);
 			await gone('[data-rocket-key="read"]');
+			await browser.wait(
+				`document.activeElement?.tagName === "H2" && document.activeElement?.textContent.includes("Keys")`,
+			);
 
 			// The palette, from Home (Settings has no search button): pages and projects, and nothing of tasks.
 			await rocket.open();
+			// Escape closes from anywhere while it is open, and focus returns to the button that opened it.
 			await browser.click("[data-rocket-search]");
 			await shows("[data-rocket-palette]");
+			await browser.wait(`document.activeElement?.hasAttribute("data-rocket-palette-input")`);
+			await browser.evaluate(`document.querySelector('[data-rocket-nav="inbox"]').focus()`);
+			await browser.escape();
+			await gone("[data-rocket-palette]");
+			await browser.wait(`document.activeElement?.hasAttribute("data-rocket-search")`);
+			// Tab stays inside the dialog.
+			await browser.click("[data-rocket-search]");
+			await shows("[data-rocket-palette]");
+			await browser.wait(`document.activeElement?.hasAttribute("data-rocket-palette-input")`);
+			await browser.call("Input.dispatchKeyEvent", {
+				type: "rawKeyDown",
+				key: "Tab",
+				code: "Tab",
+				windowsVirtualKeyCode: 9,
+			});
+			await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab" });
+			await browser.wait(`document.activeElement?.closest('[role="dialog"]') !== null`);
 			await browser.type("[data-rocket-palette-input]", "Board");
 			await browser.wait(
 				`document.querySelector("[data-rocket-palette]")?.getAttribute("data-rocket-palette") === "0"`,

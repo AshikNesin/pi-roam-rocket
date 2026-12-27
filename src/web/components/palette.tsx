@@ -1,7 +1,7 @@
 // Command palette: jump to any page or project via `/`, Cmd+K, or Ctrl+K.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { type ComponentType, useMemo, useState } from "react";
+import { type ComponentType, useEffect, useMemo, useRef, useState } from "react";
 import { rank } from "../../domain/rank.ts";
 import styles from "../app.module.css";
 import type { SwitchableApp } from "../hooks/use-apps.ts";
@@ -31,6 +31,8 @@ const PAGES: readonly (readonly [View, string])[] = [
 ];
 
 const MAX_SHOWN = 50;
+const FOCUSABLE =
+	'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 export function Palette({
 	apps,
@@ -46,6 +48,57 @@ export function Palette({
 	const [typed, setTyped] = useState("");
 	const [at, setAt] = useState(0);
 	const projects = useProjects(place);
+	const dialog = useRef<HTMLDivElement>(null);
+	const previous = useRef<HTMLElement | null>(
+		document.activeElement instanceof HTMLElement ? document.activeElement : null,
+	);
+
+	// Escape dismisses from anywhere while open; Tab stays inside the dialog; closing gives focus back.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				if (event.defaultPrevented || event.isComposing) return;
+				event.preventDefault();
+				event.stopPropagation();
+				close();
+				return;
+			}
+			if (event.key !== "Tab") return;
+			const root = dialog.current;
+			if (root === null) return;
+			const stops = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+				(one) => one.tabIndex >= 0 && !one.hasAttribute("disabled"),
+			);
+			if (stops.length === 0) {
+				event.preventDefault();
+				root.focus();
+				return;
+			}
+			const active = document.activeElement;
+			const first = stops[0]!;
+			const last = stops.at(-1)!;
+			if (!(active instanceof Node) || !root.contains(active)) {
+				event.preventDefault();
+				(event.shiftKey ? last : first).focus();
+			} else if (event.shiftKey && (active === first || active === root)) {
+				event.preventDefault();
+				last.focus();
+			} else if (!event.shiftKey && active === last) {
+				event.preventDefault();
+				first.focus();
+			}
+		};
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	}, [close]);
+
+	useEffect(
+		() => () => {
+			const back = previous.current;
+			if (back?.isConnected) back.focus({ preventScroll: true });
+		},
+		[],
+	);
 
 	const all = useMemo<readonly Command[]>(
 		() => [
@@ -105,7 +158,14 @@ export function Palette({
 			}}
 			role="presentation"
 		>
-			<div aria-label="Commands" aria-modal="true" className={styles.palette} role="dialog">
+			<div
+				aria-label="Commands"
+				aria-modal="true"
+				className={styles.palette}
+				ref={dialog}
+				role="dialog"
+				tabIndex={-1}
+			>
 				<input
 					aria-activedescendant={shown[active] !== undefined ? `rocket-command-${active}` : undefined}
 					aria-controls="rocket-commands"
@@ -131,9 +191,6 @@ export function Palette({
 						} else if (event.key === "Enter") {
 							event.preventDefault();
 							run(shown[active]);
-						} else if (event.key === "Escape") {
-							event.preventDefault();
-							close();
 						}
 					}}
 					placeholder="Search projects, pages and commands"

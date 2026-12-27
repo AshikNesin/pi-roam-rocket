@@ -106,26 +106,26 @@ export function Sidebar({
 					["home", "Home", <HomeIcon key="home" />, 0] as const,
 					["inbox", "Inbox", <InboxIcon key="inbox" />, waiting] as const,
 					["projects", "Projects", <FolderIcon key="projects" />, 0] as const,
-				].map(([view, label, icon, badge]) => (
-					<button
-						className={
-							screen.space === undefined && screen.thread === undefined && screen.view === view
-								? `${styles.nav} ${styles.navOpen}`
-								: styles.nav
-						}
-						data-rocket-nav={view}
-						key={view}
-						onClick={() => {
-							setOpen(false);
-							go({ view });
-						}}
-						type="button"
-					>
-						{icon}
-						<span>{label}</span>
-						{badge > 0 ? <span className={styles.badge}>{badge}</span> : null}
-					</button>
-				))}
+				].map(([view, label, icon, badge]) => {
+					const current = screen.space === undefined && screen.thread === undefined && screen.view === view;
+					return (
+						<button
+							aria-current={current ? "page" : undefined}
+							className={current ? `${styles.nav} ${styles.navOpen}` : styles.nav}
+							data-rocket-nav={view}
+							key={view}
+							onClick={() => {
+								setOpen(false);
+								go({ view });
+							}}
+							type="button"
+						>
+							{icon}
+							<span>{label}</span>
+							{badge > 0 ? <span className={styles.badge}>{badge}</span> : null}
+						</button>
+					);
+				})}
 			</div>
 
 			<div className={styles.sideMore} id="rocket-side-more">

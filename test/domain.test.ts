@@ -319,6 +319,10 @@ it("reads host CPU deltas, RAM use and free memory in short units", () => {
 		hostStatusText({ cpuPercent: 70.4, ramPercent: 31.2, freeBytes: 14 * 1024 ** 3 }),
 		"CPU 70% · RAM 31% · 14G free",
 	);
+	assert.equal(
+		hostStatusText({ cpuPercent: null, ramPercent: 31.2, freeBytes: 14 * 1024 ** 3 }),
+		"CPU – · RAM 31% · 14G free",
+	);
 });
 
 it("normalizes repositories", () => {

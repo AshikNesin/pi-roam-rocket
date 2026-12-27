@@ -55,7 +55,10 @@ export type AdminHold = {
 	readonly data?: AdminData;
 	readonly plain?: AdminPlain;
 	readonly held?: unknown;
+	/** The loading label while loading, or why the owner's controls are not available. */
 	readonly wait?: string;
+	/** Whether the remote is still loading (as opposed to refused or failed). */
+	readonly loading?: boolean;
 };
 
 /** Holds the owner's `RocketAdmin` remote and returns a memoized view of its state and methods. */
@@ -69,7 +72,10 @@ export function useAdmin(): AdminHold {
 				held: hold.held,
 			};
 		}
-		if (hold.kind === "loading") return { wait: "" };
-		return { wait: hold.kind === "failed" ? hold.error : "Only this Pi's owner sets this up." };
+		if (hold.kind === "loading") return { wait: "Loading…", loading: true };
+		return {
+			wait: hold.kind === "failed" ? hold.error : "Only this Pi's owner sets this up.",
+			loading: false,
+		};
 	}, [hold]);
 }

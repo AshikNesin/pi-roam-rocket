@@ -1,11 +1,13 @@
 // The project's threads in the side pane: a search field, then the threads by where they stand (Needs you, Working,
 // Done, and Resolved, folded until asked for), each with the one line that says how it goes.
 
-import { SearchIcon } from "@earendil-works/pi-roam/v1/web";
+import { EmptyState } from "@earendil-works/elanor-react";
+import { ExpandMoreIcon, SearchIcon } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
 import { type ThreadGroupName, threadGroups, threadLine } from "../../domain/project.ts";
 import { ago } from "../../domain/readable.ts";
 import styles from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import css from "./thread-list.module.css";
 import { ChangesCount, PullLink, STAND_LABEL, standOf, ThreadMark } from "./thread-parts.tsx";
 import type { Thread } from "./use-projects.ts";
@@ -92,13 +94,20 @@ export function ThreadList({
 		[threads, wanted],
 	);
 
-	if (threads === undefined) return <p className={css.none}>Reading the threads…</p>;
+	if (threads === undefined) return <LoadingStatus className={css.none} label="Reading the threads…" />;
 	if (threads.length === 0)
 		return (
-			<div className={css.empty} data-rocket-threads-empty="">
-				<strong>No threads yet</strong>
-				<p>Ask for something in the chat. The project starts a thread for each piece of work and shows it here.</p>
-			</div>
+			<EmptyState.Root className={css.empty} data-rocket-empty-state="" data-rocket-threads-empty="">
+				<EmptyState.Body>
+					<EmptyState.Copy>
+						<EmptyState.Title level={3}>No threads yet</EmptyState.Title>
+						<EmptyState.Description>
+							Ask for something in the chat. The project starts a thread for each piece of work and shows it
+							here.
+						</EmptyState.Description>
+					</EmptyState.Copy>
+				</EmptyState.Body>
+			</EmptyState.Root>
 		);
 
 	return (
@@ -202,16 +211,7 @@ export function ThreadList({
 									type="button"
 								>
 									{group.title} · {group.threads.length}
-									<svg aria-hidden="true" viewBox="0 0 12 12">
-										<path
-											d="M3 4.5 6 7.5 9 4.5"
-											fill="none"
-											stroke="currentColor"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth="1.4"
-										/>
-									</svg>
+									<ExpandMoreIcon aria-hidden="true" />
 								</button>
 								{folded
 									? null

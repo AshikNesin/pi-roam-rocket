@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ago } from "../../domain/readable.ts";
 import { NOTE_BODY, NOTE_TITLE, NOTES_MAX, type Note } from "../../project-contract.ts";
 import styles from "../app.module.css";
+import { useFocusAfterRemoval } from "../components/focus-after-removal.ts";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
 import context from "./project-context.module.css";
 import { SwitchRow } from "./project-form.tsx";
@@ -134,6 +135,7 @@ function NoteRow({
 	open,
 	toggle,
 	openThread,
+	deleted,
 }: {
 	readonly note: Note;
 	readonly project: Project;
@@ -141,6 +143,7 @@ function NoteRow({
 	readonly open: boolean;
 	readonly toggle: () => void;
 	readonly openThread: (thread: string) => void;
+	deleted: (id: string) => void;
 }) {
 	const action = useActionOn(project.held);
 	const [doing, setDoing] = useState<"" | "editing" | "deleting">("");
@@ -178,7 +181,9 @@ function NoteRow({
 					{note.body === "" ? (
 						<p className={css.none}>The title says it all: there are no details.</p>
 					) : (
-						<p data-rocket-note-text="">{note.body}</p>
+						<p data-rocket-note-text="" data-selectable="">
+							{note.body}
+						</p>
 					)}
 					{edit === undefined ? null : doing === "deleting" ? (
 						<div className={css.acts}>
@@ -199,7 +204,13 @@ function NoteRow({
 								className={css.danger}
 								data-rocket-note-delete-sure=""
 								disabled={action.pending}
-								onClick={() => void action.run((ctx) => edit.forget({ id: note.id }, ctx))}
+								onClick={() =>
+									void action
+										.run((ctx) => edit.forget({ id: note.id }, ctx))
+										.then((done) => {
+											if (done.kind === "done") deleted(note.id);
+										})
+								}
 								type="button"
 							>
 								{action.pending ? "Deleting…" : "Delete"}
@@ -240,6 +251,8 @@ export function Memory({
 		edit === undefined ? undefined : (autoMemory, ctx) => edit.tune({ autoMemory }, ctx),
 	);
 	const section = useRef<HTMLElement>(null);
+	const heading = useRef<HTMLHeadingElement>(null);
+	const focusAfter = useFocusAfterRemoval(notes.map((one) => one.id).join("|"));
 	const [open, setOpen] = useState<string | undefined>(undefined);
 	const [adding, setAdding] = useState(false);
 	const [search, setSearch] = useState("");
@@ -261,7 +274,7 @@ export function Memory({
 	return (
 		<section className={context.part} data-rocket-context="memory" ref={section}>
 			<header>
-				<h3>
+				<h3 ref={heading} tabIndex={-1}>
 					Memory
 					{notes.length > 0 ? <span className={css.count}> · {notes.length}</span> : null}
 				</h3>
@@ -313,6 +326,16 @@ export function Memory({
 					{found.map((note) => (
 						<NoteRow
 							key={note.id}
+							deleted={(id) => {
+								const next = found[found.findIndex((one) => one.id === id) + 1];
+								focusAfter(`[data-rocket-note="${id}"]`, () =>
+									next === undefined
+										? heading.current
+										: document.querySelector<HTMLElement>(
+												`[data-rocket-note="${next.id}"] [data-rocket-note-open]`,
+											),
+								);
+							}}
 							note={note}
 							open={open === note.id}
 							openThread={openThread}

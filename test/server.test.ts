@@ -467,21 +467,28 @@ it("keeps global instructions in the Pi-wide store across restarts, for the owne
 it("reads this machine's host status for the owner only", async () => {
 	const read = () =>
 		h.admin(h.owner, (remote, ctx) => remote.hostStatus({}, ctx)) as Promise<{
-			cpuPercent: number;
+			cpuPercent: number | null;
 			ramPercent: number;
 			freeBytes: number;
+			at: number;
 		}>;
-	for (let pass = 0; pass < 2; pass++) {
+	let measured = false;
+	for (let pass = 0; pass < 3; pass++) {
 		const status = await read();
-		assert.ok(Number.isFinite(status.cpuPercent), `cpu ${status.cpuPercent}`);
-		assert.ok(status.cpuPercent >= 0 && status.cpuPercent <= 100, `cpu ${status.cpuPercent}`);
+		if (status.cpuPercent !== null) {
+			assert.ok(Number.isFinite(status.cpuPercent), `cpu ${status.cpuPercent}`);
+			assert.ok(status.cpuPercent >= 0 && status.cpuPercent <= 100, `cpu ${status.cpuPercent}`);
+			measured = true;
+		}
 		assert.ok(Number.isFinite(status.ramPercent), `ram ${status.ramPercent}`);
 		assert.ok(status.ramPercent >= 0 && status.ramPercent <= 100, `ram ${status.ramPercent}`);
 		assert.ok(Number.isInteger(status.freeBytes), `free ${status.freeBytes}`);
 		assert.ok(status.freeBytes > 0, `free ${status.freeBytes}`);
 		assert.ok(status.freeBytes <= totalmem(), `free ${status.freeBytes} of ${totalmem()}`);
-		if (pass === 0) await new Promise((resolve) => setTimeout(resolve, 60));
+		assert.ok(Number.isInteger(status.at) && status.at > 0, `at ${status.at}`);
+		if (pass < 2) await new Promise((resolve) => setTimeout(resolve, 60));
 	}
+	assert.ok(measured, "a later read measures CPU from a tick delta");
 	await assert.rejects(h.admin(h.agent(uuidv7()), (remote, ctx) => remote.hostStatus({}, ctx)));
 });
 

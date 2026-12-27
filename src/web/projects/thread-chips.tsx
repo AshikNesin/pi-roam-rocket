@@ -4,7 +4,13 @@
 // given. What the project was told to remember is a line of its own, "Noted: …", which opens its memory.
 
 import type { MessageData } from "@earendil-works/pi-roam/v1";
-import type { CardCall, EntryRendererProps, ItemCall, ToolCard } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	type CardCall,
+	type EntryRendererProps,
+	type ItemCall,
+	type ToolCard,
+	WorkingMark,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import { useContext } from "react";
 import { plain } from "../../domain/words.ts";
 import { messages } from "../../messages.ts";
@@ -122,11 +128,8 @@ function ChipState({ stand: status }: { readonly stand: ThreadStand | undefined 
 		return (
 			<>
 				{status === "reviewing" ? <span className={css.reviewing}>In review</span> : null}
-				<span aria-label="Working" className={css.dots} role="img">
-					<i />
-					<i />
-					<i />
-					<i />
+				<span aria-label="Working" className={css.working} role="img">
+					<WorkingMark working />
 				</span>
 			</>
 		);
@@ -326,7 +329,11 @@ export function ThreadReport({
 	return (
 		<div className={css.report} data-rocket-report={id}>
 			<ThreadChip stand={stand} thread={live?.id} title={live?.title ?? title} />
-			{words !== "" ? <p className={css.words}>{words}</p> : null}
+			{words !== "" ? (
+				<p className={css.words} data-selectable="">
+					{words}
+				</p>
+			) : null}
 			{changes.files > 0 || pr !== "" ? (
 				<span className={css.facts}>
 					<ChangesCount changes={changes} />
