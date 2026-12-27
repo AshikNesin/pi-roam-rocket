@@ -1,20 +1,40 @@
-// Rocket's automatic release updates on page stand-ins: a newer release with a press-able source updates without a
-// click, failures stay visible and do not loop for the same release, a later release is tried again, and folder/pinned
-// installs or automatic checks turned off never update on their own.
+// Rocket's automatic release updates on a jsdom page with scripted Chord hosts: a newer release with a press-able
+// source updates without a click, failures stay visible and do not loop for the same release, a later release is tried
+// again, and folder/pinned installs or automatic checks turned off never update on their own.
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { allow, constant, BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { HostProvider } from "@earendil-works/chord/react";
+import {
+	allow,
+	constant,
+	BACKGROUND_CONTEXT as context,
+	createHost,
+	defineFacet,
+	memoryLinkPair,
+	type PiRoamPrincipal,
+	Server,
+} from "@earendil-works/pi-roam/v1";
 import { ControlPlugins, type SourceRow } from "@earendil-works/pi-roam/v1/control";
+import { callerKey } from "@earendil-works/pi-roam/v1/server";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { waitFor } from "@testing-library/dom";
+import { userEvent } from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { RocketAdmin } from "../src/contract.ts";
 import { UpdateNotice, VersionSetting } from "../src/web/components/update-notice.tsx";
 import { UpdatesProvider, useUpdates } from "../src/web/hooks/use-updates.tsx";
 
-let page: PageStandIns | undefined;
-afterEach(() => page?.close(context));
+type Page = {
+	render(node: ReactNode): void;
+	readonly user: ReturnType<typeof userEvent.setup>;
+	readonly errors: unknown[];
+	close(): Promise<void>;
+};
+
+let page: Page | undefined;
+afterEach(() => page?.close());
 
 const SOURCE = "npm:pi-roam-rocket";
 
@@ -75,95 +95,117 @@ async function opened(setup: Setup = {}) {
 	const calls = { newest: 0, checkUpdates: 0, update: 0 };
 	const row = sourceRow(setup);
 	const rows = () => [{ ...row, update: { checkedAt: 1, result } }];
-	page = await pageStandIns(
-		{
-			as: { person: ids.person("owner"), name: "Owner", owner: true },
-			builtIns: ["things", "transcript", "mentions", "preferences"],
-			serve: [
-				{
-					serve: (host) => {
-						host.serve(
-							RocketAdmin,
-							(() => ({
-								keys: constant([]),
-								base: constant("/"),
-								pushover: constant(false),
-								globalInstructions: constant(""),
-								setPushover: async () => null,
-								removePushover: async () => null,
-								setGlobalInstructions: async () => null,
-								clearGlobalInstructions: async () => null,
-								repositories: async () => [],
-								newest: async () => {
-									calls.newest += 1;
-									return { version: release };
-								},
-								testPushover: async () => ({ ok: true, message: "" }),
-								createKey: async () => ({ key: {}, token: "" }),
-								removeKey: async () => null,
-								startThread: async () => ({ space: "", thread: "" }),
-							})) as never,
-							{ admit: () => constant(allow({})) } as never,
-						);
-						host.serve(
-							ControlPlugins,
-							(() => ({
-								status: constant({ kind: "none" }),
-								plugins: constant({ rows: [], more: false }),
-								problems: constant({ rows: [], more: false }),
-								failing: constant({ rows: [], more: false }),
-								marks: constant({ dirty: [], install: [], set: false, base: [] }),
-								lastApply: constant(null),
-								supervised: constant(false),
-								policy: constant({ ownFolder: { on: false, origin: null }, change: { kind: "same" } }),
-								sources: constant({ rows: [row], more: false }),
-								updates: constant({
-									lastRunAt: 0,
-									automatic: setup.automatic !== false,
-									setIn: null,
-									running: false,
-								}),
-								toApply: constant(0),
-								pageErrors: constant({ rows: [], more: false }),
-								apply: async () => ({ seq: 0 }),
-								restart: async () => ({}),
-								more: async () => null,
-								details: async () => ({}),
-								file: async () => ({ kind: "none" }),
-								topics: async () => ({ topics: [], more: false }),
-								switch: async () => ({}),
-								lookUp: async () => ({}),
-								install: async () => ({}),
-								removeSource: async () => ({}),
-								update: async () => {
-									calls.update += 1;
-									return {
-										kind: "changed",
-										sources: [{ source: SOURCE, label: SOURCE, outcome }],
-										neededBy: [],
-										rollout: { kind: "none" },
-										restartNeeded: false,
-									};
-								},
-								retrySource: async () => ({}),
-								checkUpdates: async () => {
-									calls.checkUpdates += 1;
-									return rows();
-								},
-								setAutomatic: async () => ({}),
-								recheck: async () => ({}),
-								cancel: async () => ({}),
-								changes: async () => [],
-							})) as never,
-							{ admit: () => constant(allow({})) } as never,
-						);
-					},
+	const errors: unknown[] = [];
+	const onError = (error: unknown) => errors.push(error);
+	const server = createHost<PiRoamPrincipal>({
+		address: Server(),
+		principal: { kind: "server" },
+		principalKey: callerKey,
+		onError,
+	});
+	const host = createHost<PiRoamPrincipal>({ principalKey: callerKey, onError });
+	const served = defineFacet((serving) => {
+		serving.serve(
+			RocketAdmin,
+			(() => ({
+				keys: constant([]),
+				base: constant("/"),
+				pushover: constant(false),
+				globalInstructions: constant(""),
+				setPushover: async () => null,
+				removePushover: async () => null,
+				setGlobalInstructions: async () => null,
+				clearGlobalInstructions: async () => null,
+				repositories: async () => [],
+				newest: async () => {
+					calls.newest += 1;
+					return { version: release };
 				},
-			],
+				testPushover: async () => ({ ok: true, message: "" }),
+				createKey: async () => ({ key: {}, token: "" }),
+				removeKey: async () => null,
+				startThread: async () => ({ space: "", thread: "" }),
+			})) as never,
+			{ admit: () => constant(allow({})) } as never,
+		);
+		serving.serve(
+			ControlPlugins,
+			(() => ({
+				status: constant({ kind: "none" }),
+				plugins: constant({ rows: [], more: false }),
+				problems: constant({ rows: [], more: false }),
+				failing: constant({ rows: [], more: false }),
+				marks: constant({ dirty: [], install: [], set: false, base: [] }),
+				lastApply: constant(null),
+				supervised: constant(false),
+				policy: constant({ ownFolder: { on: false, origin: null }, change: { kind: "same" } }),
+				sources: constant({ rows: [row], more: false }),
+				updates: constant({
+					lastRunAt: 0,
+					automatic: setup.automatic !== false,
+					setIn: null,
+					running: false,
+				}),
+				toApply: constant(0),
+				pageErrors: constant({ rows: [], more: false }),
+				apply: async () => ({ seq: 0 }),
+				restart: async () => ({}),
+				more: async () => null,
+				details: async () => ({}),
+				file: async () => ({ kind: "none" }),
+				topics: async () => ({ topics: [], more: false }),
+				switch: async () => ({}),
+				lookUp: async () => ({}),
+				install: async () => ({}),
+				removeSource: async () => ({}),
+				update: async () => {
+					calls.update += 1;
+					return {
+						kind: "changed",
+						sources: [{ source: SOURCE, label: SOURCE, outcome }],
+						neededBy: [],
+						rollout: { kind: "none" },
+						restartNeeded: false,
+					};
+				},
+				retrySource: async () => ({}),
+				checkUpdates: async () => {
+					calls.checkUpdates += 1;
+					return rows();
+				},
+				setAutomatic: async () => ({}),
+				recheck: async () => ({}),
+				cancel: async () => ({}),
+				changes: async () => [],
+			})) as never,
+			{ admit: () => constant(allow({})) } as never,
+		);
+	});
+	const loaded = await server.load([{ name: "test.updates", facet: served }], context);
+	if (loaded.failed.length > 0) throw new Error("test.updates failed to load", { cause: loaded.failed[0]?.error });
+	const [toServer, fromPage] = memoryLinkPair();
+	server.accept(fromPage, { principal: { kind: "person", person: ids.person("owner"), name: "Owner" } }, context);
+	host.connect(toServer, { principal: { kind: "server" } }, context);
+	const clientLoaded = await host.load([], context);
+	if (clientLoaded.failed.length > 0)
+		throw new Error("page host failed to load", { cause: clientLoaded.failed[0]?.error });
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root: Root = createRoot(container);
+	const user = userEvent.setup({ document });
+	const current: Page = {
+		render: (node) => root.render(<HostProvider host={host}>{node}</HostProvider>),
+		user,
+		errors,
+		async close() {
+			root.unmount();
+			container.remove();
+			sessionStorage.clear();
+			await Promise.all([host.close(context), server.close(context)]);
 		},
-		context,
-	);
-	page.render(
+	};
+	page = current;
+	current.render(
 		<UpdatesProvider>
 			<UpdateNotice settings={() => {}} />
 			<VersionSetting />

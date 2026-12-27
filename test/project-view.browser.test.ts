@@ -421,6 +421,37 @@ const note = (space: WorkspaceId, thing: ProjectId, given: Note) =>
 
 const OPTIONS = { skip: BROWSER_SKIP, timeout: 60_000 } as const;
 
+it("renders Markdown emphasis in a thread's verification note", OPTIONS, async () => {
+	const { browser } = rocket;
+	const space = await rocket.project("Emphasis", { color: "teal" });
+	const thread = await rocket.thread(
+		space,
+		{ title: "Bold the note", brief: "Bold it." },
+		{ status: "done", report: "Done." },
+	);
+	await track(space, thread, {
+		proof: {
+			by: "reviewer",
+			at: Date.now(),
+			round: 1,
+			pass: true,
+			commit: "0123456789",
+			checked: CHECKED,
+			note: "**Global instructions** is merged with `src/login.ts:2`.",
+		},
+	});
+	await rocket.open(`space/${space}`);
+	await browser.click(`[data-rocket-thread="${thread}"]`);
+	await browser.click(`[data-rocket-thread-tab="proof"]`);
+	await browser.wait(
+		`document.querySelector("[data-rocket-proof-note] strong")?.textContent === "Global instructions"`,
+	);
+	const said = await browser.text("[data-rocket-proof-note]");
+	assert.match(said, /Global instructions is merged with src\/login\.ts:2/);
+	assert.ok(!said.includes("**"), "emphasis shows as bold, not literal asterisks");
+	assert.equal(browser.errors.join("\n"), "");
+});
+
 it("reviews a thread, shows its proof, and merges it from its view", OPTIONS, async () => {
 	const { browser } = rocket;
 	const space = await rocket.project("Reviewed", {
