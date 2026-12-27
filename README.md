@@ -10,7 +10,7 @@ and it spins up background **threads** that do the work and report back in the c
 
 You need:
 
-- Pi Roam 1.11 or later, with a model provider set up.
+- Pi Roam 1.12 or later, with a model provider set up.
 - [`gh`](https://cli.github.com), signed in with `gh auth login`, on the Pi's host and on the machine its sessions run
   on.
 

@@ -9,6 +9,11 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.36.1]
+
+- Fix Markdown emphasis and strong text rendering in Rocket's chat and verification notes by moving to Pi Roam 1.12.0
+  (with `@earendil-works/elanor-markdown` 0.3.1). Adds a browser regression test for bold text in a verification note.
+
 ## [2.36.0]
 
 - **Faster development tests:** server test servers leave out unused built-in plugins and keep session workers warm,
