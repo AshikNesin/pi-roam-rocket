@@ -12,33 +12,9 @@
 }
 
 .search {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	padding: 0 0.625rem;
-	border: 1px solid transparent;
-	border-radius: 8px;
-	background: var(--fill);
-	color: var(--faint);
-}
-
-.search:focus-within {
-	border-color: var(--ring);
-}
-
-.search input {
-	flex: 1;
 	min-inline-size: 0;
-	block-size: 1.875rem;
-	padding: 0;
-	border: 0;
-	background: none;
-	outline: none;
-	color: var(--fg);
-	font-size: 0.8125rem;
 }
 
-.search input::placeholder,
 .form .field::placeholder {
 	color: var(--faint);
 }
@@ -186,10 +162,15 @@
 	flex-direction: column;
 	gap: 0.375rem;
 	margin-block: 0.25rem;
+	--semantic-typography-ui-label: 500 0.8125rem / 1.4 var(--font-ui);
 }
 
 .note .form {
 	margin: 0;
+}
+
+.noteField {
+	gap: 0.25rem;
 }
 
 .form .field {

@@ -1,6 +1,7 @@
 // A project's page: its chat with the coordinator, and beside it a pane with its threads, what they are given, and the
 // project's settings. A thread opens in the pane, or over the whole page. Where the page is narrow the pane covers the chat instead.
 
+import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	CloseIcon,
@@ -387,26 +388,29 @@ function Opened({
 						) : null}
 						<div className={css.under} hidden={sideView !== undefined} ref={under}>
 							<header className={css.paneHead}>
-								<div className={css.tabs} role="tablist">
-									{(Object.keys(TABS) as Tab[])
-										.filter((one) => one !== "settings" || edit !== undefined)
-										.map((one) => (
-											<button
-												aria-selected={tab === one}
-												data-rocket-pane-tab={one}
-												key={one}
-												onClick={() => showTab(one)}
-												role="tab"
-												type="button"
-											>
-												{TABS[one]}
-												{one === "threads" && needs > 0 ? (
-													<span className={styles.pill} data-tone="warning" title={`${needs} need you`}>
-														{needs}
-													</span>
-												) : null}
-											</button>
-										))}
+								<div className={css.tabs}>
+									<SegmentedControl.Root<Tab>
+										aria-label="Project pane"
+										className={styles.segmented}
+										density="compact"
+										onValueChange={([next]) => {
+											if (next !== undefined) showTab(next);
+										}}
+										value={[tab]}
+									>
+										{(Object.keys(TABS) as Tab[])
+											.filter((one) => one !== "settings" || edit !== undefined)
+											.map((one) => (
+												<SegmentedControl.Item data-rocket-pane-tab={one} key={one} value={one}>
+													{TABS[one]}
+													{one === "threads" && needs > 0 ? (
+														<span className={styles.pill} data-tone="warning" title={`${needs} need you`}>
+															{needs}
+														</span>
+													) : null}
+												</SegmentedControl.Item>
+											))}
+									</SegmentedControl.Root>
 								</div>
 								{threadId !== undefined && !narrow ? (
 									<button

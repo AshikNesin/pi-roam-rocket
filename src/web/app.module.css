@@ -1452,6 +1452,24 @@ button.section:hover,
 	color: var(--muted);
 }
 
+.fields > .fieldGroup {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 0.25rem;
+	min-inline-size: 12rem;
+	color: var(--fg);
+}
+
+.fields > .fieldGroup.grow {
+	flex: 1 1 12rem;
+}
+
+.fieldGroup label {
+	color: var(--muted);
+	font-size: 0.8125rem;
+	font-weight: 500;
+}
+
 .feed .composer .box {
 	border-radius: 8px;
 	background: var(--bg);
@@ -1468,6 +1486,11 @@ button.section:hover,
 
 .field:focus {
 	border-color: var(--semantic-color-focus-ring);
+}
+
+.fieldGroup > .field {
+	inline-size: 100%;
+	min-inline-size: 0;
 }
 
 .fields > input.field:first-child {
@@ -1807,6 +1830,7 @@ button.section:hover,
 	padding: 0.375rem 0.875rem;
 	border-radius: 999px;
 	background: var(--semantic-color-background-fill-primary);
+	box-shadow: none;
 	color: var(--semantic-color-text-on-primary-fill);
 	font-size: 0.8125rem;
 	font-weight: 500;
@@ -1817,14 +1841,16 @@ button.section:hover,
 	padding: 0.375rem 0.8rem;
 	border: 1px solid var(--input);
 	border-radius: 999px;
+	box-shadow: none;
+	color: inherit;
 	font-size: 0.8125rem;
 }
 
-.primary:hover:not(:disabled) {
+.primary:hover:not(:disabled):not([data-disabled]) {
 	opacity: 0.88;
 }
 
-.quiet:hover:not(:disabled) {
+.quiet:hover:not(:disabled):not([data-disabled]) {
 	background: var(--hover);
 }
 
@@ -2631,31 +2657,27 @@ button.section:hover,
 	color: var(--semantic-color-text-link, inherit);
 }
 
-.tabs {
+/*
+ * Adopted Elanor controls inside Rocket's dense shell: the controls keep Elanor's structure and states, while their
+ * local type token stays at Rocket's 13px secondary scale. Their palette and dimensions come from the token bridge.
+ */
+.segmented {
+	--semantic-typography-ui-primary: 400 0.8125rem / 1.4 var(--font-ui);
+}
+
+.searchField {
 	display: flex;
-	flex: none;
-	gap: 0.125rem;
+	min-inline-size: 0;
+	--semantic-typography-ui-primary: 400 0.8125rem / 1.4 var(--font-ui);
+}
+
+.searchField > * {
+	flex: 1;
+	min-inline-size: 0;
 }
 
 .themes {
 	margin: 0;
-	border: 0;
-}
-
-.tabs button {
-	padding: 0.25rem 0.625rem;
-	border-radius: 8px;
-	color: var(--muted);
-}
-
-.tabs button:hover:not(:disabled) {
-	background: var(--hover);
-	color: var(--fg);
-}
-
-.tabs button[aria-pressed="true"] {
-	background: var(--active);
-	color: var(--fg);
 }
 
 /* What the agent asked, or why it stopped: a card at the head of the conversation's column. */
@@ -3260,6 +3282,68 @@ button.section:hover,
 .stoppedHint {
 	margin: 0;
 	color: var(--muted);
+}
+
+/*
+ * Pi Roam's ConfirmPopover is portalled to the page's end, outside Rocket, so it reads none of Rocket's tokens:
+ * set what it and its Elanor buttons consume on the popup itself, following Pi Roam's light/dark scheme.
+ */
+:root:has([data-rocket-app]) [data-things-confirm-popover] {
+	--confirm-font:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
+	--confirm-fg: light-dark(oklch(0.21 0.008 60), oklch(0.97 0 0));
+	--confirm-muted: light-dark(oklch(0.48 0.012 60), oklch(0.97 0 0 / 74%));
+	--confirm-edge: light-dark(oklch(0.3 0.02 60 / 14%), oklch(0.97 0 0 / 12%));
+	--confirm-card: light-dark(oklch(1 0 0), oklch(0.213 0 0));
+	--confirm-bg: light-dark(oklch(0.99 0.003 80), oklch(0.191 0 0));
+	--confirm-danger: light-dark(oklch(0.58 0.22 27), #ff7f7a);
+	--confirm-hover: light-dark(oklch(0.3 0.02 60 / 6%), oklch(0.97 0 0 / 6%));
+	--confirm-active: light-dark(oklch(0.3 0.02 60 / 9%), oklch(0.97 0 0 / 9%));
+	--confirm-ring: light-dark(oklch(0.3 0.02 60 / 35%), oklch(0.97 0 0 / 28%));
+
+	--semantic-typography-ui-primary: 400 0.8125rem / 1.43 var(--confirm-font);
+	--semantic-typography-ui-secondary: 400 0.8125rem / 1.43 var(--confirm-font);
+	--semantic-typography-heading-app-6: 600 0.9375rem / 1.4 var(--confirm-font);
+	--semantic-typography-heading-app-6-letter-spacing: -0.01em;
+	--semantic-color-background-canvas: var(--confirm-card);
+	--semantic-color-background-surface: var(--confirm-card);
+	--semantic-color-text-primary: var(--confirm-fg);
+	--semantic-color-text-secondary: var(--confirm-muted);
+	--semantic-color-border-edge: var(--confirm-edge);
+	--semantic-color-border-information: var(--confirm-edge);
+	--semantic-color-text-information: var(--confirm-fg);
+	--semantic-color-icon-information: var(--confirm-muted);
+	--semantic-color-background-fill-ghost: transparent;
+	--semantic-color-background-fill-ghost-hover: var(--confirm-hover);
+	--semantic-color-background-fill-ghost-active: var(--confirm-active);
+	--semantic-color-background-fill-primary-negative: var(--confirm-danger);
+	--semantic-color-background-fill-primary-negative-hover: color-mix(in oklab, var(--confirm-danger), transparent 12%);
+	--semantic-color-background-fill-primary-negative-active: color-mix(
+		in oklab,
+		var(--confirm-danger),
+		transparent 20%
+	);
+	--semantic-color-text-on-primary-fill: var(--confirm-bg);
+	--semantic-color-text-negative: var(--confirm-danger);
+	--semantic-color-border-negative: var(--confirm-danger);
+	--semantic-color-focus-ring: var(--confirm-ring);
+	--semantic-color-focus-halo: var(--confirm-ring);
+	--semantic-color-focus-ring-negative: var(--confirm-danger);
+	--semantic-color-focus-halo-negative: color-mix(in oklab, var(--confirm-danger) 35%, transparent);
+	--semantic-dimension-radius-small: 0.5rem;
+	--semantic-dimension-border-width-default: 1px;
+	--semantic-dimension-border-width-small: 1px;
+	--semantic-dimension-border-width-focus-halo: 2px;
+	--semantic-dimension-space-padding-medium: 0.75rem;
+	--semantic-dimension-space-gap-x-small: 0.375rem;
+	--semantic-dimension-space-gap-small: 0.375rem;
+	--semantic-dimension-space-control-gap-medium: 0.375rem;
+	--semantic-dimension-space-control-padding-block-small: 0.375rem;
+	--semantic-dimension-space-control-padding-inline-small: 0.625rem;
+	--semantic-color-text-on-secondary-fill: var(--confirm-fg);
+
+	font-family: var(--confirm-font);
+	border-radius: 0.625rem;
 }
 
 /*

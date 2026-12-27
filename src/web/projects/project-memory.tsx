@@ -1,9 +1,11 @@
 // What the project remembers, in its Context: each note a row that unfolds, written over or deleted in place, and
 // whether its agents may add notes of their own.
 
-import { AddIcon, SearchIcon } from "@earendil-works/pi-roam/v1/web";
+import { Button, Field } from "@earendil-works/elanor-react";
+import { AddIcon, SearchField, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useId, useRef, useState } from "react";
 import { ago } from "../../domain/readable.ts";
+import { messages } from "../../messages.ts";
 import { NOTE_BODY, NOTE_TITLE, NOTES_MAX, type Note } from "../../project-contract.ts";
 import styles from "../app.module.css";
 import { useFocusAfterRemoval } from "../components/focus-after-removal.ts";
@@ -34,14 +36,15 @@ function NoteForm({
 	readonly close: () => void;
 }) {
 	const action = useActionOn(project.held);
+	const bodyId = useId();
 	const [title, setTitle] = useState(note?.title ?? "");
 	const [body, setBody] = useState(note?.body ?? "");
 	const { edit } = project;
 	const length = body.trim().length;
 	const unchanged = title.trim() === (note?.title ?? "") && body.trim() === (note?.body ?? "");
-	const ready = title.trim() !== "" && length <= NOTE_BODY && !action.pending;
+	const valid = title.trim() !== "" && length <= NOTE_BODY;
 	const save = async () => {
-		if (edit === undefined || !ready) return;
+		if (edit === undefined || !valid) return;
 		if (unchanged) return close();
 		const given = { ...(note === undefined ? {} : { id: note.id }), title: title.trim(), body: body.trim() };
 		if ((await action.run((ctx) => edit.remember(given, ctx))).kind === "done") close();
@@ -63,39 +66,50 @@ function NoteForm({
 				void save();
 			}}
 		>
-			<input
-				aria-label="Title"
-				autoComplete="off"
-				// biome-ignore lint/a11y/noAutofocus: the form was just asked for
-				autoFocus
-				className={css.field}
-				data-rocket-note-title=""
-				maxLength={NOTE_TITLE}
-				onChange={(event) => setTitle(event.currentTarget.value)}
-				placeholder="The fact itself, in one line"
-				value={title}
-			/>
-			<GrowingTextarea
-				aria-label="Details"
-				className={context.write}
-				data-rocket-note-body=""
-				onChange={(event) => setBody(event.currentTarget.value)}
-				placeholder="Details, if it needs any"
-				rows={3}
-				value={body}
-			/>
+			<Field.Root className={css.noteField}>
+				<Field.Label>Title</Field.Label>
+				<Field.Control
+					autoComplete="off"
+					autoFocus
+					className={css.field}
+					data-rocket-note-title=""
+					maxLength={NOTE_TITLE}
+					onChange={(event) => setTitle(event.currentTarget.value)}
+					placeholder="The fact itself, in one line"
+					value={title}
+				/>
+			</Field.Root>
+			<Field.Root className={css.noteField}>
+				<Field.Label htmlFor={bodyId}>Details</Field.Label>
+				<GrowingTextarea
+					className={context.write}
+					data-rocket-note-body=""
+					id={bodyId}
+					onChange={(event) => setBody(event.currentTarget.value)}
+					placeholder="Details, if it needs any"
+					rows={3}
+					value={body}
+				/>
+			</Field.Root>
 			<div className={context.actions}>
 				{length >= COUNT_FROM ? (
 					<span className={length > NOTE_BODY ? context.over : context.count}>
 						{length.toLocaleString("en")} of {NOTE_BODY.toLocaleString("en")}
 					</span>
 				) : null}
-				<button className={styles.quiet} onClick={close} type="button">
+				<Button className={styles.quiet} hierarchy="tertiary" onClick={close}>
 					Cancel
-				</button>
-				<button className={styles.primary} data-rocket-note-save="" disabled={!ready} type="submit">
-					{action.pending ? "Saving…" : "Save"}
-				</button>
+				</Button>
+				<Button
+					className={styles.primary}
+					data-rocket-note-save=""
+					disabled={!valid}
+					hierarchy="primary"
+					pending={action.pending}
+					type="submit"
+				>
+					Save
+				</Button>
 			</div>
 			<Refused text={action.error} />
 		</form>
@@ -200,10 +214,10 @@ function NoteRow({
 							>
 								Keep it
 							</button>
-							<button
+							<Button
 								className={css.danger}
 								data-rocket-note-delete-sure=""
-								disabled={action.pending}
+								hierarchy="secondary"
 								onClick={() =>
 									void action
 										.run((ctx) => edit.forget({ id: note.id }, ctx))
@@ -211,10 +225,11 @@ function NoteRow({
 											if (done.kind === "done") deleted(note.id);
 										})
 								}
-								type="button"
+								pending={action.pending}
+								semantic="negative"
 							>
-								{action.pending ? "Deleting…" : "Delete"}
-							</button>
+								Delete
+							</Button>
 						</div>
 					) : (
 						<div className={css.acts}>
@@ -245,6 +260,7 @@ export function Memory({
 	readonly asked: MemoryAsked | undefined;
 }) {
 	const { edit, notes, held } = project;
+	const { t } = useMessages(messages);
 	const auto = useSaved(
 		project.autoMemory,
 		held,
@@ -301,22 +317,16 @@ export function Memory({
 				</p>
 			) : null}
 			{notes.length > FIND_FROM ? (
-				<label className={css.search}>
-					<SearchIcon />
-					<input
-						aria-label="Search the notes"
-						data-rocket-note-search=""
-						onChange={(event) => setSearch(event.currentTarget.value)}
-						onKeyDown={(event) => {
-							if (event.key !== "Escape" || search === "") return;
-							event.preventDefault();
-							setSearch("");
-						}}
+				<div className={`${styles.searchField} ${css.search}`}>
+					<SearchField
+						autoFocus={false}
+						clearLabel={t("clearSearch")}
+						data={{ "data-rocket-note-search": "" }}
+						onChange={setSearch}
 						placeholder="Search the notes"
-						type="text"
 						value={search}
 					/>
-				</label>
+				</div>
 			) : null}
 			{notes.length > 0 && found.length === 0 ? (
 				<p className={context.hint}>No note matches “{search.trim()}”.</p>

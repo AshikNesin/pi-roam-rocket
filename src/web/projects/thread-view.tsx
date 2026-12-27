@@ -1,6 +1,7 @@
 // One thread open in the side pane: what it is and how it goes, its conversation (its own composer is where to reply),
 // what it changed, what stands behind that, its reviewer's conversation, and merging its pull request.
 
+import { Button, SegmentedControl } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { ArrowBackIcon } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
@@ -91,7 +92,6 @@ export function ThreadView({
 	const action = useActionOn(thread.held);
 	const { edit, status, changes, pr, tokens, micros, proof, reviewer, merged, workflow } = thread;
 	const [asking, setAsking] = useState(false);
-	const [merging, setMerging] = useState(false);
 	const pull = useThreadPull(thread);
 	const stand = standOf(thread);
 	const tabs = (
@@ -111,9 +111,7 @@ export function ThreadView({
 	const unreviewed = workflow.review && !(last?.by === "reviewer" && last.pass);
 	const merge = async () => {
 		if (edit === undefined) return;
-		setMerging(true);
 		await action.run((ctx) => edit.merge({}, ctx));
-		setMerging(false);
 		setAsking(false);
 	};
 	// It went on, or was merged elsewhere: the question is out of date.
@@ -135,39 +133,41 @@ export function ThreadView({
 				</button>
 				<h2 title={thread.title}>{thread.title}</h2>
 				{edit === undefined ? null : status === "working" ? (
-					<button
+					<Button
 						className={`${styles.quiet} ${styles.danger} ${css.act}`}
 						data-rocket-thread-stop=""
-						disabled={action.pending}
+						hierarchy="secondary"
 						onClick={() => void action.run((ctx) => edit.stop({}, ctx))}
-						type="button"
+						pending={action.pending}
+						semantic="negative"
 					>
 						Stop
-					</button>
+					</Button>
 				) : status !== "resolved" ? (
-					<button
+					<Button
 						className={`${styles.quiet} ${css.act}`}
 						data-rocket-thread-resolve=""
-						disabled={action.pending}
+						hierarchy="secondary"
 						onClick={() => void action.run((ctx) => edit.resolve({}, ctx))}
+						pending={action.pending}
 						title="Nothing more is wanted of it. Writing to it picks it up again."
-						type="button"
 					>
 						Put away
-					</button>
+					</Button>
 				) : null}
 				{mayMerge ? (
-					<button
+					<Button
 						aria-expanded={unreviewed ? asking : undefined}
 						className={`${styles.primary} ${css.act}`}
 						data-rocket-thread-merge=""
-						disabled={action.pending || asking}
+						disabled={asking}
+						hierarchy="primary"
 						onClick={() => (unreviewed ? setAsking(true) : void merge())}
+						pending={action.pending}
 						title="Merges its pull request and puts the thread away"
-						type="button"
 					>
-						{merging ? "Merging…" : "Merge"}
-					</button>
+						Merge
+					</Button>
 				) : null}
 			</header>
 			<div className={css.facts} data-last={tabs.length > 1 ? undefined : ""}>
@@ -206,46 +206,53 @@ export function ThreadView({
 				) : null}
 			</div>
 			{tabs.length > 1 ? (
-				<div className={`${styles.tabs} ${css.tabs}`}>
-					{tabs.map(([one, label]) => (
-						<button
-							aria-pressed={tab === one}
-							data-rocket-thread-tab={one}
-							key={one}
-							onClick={() => show(one === "chat" ? undefined : one)}
-							type="button"
-							{...{ [`data-rocket-thread-${one}`]: "" }}
-						>
-							{label}
-						</button>
-					))}
+				<div className={css.tabs}>
+					<SegmentedControl.Root<"chat" | ThreadTab>
+						aria-label="Thread view"
+						className={styles.segmented}
+						density="compact"
+						onValueChange={([next]) => {
+							if (next !== undefined) show(next === "chat" ? undefined : next);
+						}}
+						value={[tab]}
+					>
+						{tabs.map(([one, label]) => (
+							<SegmentedControl.Item
+								data-rocket-thread-tab={one}
+								key={one}
+								value={one}
+								{...{ [`data-rocket-thread-${one}`]: "" }}
+							>
+								{label}
+							</SegmentedControl.Item>
+						))}
+					</SegmentedControl.Root>
 				</div>
 			) : null}
 			{asking ? (
 				<div className={css.asking} data-rocket-thread-merge-asking="">
 					<p role="alert">Its review hasn't passed. Merge anyway?</p>
-					<button
-						// biome-ignore lint/a11y/noAutofocus: a question just asked, with the safe answer ready
+					<Button
 						autoFocus
 						className={styles.quiet}
-						disabled={merging}
+						disabled={action.pending}
+						hierarchy="secondary"
 						onClick={() => setAsking(false)}
 						onKeyDown={(event) => {
 							if (event.key === "Escape") setAsking(false);
 						}}
-						type="button"
 					>
 						Not yet
-					</button>
-					<button
+					</Button>
+					<Button
 						className={styles.primary}
 						data-rocket-thread-merge-anyway=""
-						disabled={action.pending}
+						hierarchy="primary"
 						onClick={() => void merge()}
-						type="button"
+						pending={action.pending}
 					>
-						{merging ? "Merging…" : "Merge anyway"}
-					</button>
+						Merge anyway
+					</Button>
 				</div>
 			) : null}
 			<Refused className={css.refused} text={action.error} />

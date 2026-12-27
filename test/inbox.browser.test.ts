@@ -47,13 +47,6 @@ const pick = (selector: string, option: string) => `{
 	field.dispatchEvent(new Event("change", { bubbles: true }));
 }`;
 
-/** Empties a field at once, as selecting all and deleting does. */
-const clear = (selector: string) => `{
-	const field = document.querySelector(${JSON.stringify(selector)});
-	Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "");
-	field.dispatchEvent(new Event("input", { bubbles: true }));
-}`;
-
 const ROWS = "[data-rocket-inbox-all] [data-rocket-inbox-row]";
 const GROUPS = "[data-rocket-inbox-repo]";
 
@@ -116,8 +109,24 @@ it(
 				await browser.evaluate(`document.querySelector('[data-rocket-nav="home"]')?.getAttribute("aria-current")`),
 				null,
 			);
-			// The All tab is in the address; the tabs count what each one holds.
-			await shows('[data-rocket-inbox-tab="all"][aria-selected="true"]');
+			// The All tab is in the address; the tabs are the host SegmentedControl and count what each one holds.
+			await shows('[data-rocket-inbox-tab="all"][aria-pressed="true"]');
+			assert.equal(
+				await browser.evaluate(`document.querySelector('[aria-label="Inbox"]')?.getAttribute("role")`),
+				"group",
+			);
+			assert.equal(
+				await browser.evaluate(
+					`/segmented-control-module_item__/.test(document.querySelector('[data-rocket-inbox-tab]').className)`,
+				),
+				true,
+			);
+			assert.equal(
+				await browser.evaluate(
+					`/search-module_input__/.test(document.querySelector('[data-rocket-inbox-search]').className)`,
+				),
+				true,
+			);
 			assert.deepEqual(await texts("[data-rocket-inbox-tab]"), ["Needs you 2", "Stopped 1", "All 7"]);
 			// What waits comes first, with its count.
 			await shows('[data-rocket-inbox-waiting="2"]');
@@ -133,18 +142,59 @@ it(
 				"No repository1 threadScratch oneWorkingScratch·now·Thinking",
 			]);
 			await shot("dark");
+			const controls = () =>
+				browser.evaluate<{
+					readonly itemFont: string;
+					readonly itemRadius: string;
+					readonly groupBg: string;
+					readonly searchFont: string;
+					readonly searchRadius: string;
+					readonly searchBorder: string;
+					readonly searchBg: string;
+				}>(`(() => {
+					const group = document.querySelector('[aria-label="Inbox"]');
+					const item = document.querySelector('[data-rocket-inbox-tab="needs"]');
+					const search = document.querySelector('[data-rocket-inbox-search]');
+					const searchRoot = search.closest('[class*="search-module_root"]');
+					const g = getComputedStyle(group);
+					const i = getComputedStyle(item);
+					const s = getComputedStyle(searchRoot);
+					const t = getComputedStyle(search);
+					return {
+						itemFont: i.fontSize,
+						itemRadius: i.borderTopLeftRadius,
+						groupBg: g.backgroundColor,
+						searchFont: t.fontSize,
+						searchRadius: s.borderTopLeftRadius,
+						searchBorder: s.borderTopWidth,
+						searchBg: s.backgroundColor,
+					};
+				})()`);
+			const darkControls = await controls();
+			assert.equal(darkControls.itemFont, "13px");
+			assert.equal(darkControls.itemRadius, "8px");
+			assert.equal(darkControls.searchFont, "13px");
+			assert.equal(darkControls.searchRadius, "8px");
+			assert.equal(darkControls.searchBorder, "1px");
+			assert.notEqual(darkControls.searchBg, "rgba(0, 0, 0, 0)");
 			await theme("light");
 			await shot("light");
+			const lightControls = await controls();
+			assert.equal(lightControls.itemFont, "13px");
+			assert.equal(lightControls.searchFont, "13px");
+			assert.notEqual(lightControls.searchBg, darkControls.searchBg, "the search field follows the theme");
+			assert.notEqual(lightControls.groupBg, darkControls.groupBg, "the tabs follow the theme");
 			await theme("dark");
 
-			// The search narrows everywhere.
+			// The search narrows everywhere, its clear button has a translated name, and Escape clears it.
 			await browser.type("[data-rocket-inbox-search]", "notes");
 			await gone('[data-rocket-inbox-repo="ashiknesin/tiny-agents"]');
 			assert.deepEqual(await texts(ROWS), [
 				"Index the notesNeeds youDistill·now",
 				"Index the notesNeeds youDistill·now",
 			]);
-			await browser.evaluate(clear("[data-rocket-inbox-search]"));
+			await browser.click('[data-rocket-inbox-all] [aria-label="Clear search"]');
+			await browser.wait(`document.querySelector("[data-rocket-inbox-search]").value === ""`);
 			await shows('[data-rocket-inbox-repo="ashiknesin/tiny-agents"]');
 
 			// A repository, then a status.
@@ -167,7 +217,8 @@ it(
 			await browser.type("[data-rocket-inbox-search]", "zzz");
 			await shows("[data-rocket-inbox-empty][data-rocket-empty-state]");
 			assert.equal(await text("[data-rocket-inbox-empty]"), "Nothing matches.");
-			await browser.evaluate(clear("[data-rocket-inbox-search]"));
+			await browser.escape();
+			await browser.wait(`document.querySelector("[data-rocket-inbox-search]").value === ""`);
 			await gone("[data-rocket-inbox-empty]");
 
 			// A row opens its thread in its project.
@@ -178,11 +229,27 @@ it(
 			// The other tabs are a click away, in the address; the Inbox opens on Needs, and the Library's old address is
 			// the All tab now.
 			await rocket.open("inbox");
-			await shows('[data-rocket-inbox-tab="needs"][aria-selected="true"]');
+			await shows('[data-rocket-inbox-tab="needs"][aria-pressed="true"]');
 			await browser.click('[data-rocket-inbox-tab="stopped"]');
 			await browser.wait(`location.pathname.endsWith("/-/inbox/stopped")`);
 			await browser.click('[data-rocket-inbox-tab="all"]');
 			await browser.wait(`location.pathname.endsWith("/-/inbox/all")`);
+			// Arrow keys move between the host segmented control's tabs, and Enter picks one.
+			await rocket.open("inbox");
+			await shows('[data-rocket-inbox-tab="needs"][aria-pressed="true"]');
+			await browser.evaluate(`document.querySelector('[data-rocket-inbox-tab="needs"]').focus()`);
+			for (const type of ["rawKeyDown", "keyUp"]) {
+				await browser.call("Input.dispatchKeyEvent", {
+					type,
+					key: "ArrowRight",
+					code: "ArrowRight",
+					windowsVirtualKeyCode: 39,
+				});
+			}
+			await browser.wait(`document.activeElement?.dataset.rocketInboxTab === "stopped"`);
+			await browser.enter();
+			await browser.wait(`location.pathname.endsWith("/-/inbox/stopped")`);
+			await shows('[data-rocket-inbox-tab="stopped"][aria-pressed="true"]');
 			await rocket.open("library");
 			await shows("[data-rocket-inbox-all]");
 			assert.deepEqual(errors(), []);

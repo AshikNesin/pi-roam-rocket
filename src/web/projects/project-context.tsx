@@ -1,7 +1,8 @@
 // What the project's sessions are given, beside its chat: its instructions, what it remembers, its repositories, and the
 // reports its research threads wrote.
 
-import { AddIcon, CloseSmallIcon, EditIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
+import { Button } from "@earendil-works/elanor-react";
+import { AddIcon, CloseSmallIcon, ConfirmPopover, EditIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
 import { ago, repositoryOf } from "../../domain/readable.ts";
@@ -79,18 +80,19 @@ function Instructions({ project }: { readonly project: Project }) {
 								{length.toLocaleString("en")} of {INSTRUCTIONS_MAX.toLocaleString("en")}
 							</span>
 						) : null}
-						<button className={styles.quiet} onClick={() => setDraft(undefined)} type="button">
+						<Button className={styles.quiet} hierarchy="tertiary" onClick={() => setDraft(undefined)}>
 							Cancel
-						</button>
-						<button
+						</Button>
+						<Button
 							className={styles.primary}
 							data-rocket-instructions-save=""
-							disabled={action.pending || length > INSTRUCTIONS_MAX}
+							disabled={length > INSTRUCTIONS_MAX}
+							hierarchy="primary"
 							onClick={() => void save()}
-							type="button"
+							pending={action.pending}
 						>
-							{action.pending ? "Saving…" : "Save"}
-						</button>
+							Save
+						</Button>
 					</div>
 				</>
 			) : instructions !== "" ? (
@@ -174,16 +176,16 @@ function Repositories({ project }: { readonly project: Project }) {
 							{at === 0 ? (
 								<span className={css.primary}>Primary</span>
 							) : edit !== undefined ? (
-								<button
+								<Button
 									className={css.act}
 									data-rocket-repository-primary={repository}
-									disabled={action.pending}
+									hierarchy="secondary"
 									onClick={() => void set([repository, ...repositories.filter((one) => one !== repository)])}
+									pending={action.pending}
 									title="New threads work here unless they name another"
-									type="button"
 								>
 									Make primary
-								</button>
+								</Button>
 							) : null}
 							{edit !== undefined ? (
 								<button
@@ -231,15 +233,16 @@ function Repositories({ project }: { readonly project: Project }) {
 						placeholder="owner/name"
 						value={adding}
 					/>
-					<button
+					<Button
 						className={styles.quiet}
 						data-rocket-repository-save=""
-						disabled={action.pending || adding.trim() === ""}
+						disabled={adding.trim() === ""}
+						hierarchy="secondary"
 						onClick={() => void add(adding)}
-						type="button"
+						pending={action.pending}
 					>
 						Add
-					</button>
+					</Button>
 					<button aria-label="Don't add one" className={styles.navIcon} onClick={stop} type="button">
 						<CloseSmallIcon />
 					</button>
@@ -360,24 +363,24 @@ function Schedules({ project, open }: { readonly project: Project; readonly open
 							) : null}
 							{edit !== undefined ? (
 								<>
-									<button
+									<Button
 										className={css.act}
 										data-rocket-schedule-run={one.id}
-										disabled={action.pending}
+										hierarchy="secondary"
 										onClick={() =>
 											void action.run(async (ctx) => {
 												const res = await edit.runSchedule({ id: one.id }, ctx);
 												open(res.thread);
 											})
 										}
-										type="button"
+										pending={action.pending}
 									>
 										Run
-									</button>
-									<button
+									</Button>
+									<Button
 										className={css.act}
 										data-rocket-schedule-toggle={one.id}
-										disabled={action.pending}
+										hierarchy="secondary"
 										onClick={() =>
 											void action.run((ctx) =>
 												edit.putSchedule(
@@ -396,35 +399,39 @@ function Schedules({ project, open }: { readonly project: Project; readonly open
 												),
 											)
 										}
-										type="button"
+										pending={action.pending}
 									>
 										{one.enabled ? "Pause" : "Resume"}
-									</button>
-									<button
-										aria-label={`Delete ${one.title}`}
-										className={`${css.act} ${css.remove}`}
-										data-rocket-schedule-remove={one.id}
-										disabled={action.pending}
-										onClick={() => {
+									</Button>
+									<ConfirmPopover
+										act="Delete"
+										data={{ "data-rocket-project-schedule-remove-ask": one.id }}
+										onConfirm={async (ctx) => {
 											const next = schedules[schedules.indexOf(one) + 1];
-											void action
-												.run((ctx) => edit.dropSchedule({ id: one.id }, ctx))
-												.then((done) => {
-													if (done.kind !== "done") return;
-													focusAfter(`[data-rocket-project-schedule="${one.id}"]`, () =>
-														next === undefined
-															? heading.current
-															: document.querySelector<HTMLElement>(
-																	`[data-rocket-project-schedule="${next.id}"] button`,
-																),
-													);
-												});
+											await edit.dropSchedule({ id: one.id }, ctx);
+											if (ctx.abortSignal?.aborted) return;
+											focusAfter(`[data-rocket-project-schedule="${one.id}"]`, () =>
+												next === undefined
+													? heading.current
+													: document.querySelector<HTMLElement>(
+															`[data-rocket-project-schedule="${next.id}"] button`,
+														),
+											);
 										}}
-										title="Delete schedule"
-										type="button"
-									>
-										<CloseSmallIcon />
-									</button>
+										text="It stops running and its place in this project's schedules is removed."
+										title="Delete schedule?"
+										trigger={
+											<button
+												aria-label={`Delete ${one.title}`}
+												className={`${css.act} ${css.remove}`}
+												data-rocket-schedule-remove={one.id}
+												title="Delete schedule"
+												type="button"
+											>
+												<CloseSmallIcon />
+											</button>
+										}
+									/>
 								</>
 							) : null}
 						</li>
@@ -489,18 +496,19 @@ function Schedules({ project, open }: { readonly project: Project; readonly open
 						)}
 					</div>
 					<div className={css.actions}>
-						<button className={styles.quiet} onClick={reset} type="button">
+						<Button className={styles.quiet} hierarchy="tertiary" onClick={reset}>
 							Cancel
-						</button>
-						<button
+						</Button>
+						<Button
 							className={styles.primary}
 							data-rocket-schedule-save=""
-							disabled={action.pending || title.trim() === "" || brief.trim() === ""}
+							disabled={title.trim() === "" || brief.trim() === ""}
+							hierarchy="primary"
 							onClick={() => void save()}
-							type="button"
+							pending={action.pending}
 						>
-							{action.pending ? "Saving…" : "Save"}
-						</button>
+							Save
+						</Button>
 					</div>
 				</div>
 			)}

@@ -1,8 +1,9 @@
 // The head over a project's chat: its mark, its name (pressed to rename it), its main repository, a pin, and a menu.
 
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ArchiveIcon,
+	ConfirmPopover,
 	DockToRightIcon,
 	EditIcon,
 	ErrorLine,
@@ -17,7 +18,21 @@ import css from "./project-head.module.css";
 import { ProjectIcon } from "./project-icon.tsx";
 import { type Project, useActionOn, usePins, useProjectName, useProjectsAt } from "./use-projects.ts";
 
-type Item = { readonly id: string; readonly label: string; readonly icon: ReactNode; readonly run: () => void };
+type Ask = {
+	readonly title: string;
+	readonly text: string;
+	readonly act: string;
+	readonly onConfirm: (ctx: Context) => Promise<void>;
+	readonly data?: Readonly<Record<`data-${string}`, string>>;
+};
+
+type Item = {
+	readonly id: string;
+	readonly label: string;
+	readonly icon: ReactNode;
+	readonly run?: () => void;
+	readonly ask?: Ask;
+};
 
 /** The project's `...` menu: arrows move through it, Escape and a press elsewhere close it. */
 function Menu({ items }: { readonly items: readonly Item[] }) {
@@ -28,7 +43,10 @@ function Menu({ items }: { readonly items: readonly Item[] }) {
 		if (!open) return;
 		wrap.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
 		const outside = (event: MouseEvent) => {
-			if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+			const target = event.target;
+			if (wrap.current?.contains(target as Node)) return;
+			if (target instanceof Element && target.closest("[data-things-confirm-popover]") !== null) return;
+			setOpen(false);
 		};
 		document.addEventListener("mousedown", outside);
 		return () => document.removeEventListener("mousedown", outside);
@@ -67,22 +85,48 @@ function Menu({ items }: { readonly items: readonly Item[] }) {
 			</button>
 			{open ? (
 				<div aria-label="Project" className={`${styles.appMenu} ${css.popup}`} role="menu">
-					{items.map((item) => (
-						<button
-							className={styles.appMenuItem}
-							data-rocket-project-do={item.id}
-							key={item.id}
-							onClick={() => {
-								setOpen(false);
-								item.run();
-							}}
-							role="menuitem"
-							type="button"
-						>
-							<span className={styles.appMenuIcon}>{item.icon}</span>
-							<span className={styles.appMenuLabel}>{item.label}</span>
-						</button>
-					))}
+					{items.map((item) => {
+						const content = (
+							<>
+								<span className={styles.appMenuIcon}>{item.icon}</span>
+								<span className={styles.appMenuLabel}>{item.label}</span>
+							</>
+						);
+						return item.ask === undefined ? (
+							<button
+								className={styles.appMenuItem}
+								data-rocket-project-do={item.id}
+								key={item.id}
+								onClick={() => {
+									setOpen(false);
+									item.run?.();
+								}}
+								role="menuitem"
+								type="button"
+							>
+								{content}
+							</button>
+						) : (
+							<ConfirmPopover
+								act={item.ask.act}
+								data={item.ask.data}
+								key={item.id}
+								onConfirm={item.ask.onConfirm}
+								text={item.ask.text}
+								title={item.ask.title}
+								trigger={
+									<button
+										className={styles.appMenuItem}
+										data-rocket-project-do={item.id}
+										role="menuitem"
+										type="button"
+									>
+										{content}
+									</button>
+								}
+							/>
+						);
+					})}
 				</div>
 			) : null}
 		</div>
@@ -150,10 +194,9 @@ export function ProjectHead({
 	const { space } = project;
 	const { name, rename, held } = useProjectName(space);
 	const { pins, toggle } = usePins();
-	const { archive, held: around } = useProjectsAt(place);
+	const { archive } = useProjectsAt(place);
 	const naming = useActionOn(held);
 	const pinning = useActionOn(undefined);
-	const archiving = useActionOn(around);
 	const [renaming, setRenaming] = useState(false);
 	// The new name shows while it is saved; a refusal gives the old one back.
 	const [saving, setSaving] = useState<string | undefined>(undefined);
@@ -174,12 +217,17 @@ export function ProjectHead({
 						id: "archive",
 						label: "Archive",
 						icon: <ArchiveIcon />,
-						run: () =>
-							void archiving
-								.run((ctx) => archive(space, ctx))
-								.then((done) => {
-									if (done.kind === "done") left();
-								}),
+						ask: {
+							title: "Archive this project?",
+							text: "It leaves your projects and keeps everything in it.",
+							act: "Archive",
+							data: { "data-rocket-project-archive-ask": "" },
+							onConfirm: async (ctx: Context) => {
+								await archive(space, ctx);
+								if (ctx.abortSignal?.aborted) return;
+								left();
+							},
+						},
 					},
 				]
 			: []),
@@ -247,7 +295,7 @@ export function ProjectHead({
 					)}
 				</span>
 			</header>
-			<ErrorLine text={naming.error ?? pinning.error ?? archiving.error} />
+			<ErrorLine text={naming.error ?? pinning.error} />
 		</>
 	);
 }

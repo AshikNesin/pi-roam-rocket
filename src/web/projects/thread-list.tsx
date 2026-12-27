@@ -1,11 +1,12 @@
 // The project's threads in the side pane: a search field, then the threads by where they stand (Needs you, Working,
 // Done, and Resolved, folded until asked for), each with the one line that says how it goes.
 
-import { EmptyState } from "@earendil-works/elanor-react";
-import { ExpandMoreIcon, SearchIcon } from "@earendil-works/pi-roam/v1/web";
+import { EmptyState, SegmentedControl } from "@earendil-works/elanor-react";
+import { ExpandMoreIcon, SearchField, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
 import { type ThreadGroupName, threadGroups, threadLine } from "../../domain/project.ts";
 import { ago } from "../../domain/readable.ts";
+import { messages } from "../../messages.ts";
 import styles from "../app.module.css";
 import { LoadingStatus } from "../components/loading-status.tsx";
 import css from "./thread-list.module.css";
@@ -75,6 +76,7 @@ export function ThreadList({
 	readonly threads: readonly Thread[] | undefined;
 	readonly open: (thread: string) => void;
 }) {
+	const { t } = useMessages(messages);
 	const [search, setSearch] = useState("");
 	const [mode, setMode] = useState<"list" | "board">("list");
 	const [turned, setTurned] = useState<readonly ThreadGroupName[]>([]);
@@ -113,42 +115,32 @@ export function ThreadList({
 	return (
 		<>
 			<div className={css.toolbar}>
-				<label className={css.search}>
-					<SearchIcon />
-					<input
-						aria-label="Search threads"
-						data-rocket-thread-search=""
-						onChange={(event) => setSearch(event.currentTarget.value)}
-						onKeyDown={(event) => {
-							if (event.key !== "Escape" || search === "") return;
-							event.preventDefault();
-							setSearch("");
-						}}
+				<div className={`${styles.searchField} ${css.search}`}>
+					<SearchField
+						autoFocus={false}
+						clearLabel={t("clearSearch")}
+						data={{ "data-rocket-thread-search": "" }}
+						onChange={setSearch}
 						placeholder="Search threads"
-						type="text"
 						value={search}
 					/>
-				</label>
-				<fieldset aria-label="View mode" className={css.modeToggle}>
-					<button
-						aria-pressed={mode === "list"}
-						className={mode === "list" ? css.modeOn : css.modeOff}
-						data-rocket-threads-mode="list"
-						onClick={() => setMode("list")}
-						type="button"
-					>
+				</div>
+				<SegmentedControl.Root<"list" | "board">
+					aria-label="View mode"
+					className={`${styles.segmented} ${css.modeToggle}`}
+					density="compact"
+					onValueChange={([next]) => {
+						if (next !== undefined) setMode(next);
+					}}
+					value={[mode]}
+				>
+					<SegmentedControl.Item data-rocket-threads-mode="list" value="list">
 						List
-					</button>
-					<button
-						aria-pressed={mode === "board"}
-						className={mode === "board" ? css.modeOn : css.modeOff}
-						data-rocket-threads-mode="board"
-						onClick={() => setMode("board")}
-						type="button"
-					>
+					</SegmentedControl.Item>
+					<SegmentedControl.Item data-rocket-threads-mode="board" value="board">
 						Board
-					</button>
-				</fieldset>
+					</SegmentedControl.Item>
+				</SegmentedControl.Root>
 			</div>
 			{mode === "board" ? (
 				<div className={css.board} data-rocket-threads-board="">

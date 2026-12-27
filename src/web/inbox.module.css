@@ -45,32 +45,7 @@
 }
 
 .tabs {
-	display: flex;
-	align-items: center;
-	gap: 0.375rem;
-}
-
-.tab {
-	appearance: none;
-	border: none;
-	border-radius: 999px;
-	padding: 0.3125rem 0.75rem;
-	background: transparent;
-	color: var(--muted);
-	font: inherit;
-	font-size: 0.8125rem;
-	font-weight: 500;
-	cursor: pointer;
-}
-
-.tab:hover {
-	background: var(--hover);
-	color: var(--fg);
-}
-
-.tabActive {
-	background: var(--fill);
-	color: var(--fg);
+	align-self: flex-start;
 }
 
 .list {

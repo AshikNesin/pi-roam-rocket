@@ -1,9 +1,9 @@
 // Schedules settings page: every project's scheduled threads in one place, with run now, pause, delete, the runs
 // upcoming across projects, and a form that adds one to the project picked.
 
-import { EmptyState } from "@earendil-works/elanor-react";
+import { Button, EmptyState } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { ConfirmPopover, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { ago } from "../../domain/readable.ts";
 import { inWords, upcomingOf } from "../../domain/schedule.ts";
@@ -132,30 +132,36 @@ function ScheduleCard({
 			) : null}
 			{edit !== undefined ? (
 				<footer className={styles.routineActions}>
-					<button
+					<Button
 						className={styles.quiet}
 						data-rocket-schedule-run={schedule.id}
-						disabled={action.pending}
+						hierarchy="secondary"
 						onClick={() => void run()}
-						type="button"
+						pending={action.pending}
 					>
 						Run now
-					</button>
-					<button
-						className={`${styles.quiet} ${styles.danger}`}
-						data-rocket-schedule-remove={schedule.id}
-						disabled={action.pending}
-						onClick={() =>
-							void action
-								.run((ctx) => edit.dropSchedule({ id: schedule.id }, ctx))
-								.then((done) => {
-									if (done.kind === "done") removed(schedule.id);
-								})
+					</Button>
+					<ConfirmPopover
+						act="Delete"
+						data={{ "data-rocket-schedule-remove-ask": schedule.id }}
+						onConfirm={async (ctx) => {
+							await edit.dropSchedule({ id: schedule.id }, ctx);
+							if (ctx.abortSignal?.aborted) return;
+							removed(schedule.id);
+						}}
+						text="It stops running and is gone from the upcoming list. Threads it started stay."
+						title="Delete schedule?"
+						trigger={
+							<Button
+								className={`${styles.quiet} ${styles.danger}`}
+								data-rocket-schedule-remove={schedule.id}
+								hierarchy="secondary"
+								semantic="negative"
+							>
+								Delete
+							</Button>
 						}
-						type="button"
-					>
-						Delete
-					</button>
+					/>
 				</footer>
 			) : null}
 			<ErrorLine text={action.error} />
@@ -264,18 +270,19 @@ function NewSchedule({ held, close }: { readonly held: readonly Held[]; readonly
 						value={at}
 					/>
 				)}
-				<button className={styles.quiet} onClick={close} type="button">
+				<Button className={styles.quiet} hierarchy="tertiary" onClick={close}>
 					Cancel
-				</button>
-				<button
+				</Button>
+				<Button
 					className={styles.primary}
 					data-rocket-schedule-save=""
-					disabled={action.pending || edit === undefined || title.trim() === "" || brief.trim() === ""}
+					disabled={edit === undefined || title.trim() === "" || brief.trim() === ""}
+					hierarchy="primary"
 					onClick={() => void save()}
-					type="button"
+					pending={action.pending}
 				>
 					Add
-				</button>
+				</Button>
 			</div>
 			<ErrorLine text={action.error} />
 		</div>

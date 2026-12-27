@@ -1,5 +1,6 @@
 // Release update indicator in the status bar and Settings -> General -> Version block.
 
+import { Button } from "@earendil-works/elanor-react";
 import { useState } from "react";
 import { VERSION } from "../../domain/update.ts";
 import styles from "../app.module.css";
@@ -55,30 +56,30 @@ export function VersionSetting() {
 					{words === "" ? "" : ` · ${words}`}
 				</span>
 				{newer !== undefined && way?.kind === "press" ? (
-					<button
+					<Button
 						className={styles.primary}
-						disabled={busy !== undefined}
+						hierarchy="primary"
 						onClick={() => {
 							setAsked(true);
 							void updates.update();
 						}}
-						type="button"
+						pending={busy !== undefined}
 					>
 						Update
-					</button>
+					</Button>
 				) : (
-					<button
+					<Button
 						className={styles.quiet}
 						data-rocket-check=""
-						disabled={busy !== undefined}
+						hierarchy="secondary"
 						onClick={() => {
 							setAsked(true);
 							void updates.look();
 						}}
-						type="button"
+						pending={busy !== undefined}
 					>
 						Check for updates
-					</button>
+					</Button>
 				)}
 			</div>
 			{newer !== undefined && way?.kind === "command" ? (

@@ -1,8 +1,9 @@
 // HTTP API & MCP settings page: curl/MCP quickstart, API key management, and endpoint reference.
 
+import { Button } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 
-import { ErrorLine, NotAvailable, useAction } from "@earendil-works/pi-roam/v1/web";
+import { ConfirmPopover, ErrorLine, NotAvailable, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useRef, useState } from "react";
 import type { Scope } from "../../contract.ts";
 import { ago } from "../../domain/readable.ts";
@@ -53,16 +54,6 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 	const plain = admin.plain;
 	const keys = admin.data.keys.filter((key) => key.workspace === place);
 	const url = `${window.location.origin}${admin.data.base}`;
-	const remove = async (id: string) => {
-		const next = keys[keys.findIndex((key) => key.id === id) + 1];
-		const done = await action.run((ctx) => plain.removeKey({ id }, ctx));
-		if (done.kind !== "done") return;
-		focusAfter(`[data-rocket-key-id="${id}"]`, () =>
-			next === undefined
-				? keysHeading.current
-				: document.querySelector<HTMLElement>(`[data-rocket-key-id="${next.id}"] button`),
-		);
-	};
 
 	const create = async () => {
 		const made = await action.run((ctx) => plain.createKey({ name: name.trim(), scope, workspace: place }, ctx));
@@ -116,14 +107,32 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 							{key.uses === 0 ? "never used" : `used ${key.uses}×, ${ago(key.lastUsedAt)} ago`}
 						</span>
 					</div>
-					<button
-						className={`${styles.quiet} ${styles.danger}`}
-						disabled={action.pending}
-						onClick={() => void remove(key.id)}
-						type="button"
-					>
-						Remove
-					</button>
+					<ConfirmPopover
+						act="Remove"
+						data={{ "data-rocket-key-remove-ask": key.id }}
+						onConfirm={async (ctx) => {
+							const next = keys[keys.findIndex((one) => one.id === key.id) + 1];
+							await plain.removeKey({ id: key.id }, ctx);
+							if (ctx.abortSignal?.aborted) return;
+							focusAfter(`[data-rocket-key-id="${key.id}"]`, () =>
+								next === undefined
+									? keysHeading.current
+									: document.querySelector<HTMLElement>(`[data-rocket-key-id="${next.id}"] button`),
+							);
+						}}
+						text="Anything using this key stops working right away."
+						title="Remove API key?"
+						trigger={
+							<Button
+								className={`${styles.quiet} ${styles.danger}`}
+								data-rocket-key-remove={key.id}
+								hierarchy="secondary"
+								semantic="negative"
+							>
+								Remove
+							</Button>
+						}
+					/>
 				</div>
 			))}
 			<div className={styles.fields}>
@@ -145,15 +154,16 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 					<option value="read">reads only</option>
 					<option value="write">reads and writes</option>
 				</select>
-				<button
+				<Button
 					className={styles.primary}
 					data-rocket-key-add=""
-					disabled={action.pending || name.trim() === ""}
+					disabled={name.trim() === ""}
+					hierarchy="primary"
 					onClick={() => void create()}
-					type="button"
+					pending={action.pending}
 				>
 					Make key
-				</button>
+				</Button>
 			</div>
 			<ErrorLine text={action.error} />
 			<h2 className={styles.heading}>Endpoints</h2>
