@@ -645,12 +645,64 @@ button.section:hover,
 	font-weight: 500;
 }
 
+/* The host's load at the status line's end, quiet and tabular, with an on-demand refresh button. */
+.hostStatus {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 0.35rem;
+	margin-inline-start: auto;
+	color: var(--faint);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.hostRefresh {
+	display: inline-grid;
+	place-items: center;
+	inline-size: 1.375rem;
+	block-size: 1.375rem;
+	padding: 0;
+	border: 0;
+	border-radius: 0.25rem;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+.hostRefresh:hover {
+	background: color-mix(in oklab, currentColor 10%, transparent);
+	color: var(--fg);
+}
+
+.hostRefresh:focus-visible {
+	color: var(--fg);
+	outline: 2px solid var(--link);
+	outline-offset: 1px;
+}
+
+.hostSpinning {
+	animation: hostSpin 0.8s linear infinite;
+}
+
+@keyframes hostSpin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.hostSpinning {
+		animation: none;
+	}
+}
+
 /* A newer Rocket: at the status line's end, in its own quiet words. */
 .update {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.5rem;
-	margin-inline-start: auto;
+	margin-inline-start: 0;
 	padding-inline-start: 1rem;
 	border-inline-start: 1px solid var(--line);
 }
@@ -2579,6 +2631,17 @@ button.section:hover,
 
 	.stage {
 		margin: 0 0.5rem 0.5rem;
+	}
+
+	.status {
+		flex-wrap: wrap;
+		gap: 0.3rem 0.75rem;
+		padding-inline: 0.75rem;
+	}
+
+	.update {
+		max-inline-size: 100%;
+		padding-inline-start: 0.75rem;
 	}
 
 	.home {

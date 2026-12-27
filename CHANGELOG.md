@@ -9,6 +9,13 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.36.3]
+
+- **Host status in the status bar:** a quiet `CPU 70% · RAM 31% · 14G free` readout (on the machine the Pi runs on)
+  refreshes about every 30 seconds while the page is visible, pauses while hidden, and has a small accessible
+  circular-arrow button to refresh on demand. `rocket.admin` is v11 with the owner-only `hostStatus` method; failures
+  stay quiet and never disturb the working / need you / update notice.
+
 ## [2.36.2]
 
 - **Settings → Login** now uses Rocket's own settings controls for a one-time sign-in link: a Rocket button and field,

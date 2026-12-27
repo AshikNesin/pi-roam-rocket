@@ -3,7 +3,14 @@
 import type { Context } from "@earendil-works/pi-roam/v1";
 import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useMemo } from "react";
-import { type ApiKey, type Repository, RocketAdmin, type Scope, type ToolAnswer } from "../../contract.ts";
+import {
+	type ApiKey,
+	type HostStatus,
+	type Repository,
+	RocketAdmin,
+	type Scope,
+	type ToolAnswer,
+} from "../../contract.ts";
 
 const NONE = {} as const;
 const ADMIN_READ = ["keys", "base", "pushover", "globalInstructions"] as const;
@@ -25,6 +32,7 @@ export type AdminPlain = {
 	readonly clearGlobalInstructions: (args: Record<string, never>, ctx: Context) => Promise<null>;
 	readonly repositories: (args: { readonly fresh?: boolean }, ctx: Context) => Promise<readonly Repository[]>;
 	readonly newest: (args: Record<string, never>, ctx: Context) => Promise<{ readonly version?: string }>;
+	readonly hostStatus: (args: Record<string, never>, ctx: Context) => Promise<HostStatus>;
 	readonly testPushover: (args: Record<string, never>, ctx: Context) => Promise<ToolAnswer>;
 	readonly createKey: (
 		args: { readonly name: string; readonly scope: Scope; readonly workspace: string },

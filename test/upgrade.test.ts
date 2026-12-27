@@ -8,9 +8,17 @@ import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, ThingsList, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type PiRoamPrincipal,
+	ThingsList,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { ids, owner, type TestServer, testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { RocketAdmin } from "../src/contract.ts";
 import * as now from "../src/project-contract.ts";
 import { cleanFixtures, prepareFixtures, ROOT, SERVER_LEAVE_OUT, TEST_WORKER_IDLE_MS } from "./harness.ts";
 
@@ -81,6 +89,15 @@ it("opens what the last release stored, and its threads go on", { skip: !there &
 		await until(server, was, space, first, (said) => said === "done:Answered.");
 		// Still at work, and owing its report, when the update lands.
 		const second = await start("During");
+		// The old owner remote's stored state (its instructions) is still there for the new contract.
+		const wasAdmin = await import(join(plugin, "src/contract.ts"));
+		const ownerClient = await server.client(who, context);
+		await ownerClient.root(async (ctx) => {
+			const admin = (await ctx.get(wasAdmin.RocketAdmin, {})) as unknown as {
+				setGlobalInstructions(args: { text: string }, ctx: Ctx<PiRoamPrincipal>): Promise<null>;
+			};
+			await admin.setGlobalInstructions({ text: "KEEP THE OWNER WORDS" }, ctx);
+		}, context);
 
 		for (const part of parts) {
 			await rm(join(plugin, part), { recursive: true, force: true });
@@ -90,6 +107,20 @@ it("opens what the last release stored, and its threads go on", { skip: !there &
 		process.env.ROCKET_SWEEP_MS = "100";
 		process.env.ROCKET_GRACE_MS = "5000";
 		server = await server.restart(context);
+
+		const nowOwner = await server.client(await owner(server, context), context);
+		const adminRead = await nowOwner.root(async (ctx) => {
+			const admin = await ctx.get(RocketAdmin, {});
+			const watched = await admin.globalInstructions.watch(ctx);
+			const text = watched.value;
+			await watched.stop();
+			const status = await admin.hostStatus({}, ctx);
+			return { text, status };
+		}, context);
+		assert.equal(adminRead.text, "KEEP THE OWNER WORDS");
+		assert.ok(adminRead.status.cpuPercent >= 0 && adminRead.status.cpuPercent <= 100);
+		assert.ok(adminRead.status.ramPercent >= 0 && adminRead.status.ramPercent <= 100);
+		assert.ok(adminRead.status.freeBytes >= 0);
 
 		await server.host.root(async (ctx) => {
 			const list = await ctx.get(ThingsList, { workspace: space, kind: now.ProjectKind.name, from: "" });

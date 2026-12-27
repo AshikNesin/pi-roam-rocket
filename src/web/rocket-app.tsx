@@ -8,6 +8,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { plain } from "../domain/words.ts";
 import styles from "./app.module.css";
 import { RocketSearch } from "./commands.ts";
+import { HostStatus } from "./components/host-status.tsx";
 import { Palette } from "./components/palette.tsx";
 import { SettingsNav, Sidebar } from "./components/sidebar.tsx";
 import { UpdateNotice } from "./components/update-notice.tsx";
@@ -212,6 +213,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 									Notify me
 								</button>
 							) : null}
+							<HostStatus />
 							<UpdateNotice settings={() => go({ view: "settings" })} />
 						</footer>
 					</div>

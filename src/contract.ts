@@ -9,6 +9,7 @@ import {
 	lit,
 	method,
 	nul,
+	num,
 	obj,
 	oneOf,
 	opt,
@@ -115,12 +116,22 @@ export const Repository = obj({ name: str(), private: bool(), about: str() });
 /** A repository to pick (see `Repository`). */
 export type Repository = Static<typeof Repository>;
 
+/** The host machine's live load: CPU use, RAM use and free memory in bytes. */
+export const HostStatus = obj({
+	cpuPercent: num({ min: 0, max: 100 }),
+	ramPercent: num({ min: 0, max: 100 }),
+	freeBytes: int({ min: 0 }),
+});
+/** The host's live load (see `HostStatus`). */
+export type HostStatus = Static<typeof HostStatus>;
+
 /**
- * The owner's side of Rocket: API keys, Pushover, GitHub's repositories, release checks and the instructions every
- * project's sessions get. Only a signed-in owner of the Pi is let in; agents and API keys never are.
+ * The owner's side of Rocket: API keys, Pushover, GitHub's repositories, release checks, host metrics and the
+ * instructions every project's sessions get. Only a signed-in owner of the Pi is let in; agents and API keys never
+ * are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 10,
+	version: 11,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -154,6 +165,8 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		repositories: method(obj({ fresh: opt(bool()) }), arr(Repository)),
 		/** The version of Rocket that is out, read from its repository; none when that can't be reached. */
 		newest: method(obj({}), obj({ version: opt(str()) })),
+		/** The machine the Pi runs on: CPU and RAM use and free memory, sampled since the previous read. */
+		hostStatus: method(obj({}), HostStatus),
 		/** Sends a notification now, and answers how Pushover took it. */
 		testPushover: method(obj({}), ToolAnswer),
 		/** Makes a key; `token` is the key itself, shown this once. */
