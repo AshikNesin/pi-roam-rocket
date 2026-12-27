@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
 import {
@@ -462,6 +462,27 @@ it("keeps global instructions in the Pi-wide store across restarts, for the owne
 	await h.admin(h.owner, (remote, ctx) => remote.setGlobalInstructions({ text: "Again" }, ctx));
 	await h.admin(h.owner, (remote, ctx) => remote.clearGlobalInstructions({}, ctx));
 	assert.equal(await read(), "");
+});
+
+it("reads this machine's host status for the owner only", async () => {
+	const read = () =>
+		h.admin(h.owner, (remote, ctx) => remote.hostStatus({}, ctx)) as Promise<{
+			cpuPercent: number;
+			ramPercent: number;
+			freeBytes: number;
+		}>;
+	for (let pass = 0; pass < 2; pass++) {
+		const status = await read();
+		assert.ok(Number.isFinite(status.cpuPercent), `cpu ${status.cpuPercent}`);
+		assert.ok(status.cpuPercent >= 0 && status.cpuPercent <= 100, `cpu ${status.cpuPercent}`);
+		assert.ok(Number.isFinite(status.ramPercent), `ram ${status.ramPercent}`);
+		assert.ok(status.ramPercent >= 0 && status.ramPercent <= 100, `ram ${status.ramPercent}`);
+		assert.ok(Number.isInteger(status.freeBytes), `free ${status.freeBytes}`);
+		assert.ok(status.freeBytes > 0, `free ${status.freeBytes}`);
+		assert.ok(status.freeBytes <= totalmem(), `free ${status.freeBytes} of ${totalmem()}`);
+		if (pass === 0) await new Promise((resolve) => setTimeout(resolve, 60));
+	}
+	await assert.rejects(h.admin(h.agent(uuidv7()), (remote, ctx) => remote.hostStatus({}, ctx)));
 });
 
 it("adds global instructions to a project session's prompt live, and adds none when empty", async () => {

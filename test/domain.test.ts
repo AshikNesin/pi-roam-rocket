@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { it } from "node:test";
 import { doingOf } from "../src/domain/doing.ts";
+import { cpuPercentBetween, formatFreeBytes, hostStatusText, memoryUse } from "../src/domain/host.ts";
 import { rank } from "../src/domain/rank.ts";
 import { repositoryOf } from "../src/domain/readable.ts";
 import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/schedule.ts";
@@ -303,6 +304,20 @@ it("knows its version from plugin.json, whether another is newer, and how each i
 	assert.equal(
 		shouldAutoUpdate({ newer: "3.0.0", way: press, automatic: true, busy: "updating", attempted: undefined }),
 		false,
+	);
+});
+
+it("reads host CPU deltas, RAM use and free memory in short units", () => {
+	assert.equal(cpuPercentBetween({ idle: 100, total: 400 }, { idle: 130, total: 500 }), 70);
+	assert.equal(cpuPercentBetween({ idle: 100, total: 400 }, { idle: 100, total: 400 }), undefined);
+	assert.deepEqual(memoryUse(1000, 310), { ramPercent: 69, freeBytes: 310 });
+	assert.deepEqual(memoryUse(0, 10), { ramPercent: 0, freeBytes: 0 });
+	assert.equal(formatFreeBytes(14 * 1024 ** 3), "14G");
+	assert.equal(formatFreeBytes(512 * 1024 ** 2), "512M");
+	assert.equal(formatFreeBytes(0), "0B");
+	assert.equal(
+		hostStatusText({ cpuPercent: 70.4, ramPercent: 31.2, freeBytes: 14 * 1024 ** 3 }),
+		"CPU 70% · RAM 31% · 14G free",
 	);
 });
 

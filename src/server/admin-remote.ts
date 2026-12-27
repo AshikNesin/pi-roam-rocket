@@ -1,5 +1,5 @@
-// `RocketAdmin` (`rocket.admin` v10): owner-only control plane for API keys, Pushover notifications, GitHub repository
-// listing, release checks, Home's quick start, and the global instructions every project's sessions get.
+// `RocketAdmin` (`rocket.admin` v11): owner-only control plane for API keys, Pushover notifications, GitHub repository
+// listing, release checks, host metrics, Home's quick start, and the global instructions every project's sessions get.
 
 import {
 	type Admission,
@@ -19,6 +19,7 @@ import { RocketAdmin } from "../contract.ts";
 import { quickTitle } from "../domain/readable.ts";
 import { RELEASE, versionIn } from "../domain/update.ts";
 import { repositories } from "./github.ts";
+import { createHostStatusReader } from "./host-status.ts";
 import { startThreadAnywhere } from "./projects.ts";
 import { placeOf, RocketStore } from "./store.ts";
 
@@ -35,6 +36,7 @@ async function latestReleaseVersion(): Promise<string | undefined> {
 }
 
 export function serveAdminRemote(host: FacetHost<PiRoamPrincipal>, apiBase: string): void {
+	const hostStatus = createHostStatusReader();
 	const ownersOnly: Admit<typeof RocketAdmin, PiRoamPrincipal> = (_params, principal, self) => {
 		if (principal.kind !== "person") return constant(deny("rocket: the Pi's owner only"));
 		const access = self.get(OwnerAccess, { callerKey: callerKey(principal) });
@@ -73,6 +75,7 @@ export function serveAdminRemote(host: FacetHost<PiRoamPrincipal>, apiBase: stri
 					const version = await latestReleaseVersion();
 					return version === undefined ? {} : { version };
 				},
+				hostStatus: async () => hostStatus.read(),
 				testPushover: (_args, ctx) =>
 					store.push(
 						{ title: "Rocket can reach you", message: "This is what a thread that needs you looks like." },
