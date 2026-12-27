@@ -1,4 +1,15 @@
 /*
+ * Cascade layers and the token bridge.
+ *
+ * Pi Roam's page stylesheet declares `@layer reset, elanor, katex;`, and Elanor's precompiled CSS puts its components
+ * and prose in `elanor.components` and `elanor.prose`. Rocket's stylesheet loads after that, so a new top-level layer
+ * would be appended above Elanor; Rocket's element resets therefore live in the existing low `reset` layer (as
+ * `reset.rocket`), while Rocket's own class rules stay unlayered and keep winning over Elanor. The `.app` token bridge
+ * below maps the semantic tokens Elanor consumes for its controls onto Rocket's dense palette and metrics.
+ */
+@layer reset.rocket, elanor.components, elanor.prose;
+
+/*
  * Rocket: a sidebar of tasks and one working surface, in the manner of a cloud agent's console. Flat neutral
  * surfaces a step apart (sidebar, stage, card, field), hairlines instead of boxes, one system typeface at 14px with
  * 13px for what is secondary, text dimmed by opacity rather than by tint, and colour only where it says a state
@@ -38,6 +49,7 @@
 	--font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 	--semantic-font-family-ui: var(--font-ui);
 	--semantic-font-family-prose: var(--font-ui);
+	--semantic-font-family-code: var(--font-mono);
 	--semantic-font-family-mono: var(--font-mono);
 
 	/*
@@ -78,6 +90,7 @@
 	--semantic-color-border-secondary: var(--line);
 	--semantic-color-border-edge: var(--line);
 	--semantic-color-focus-ring: var(--ring);
+	--semantic-color-focus-ring-negative: var(--danger);
 
 	/* A notice is a quiet tint with a coloured sign: its words stay the page's own, readable in either scheme. */
 	--semantic-color-background-fill-secondary-negative: color-mix(in oklab, var(--danger) 10%, transparent);
@@ -92,6 +105,279 @@
 	--semantic-color-icon-on-secondary-fill-warning: var(--warning);
 	--semantic-color-icon-on-secondary-fill-information: var(--info);
 	--semantic-color-icon-on-secondary-fill-positive: var(--success);
+
+	/* Color states and component fills, derived from Rocket's palette so light and dark follow it. */
+	--semantic-color-background-fill-ghost: transparent;
+	--semantic-color-background-fill-ghost-active: var(--active);
+	--semantic-color-background-fill-ghost-neutral: transparent;
+	--semantic-color-background-fill-ghost-information: transparent;
+	--semantic-color-background-fill-ghost-information-hover: color-mix(in oklab, var(--info) 10%, transparent);
+	--semantic-color-background-fill-ghost-information-active: color-mix(in oklab, var(--info) 16%, transparent);
+	--semantic-color-background-fill-ghost-negative: transparent;
+	--semantic-color-background-fill-ghost-negative-hover: color-mix(in oklab, var(--danger) 10%, transparent);
+	--semantic-color-background-fill-ghost-negative-active: color-mix(in oklab, var(--danger) 16%, transparent);
+	--semantic-color-background-fill-ghost-positive: transparent;
+	--semantic-color-background-fill-ghost-positive-hover: color-mix(in oklab, var(--success) 10%, transparent);
+	--semantic-color-background-fill-ghost-positive-active: color-mix(in oklab, var(--success) 16%, transparent);
+	--semantic-color-background-fill-ghost-warning: transparent;
+	--semantic-color-background-fill-ghost-warning-hover: color-mix(in oklab, var(--warning) 12%, transparent);
+	--semantic-color-background-fill-ghost-warning-active: color-mix(in oklab, var(--warning) 18%, transparent);
+	--semantic-color-background-fill-primary-hover: color-mix(in oklab, var(--fg), transparent 12%);
+	--semantic-color-background-fill-primary-active: color-mix(in oklab, var(--fg), transparent 20%);
+	--semantic-color-background-fill-primary-negative: var(--danger);
+	--semantic-color-background-fill-primary-negative-hover: color-mix(in oklab, var(--danger), transparent 12%);
+	--semantic-color-background-fill-primary-negative-active: color-mix(in oklab, var(--danger), transparent 20%);
+	--semantic-color-background-fill-primary-positive: var(--success);
+	--semantic-color-background-fill-primary-positive-hover: color-mix(in oklab, var(--success), transparent 12%);
+	--semantic-color-background-fill-primary-positive-active: color-mix(in oklab, var(--success), transparent 20%);
+	--semantic-color-background-fill-primary-information: var(--info);
+	--semantic-color-background-fill-primary-information-hover: color-mix(in oklab, var(--info), transparent 12%);
+	--semantic-color-background-fill-primary-information-active: color-mix(in oklab, var(--info), transparent 20%);
+	--semantic-color-background-fill-secondary-negative-hover: color-mix(in oklab, var(--danger) 16%, transparent);
+	--semantic-color-background-fill-secondary-negative-active: color-mix(in oklab, var(--danger) 22%, transparent);
+	--semantic-color-background-fill-secondary-warning-hover: color-mix(in oklab, var(--warning) 16%, transparent);
+	--semantic-color-background-fill-secondary-warning-active: color-mix(in oklab, var(--warning) 22%, transparent);
+	--semantic-color-background-fill-secondary-information-hover: color-mix(in oklab, var(--info) 16%, transparent);
+	--semantic-color-background-fill-secondary-information-active: color-mix(in oklab, var(--info) 22%, transparent);
+	--semantic-color-background-fill-secondary-positive-hover: color-mix(in oklab, var(--success) 16%, transparent);
+	--semantic-color-background-fill-secondary-positive-active: color-mix(in oklab, var(--success) 22%, transparent);
+	--semantic-color-background-fill-selected: var(--fg);
+	--semantic-color-background-activity: color-mix(in oklab, var(--fg) 4%, transparent);
+	--semantic-color-background-backdrop: var(--veil);
+	--semantic-color-background-scrim: var(--veil);
+	--semantic-color-background-scrim-hover: color-mix(in oklab, var(--veil) 80%, var(--fg) 20%);
+	--semantic-color-background-skeleton: var(--fill);
+	--semantic-color-background-media: var(--fill);
+	--semantic-color-background-checkbox: var(--card);
+	--semantic-color-background-checkbox-hover: color-mix(in oklab, var(--card), var(--fg) 4%);
+	--semantic-color-background-checkbox-active: color-mix(in oklab, var(--card), var(--fg) 7%);
+	--semantic-color-background-checkbox-selected: var(--fg);
+	--semantic-color-background-radio: var(--card);
+	--semantic-color-background-radio-hover: color-mix(in oklab, var(--card), var(--fg) 4%);
+	--semantic-color-background-radio-active: color-mix(in oklab, var(--card), var(--fg) 7%);
+	--semantic-color-background-radio-selected: var(--fg);
+	--semantic-color-background-radio-selected-hover: color-mix(in oklab, var(--fg), transparent 12%);
+	--semantic-color-background-radio-selected-active: color-mix(in oklab, var(--fg), transparent 20%);
+	--semantic-color-background-switch: var(--input);
+	--semantic-color-background-switch-knob: var(--card);
+	--semantic-color-background-switch-selected: var(--fg);
+	--semantic-color-border-information: var(--info);
+	--semantic-color-border-negative: var(--danger);
+	--semantic-color-border-positive: var(--success);
+	--semantic-color-border-warning: var(--warning);
+	--semantic-color-focus-halo: var(--ring);
+	--semantic-color-focus-halo-negative: color-mix(in oklab, var(--danger) 35%, transparent);
+	--semantic-color-icon-checkbox-indicator: var(--bg);
+	--semantic-color-icon-radio-indicator: var(--bg);
+	--semantic-color-icon-positive: var(--success);
+	--semantic-color-icon-negative: var(--danger);
+	--semantic-color-icon-information: var(--info);
+	--semantic-color-icon-on-primary-fill: var(--bg);
+	--semantic-color-text-on-secondary-fill: var(--muted);
+	--semantic-color-text-code: var(--fg);
+	--semantic-color-text-on-media: var(--fg);
+
+	/* Dense type scale: keep Rocket's 14px/13px character for host labels and headings too. */
+	--semantic-typography-ui-primary-letter-spacing: -0.01em;
+	--semantic-typography-ui-label: 500 0.875rem / 1.43 var(--font-ui);
+	--semantic-typography-ui-label-letter-spacing: normal;
+	--semantic-typography-ui-search-dialog-input: 400 0.9375rem / 1.6 var(--font-ui);
+	--semantic-typography-ui-search-dialog-input-letter-spacing: -0.01em;
+	--semantic-typography-heading-app-1: 600 1.5rem / 1.25 var(--font-ui);
+	--semantic-typography-heading-app-1-letter-spacing: -0.02em;
+	--semantic-typography-heading-app-2: 600 1.375rem / 1.3 var(--font-ui);
+	--semantic-typography-heading-app-2-letter-spacing: -0.015em;
+	--semantic-typography-heading-app-3: 600 1.25rem / 1.3 var(--font-ui);
+	--semantic-typography-heading-app-3-letter-spacing: -0.015em;
+	--semantic-typography-heading-app-4: 600 1.125rem / 1.33 var(--font-ui);
+	--semantic-typography-heading-app-4-letter-spacing: -0.01em;
+	--semantic-typography-heading-app-5: 600 1rem / 1.4 var(--font-ui);
+	--semantic-typography-heading-app-5-letter-spacing: -0.01em;
+	--semantic-typography-heading-app-6: 600 0.9375rem / 1.43 var(--font-ui);
+	--semantic-typography-heading-app-6-letter-spacing: -0.01em;
+	--semantic-typography-primary: 400 0.9375rem / 1.6 var(--font-ui);
+	--semantic-typography-primary-font-weight: 400;
+	--semantic-font-weight-emphasis: 600;
+	--semantic-font-weight-ui-emphasis: 600;
+	--semantic-font-weight-ui-selected: 500;
+
+	/* Dimensions: Rocket's dense radii, 8px inputs/rows, small controls and space steps. */
+	--semantic-dimension-border-width-small: 1px;
+	--semantic-dimension-border-width-default: var(--semantic-dimension-border-width-small);
+	--semantic-dimension-border-width-medium: 2px;
+	--semantic-dimension-border-width-large: 4px;
+	--semantic-dimension-border-width-focus-ring: 2px;
+	--semantic-dimension-border-width-focus-halo: 2px;
+	--semantic-dimension-radius-small: 0.5rem;
+	--semantic-dimension-radius-medium: 0.625rem;
+	--semantic-dimension-radius-default: var(--semantic-dimension-radius-medium);
+	--semantic-dimension-radius-large: 0.6875rem;
+	--semantic-dimension-radius-full: 999px;
+	--semantic-dimension-size-xxx-small: 0.25rem;
+	--semantic-dimension-size-xx-small: 0.375rem;
+	--semantic-dimension-size-x-small: 1rem;
+	--semantic-dimension-size-small: 1.5rem;
+	--semantic-dimension-size-medium: 2rem;
+	--semantic-dimension-size-large: 2.5rem;
+	--semantic-dimension-size-x-large: 3rem;
+	--semantic-dimension-size-icon: 1.125rem;
+	--semantic-dimension-size-icon-small: 0.875rem;
+	--semantic-dimension-size-inline-element: 1.25rem;
+	--semantic-dimension-size-sidebar: 16.25rem;
+	--semantic-dimension-size-max-width-content-small: 30rem;
+	--semantic-dimension-size-max-width-content-medium: 48rem;
+	--semantic-dimension-size-max-width-content-large: 64rem;
+	--semantic-dimension-size-max-width-text: 46rem;
+	--semantic-dimension-size-max-width-popover: 36rem;
+	--semantic-dimension-size-max-width-modal: 32rem;
+	--semantic-dimension-size-max-width-drawer: 30rem;
+	--semantic-dimension-size-max-width-image-grid: 18rem;
+	--semantic-dimension-size-max-height-search-dialog: 30rem;
+	--semantic-dimension-size-max-height-file-card-media: 40rem;
+	--semantic-dimension-size-min-height-file-card-media: 8rem;
+	--semantic-dimension-size-min-width-dropdown: 12rem;
+	--semantic-dimension-size-min-width-notice-title: 10rem;
+	--semantic-dimension-size-scroll-area-fade: 2rem;
+	--semantic-dimension-blur-backdrop: 0.5rem;
+	--semantic-dimension-travel-keyboard-key: 1px;
+	--semantic-dimension-travel-press: 0.125rem;
+	--semantic-dimension-space-gap-xx-small: 0.125rem;
+	--semantic-dimension-space-gap-x-small: 0.25rem;
+	--semantic-dimension-space-gap-small: 0.375rem;
+	--semantic-dimension-space-gap-medium: 0.5rem;
+	--semantic-dimension-space-gap-large: 0.75rem;
+	--semantic-dimension-space-gap-x-large: 1rem;
+	--semantic-dimension-space-gap-xx-large: 1.5rem;
+	--semantic-dimension-space-gap-xxx-large: 2rem;
+	--semantic-dimension-space-control-gap-small: 0.25rem;
+	--semantic-dimension-space-control-gap-medium: 0.375rem;
+	--semantic-dimension-space-control-gap-large: 0.5rem;
+	--semantic-dimension-space-control-gap-x-large: 0.75rem;
+	--semantic-dimension-space-control-padding-block-small: 0.375rem;
+	--semantic-dimension-space-control-padding-block-medium: 0.5rem;
+	--semantic-dimension-space-control-padding-block-large: 0.5rem;
+	--semantic-dimension-space-control-padding-inline-x-small: 0.5rem;
+	--semantic-dimension-space-control-padding-inline-small: 0.625rem;
+	--semantic-dimension-space-control-padding-inline-medium: 0.75rem;
+	--semantic-dimension-space-control-padding-inline-large: 0.875rem;
+	--semantic-dimension-space-flow-x-small: 0.5rem;
+	--semantic-dimension-space-flow-small: 0.75rem;
+	--semantic-dimension-space-flow-medium: 1rem;
+	--semantic-dimension-space-flow-large: 1.5rem;
+	--semantic-dimension-space-flow-x-large: 2rem;
+	--semantic-dimension-space-padding-none: 0;
+	--semantic-dimension-space-padding-xxx-small: 0.0625rem;
+	--semantic-dimension-space-padding-xx-small: 0.125rem;
+	--semantic-dimension-space-padding-x-small: 0.25rem;
+	--semantic-dimension-space-padding-small: 0.375rem;
+	--semantic-dimension-space-padding-medium: 0.5rem;
+	--semantic-dimension-space-padding-large: 0.75rem;
+	--semantic-dimension-space-padding-x-large: 1rem;
+	--semantic-dimension-space-padding-xx-large: 1.5rem;
+	--semantic-dimension-space-padding-xxx-large: 2rem;
+	--semantic-dimension-space-padding-xxxx-large: 2.5rem;
+
+	/* Motion: short, crisp feedback like Rocket's own transitions; loaders keep their readable cadence. */
+	--semantic-duration-loading-delay: 0ms;
+	--semantic-duration-sweep-rest: 1200ms;
+	--semantic-transition-feedback-duration: 120ms;
+	--semantic-transition-feedback-delay: 0ms;
+	--semantic-transition-feedback-timing-function: cubic-bezier(0, 0, 0.58, 1);
+	--semantic-transition-feedback: var(--semantic-transition-feedback-duration)
+		var(--semantic-transition-feedback-delay) var(--semantic-transition-feedback-timing-function);
+	--semantic-transition-fade-duration: 120ms;
+	--semantic-transition-fade-delay: 0ms;
+	--semantic-transition-fade-timing-function: cubic-bezier(0, 0, 0.58, 1);
+	--semantic-transition-fade: var(--semantic-transition-fade-duration) var(--semantic-transition-fade-delay)
+		var(--semantic-transition-fade-timing-function);
+	--semantic-transition-fade-content-duration: 150ms;
+	--semantic-transition-fade-content-delay: 0ms;
+	--semantic-transition-fade-content-timing-function: cubic-bezier(0, 0, 0.58, 1);
+	--semantic-transition-fade-content: var(--semantic-transition-fade-content-duration)
+		var(--semantic-transition-fade-content-delay) var(--semantic-transition-fade-content-timing-function);
+	--semantic-transition-movement-press-duration: 120ms;
+	--semantic-transition-movement-press-delay: 0ms;
+	--semantic-transition-movement-press-timing-function: cubic-bezier(0, 0, 0.58, 1);
+	--semantic-transition-movement-press: var(--semantic-transition-movement-press-duration)
+		var(--semantic-transition-movement-press-delay) var(--semantic-transition-movement-press-timing-function);
+	--semantic-transition-movement-release-duration: 150ms;
+	--semantic-transition-movement-release-delay: 0ms;
+	--semantic-transition-movement-release-timing-function: cubic-bezier(0, 0, 0.58, 1);
+	--semantic-transition-movement-release: var(--semantic-transition-movement-release-duration)
+		var(--semantic-transition-movement-release-delay) var(--semantic-transition-movement-release-timing-function);
+	--semantic-transition-movement-indicator-duration: 150ms;
+	--semantic-transition-movement-indicator-delay: 0ms;
+	--semantic-transition-movement-indicator-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+	--semantic-transition-movement-indicator: var(--semantic-transition-movement-indicator-duration)
+		var(--semantic-transition-movement-indicator-delay) var(--semantic-transition-movement-indicator-timing-function);
+	--semantic-transition-movement-popup-duration: 120ms;
+	--semantic-transition-movement-popup-delay: 0ms;
+	--semantic-transition-movement-popup-timing-function: cubic-bezier(0, 0, 0.58, 1);
+	--semantic-transition-movement-popup: var(--semantic-transition-movement-popup-duration)
+		var(--semantic-transition-movement-popup-delay) var(--semantic-transition-movement-popup-timing-function);
+	--semantic-transition-movement-disclosure-duration: 180ms;
+	--semantic-transition-movement-disclosure-delay: 0ms;
+	--semantic-transition-movement-disclosure-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+	--semantic-transition-movement-disclosure: var(--semantic-transition-movement-disclosure-duration)
+		var(--semantic-transition-movement-disclosure-delay)
+		var(--semantic-transition-movement-disclosure-timing-function);
+	--semantic-transition-movement-drawer-duration: 200ms;
+	--semantic-transition-movement-drawer-delay: 0ms;
+	--semantic-transition-movement-drawer-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+	--semantic-transition-movement-drawer: var(--semantic-transition-movement-drawer-duration)
+		var(--semantic-transition-movement-drawer-delay) var(--semantic-transition-movement-drawer-timing-function);
+	--semantic-transition-movement-navigation-duration: 150ms;
+	--semantic-transition-movement-navigation-delay: 0ms;
+	--semantic-transition-movement-navigation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+	--semantic-transition-movement-navigation: var(--semantic-transition-movement-navigation-duration)
+		var(--semantic-transition-movement-navigation-delay)
+		var(--semantic-transition-movement-navigation-timing-function);
+	--semantic-transition-movement-navigation-menu-duration: 150ms;
+	--semantic-transition-movement-navigation-menu-delay: 0ms;
+	--semantic-transition-movement-navigation-menu-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+	--semantic-transition-movement-navigation-menu: var(--semantic-transition-movement-navigation-menu-duration)
+		var(--semantic-transition-movement-navigation-menu-delay)
+		var(--semantic-transition-movement-navigation-menu-timing-function);
+	--semantic-transition-movement-table-of-contents-indicator-duration: 180ms;
+	--semantic-transition-movement-table-of-contents-indicator-delay: 0ms;
+	--semantic-transition-movement-table-of-contents-indicator-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+	--semantic-transition-movement-table-of-contents-indicator: var(
+			--semantic-transition-movement-table-of-contents-indicator-duration
+		)
+		var(--semantic-transition-movement-table-of-contents-indicator-delay)
+		var(--semantic-transition-movement-table-of-contents-indicator-timing-function);
+	--semantic-transition-pulse-duration: 1000ms;
+	--semantic-transition-pulse-delay: 0ms;
+	--semantic-transition-pulse-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	--semantic-transition-pulse: var(--semantic-transition-pulse-duration) var(--semantic-transition-pulse-delay)
+		var(--semantic-transition-pulse-timing-function);
+	--semantic-transition-spin-duration: 2000ms;
+	--semantic-transition-spin-delay: 0ms;
+	--semantic-transition-spin-timing-function: linear;
+	--semantic-transition-spin: var(--semantic-transition-spin-duration) var(--semantic-transition-spin-delay)
+		var(--semantic-transition-spin-timing-function);
+	--semantic-transition-sweep-duration: 2400ms;
+	--semantic-transition-sweep-delay: 0ms;
+	--semantic-transition-sweep-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	--semantic-transition-sweep: var(--semantic-transition-sweep-duration) var(--semantic-transition-sweep-delay)
+		var(--semantic-transition-sweep-timing-function);
+
+	/* Layers, opacity and shadows for host popups and controls. */
+	--semantic-number-layer-background: -1;
+	--semantic-number-layer-raised: 1;
+	--semantic-number-layer-floating: 10;
+	--semantic-number-layer-overlay: 1000;
+	--semantic-number-opacity-disabled: 0.5;
+	--semantic-number-opacity-dragging: 0.4;
+	--semantic-number-opacity-hidden: 0;
+	--semantic-number-opacity-message-pending: 0.6;
+	--semantic-number-opacity-pulse: 0.6;
+	--semantic-number-opacity-visible: 1;
+	--semantic-number-scale-navigation-menu: 0.96;
+	--semantic-number-scale-popup: 0.98;
+	--semantic-number-scale-rest: 1;
+	--semantic-shadow-popup: var(--shadow-float);
+	--semantic-shadow-sticky: var(--shadow-xs);
 	display: flex;
 	flex: 1;
 	inline-size: 100%;
@@ -177,34 +463,38 @@
 	background: color-mix(in oklab, var(--info) 28%, transparent);
 }
 
-.app *,
-.app *::before {
-	box-sizing: border-box;
-}
+@layer reset.rocket {
+	.app *,
+	.app *::before,
+	.app *::after {
+		box-sizing: border-box;
+	}
 
-:where(.app) button,
-:where(.app) input,
-:where(.app) textarea {
-	font: inherit;
-	color: inherit;
-}
+	/* Elanor components carry `<name>-module_…` classes: leave their controls, disabled state and icons to Elanor. */
+	:where(.app) button:not([class*="-module_"]),
+	:where(.app) input:not([class*="-module_"]),
+	:where(.app) textarea:not([class*="-module_"]) {
+		font: inherit;
+		color: inherit;
+	}
 
-:where(.app) button {
-	cursor: pointer;
-	border: 0;
-	background: none;
-}
+	:where(.app) button:not([class*="-module_"]) {
+		cursor: pointer;
+		border: 0;
+		background: none;
+	}
 
-:where(.app) button:disabled {
-	cursor: default;
-	opacity: 0.5;
-}
+	:where(.app) button:disabled:not([class*="-module_"]) {
+		cursor: default;
+		opacity: 0.5;
+	}
 
-.app svg {
-	flex: none;
-	inline-size: 1rem;
-	block-size: 1rem;
-	fill: currentcolor;
+	:where(.app) svg:not(:where(.app) [class*="-module_"] svg) {
+		flex: none;
+		inline-size: 1rem;
+		block-size: 1rem;
+		fill: currentcolor;
+	}
 }
 
 /* A project's mark: one quiet repository glyph, the same for every project. */
