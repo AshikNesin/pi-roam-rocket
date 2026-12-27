@@ -1,6 +1,7 @@
 // The New project sheet: a name is enough. A repository offers its name, the look starts on a pair picked from the
 // name, and instructions, models and the workflow wait folded until someone wants them.
 
+import { Button } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { CloseIcon, CloseSmallIcon, ErrorLine } from "@earendil-works/pi-roam/v1/web";
@@ -173,7 +174,7 @@ export function NewProject({
 	const [lookIcon, lookColor] = lookOf(useSettled(name));
 	const icon = pickedIcon ?? lookIcon;
 	const color = pickedColor ?? lookColor;
-	const ready = name.trim() !== "" && make !== undefined && !action.pending && made === undefined;
+	const ready = name.trim() !== "" && make !== undefined && made === undefined;
 
 	const veil = useRef<HTMLDivElement>(null);
 	const sheet = useRef<HTMLDivElement>(null);
@@ -240,7 +241,7 @@ export function NewProject({
 	};
 
 	const create = async () => {
-		if (!ready || make === undefined) return;
+		if (!ready || make === undefined || action.pending) return;
 		const all = withTyped();
 		if (all === undefined) {
 			setRepositoryError("Write it as owner/name.");
@@ -499,15 +500,16 @@ export function NewProject({
 							<button className={app.quiet} key="cancel" onClick={leave} type="button">
 								Cancel
 							</button>
-							<button
+							<Button
 								className={app.primary}
 								data-rocket-project-create=""
 								disabled={!ready}
+								hierarchy="primary"
 								onClick={() => void create()}
-								type="button"
+								pending={action.pending || saving}
 							>
-								{action.pending || saving ? "Creating…" : "Create project"}
-							</button>
+								Create project
+							</Button>
 						</>
 					)}
 				</footer>

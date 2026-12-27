@@ -2,10 +2,11 @@
 // A search, a repository and a status narrow it. A row opens the thread in its project.
 
 import { EmptyState } from "@earendil-works/elanor-react";
-import { SearchIcon } from "@earendil-works/pi-roam/v1/web";
+import { SearchField, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useMemo, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
 import { ago, nameOf } from "../../domain/readable.ts";
+import { messages } from "../../messages.ts";
 import app from "../app.module.css";
 import { LoadingStatus } from "../components/loading-status.tsx";
 import type { Somewhere } from "../projects/thread-counts.tsx";
@@ -75,6 +76,7 @@ export function LibraryBody({
 	/** Every thread with its project; `undefined` while they load. */
 	readonly rows: readonly Somewhere[] | undefined;
 }) {
+	const { t } = useMessages(messages);
 	const [typed, setTyped] = useState("");
 	const [repository, setRepository] = useState("all");
 	const [status, setStatus] = useState<Status>("active");
@@ -116,16 +118,16 @@ export function LibraryBody({
 	return (
 		<div className={styles.body} data-rocket-inbox-all="">
 			<div className={styles.toolbar}>
-				<label className={styles.search}>
-					<SearchIcon />
-					<input
-						aria-label="Search threads"
-						data-rocket-inbox-search=""
-						onChange={(event) => setTyped(event.currentTarget.value)}
+				<div className={`${app.searchField} ${styles.search}`}>
+					<SearchField
+						autoFocus={false}
+						clearLabel={t("clearSearch")}
+						data={{ "data-rocket-inbox-search": "" }}
+						onChange={setTyped}
 						placeholder="Search threads"
 						value={typed}
 					/>
-				</label>
+				</div>
 				<label className={styles.field}>
 					<span>Repository</span>
 					<select

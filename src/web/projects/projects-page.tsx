@@ -1,7 +1,7 @@
 // The projects page: every project as a card, the pinned ones first in the person's own order. Search, sort, pin and
 // archive live here; a card opens its project.
 
-import { EmptyState } from "@earendil-works/elanor-react";
+import { Button, EmptyState } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ArchiveIcon,
@@ -396,14 +396,14 @@ export function ProjectsPage({
 				{archived === null ? null : (
 					<p className={styles.archived} data-rocket-project-archived="">
 						<span>“{archived.name}” is archived.</span>
-						<button
+						<Button
 							className={app.link}
-							disabled={action.pending}
+							hierarchy="tertiary"
 							onClick={() => void undo(archived)}
-							type="button"
+							pending={action.pending}
 						>
 							Undo
-						</button>
+						</Button>
 					</p>
 				)}
 			</div>

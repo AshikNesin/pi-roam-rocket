@@ -236,8 +236,16 @@ it("gathers every project's schedules on one page: runs, pauses, deletes and add
 		await says("[data-rocket-schedules]", "Nightly report");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-rocket-schedule-card]').length"), 3);
 
-		// Delete takes it away, and focus moves to the next schedule row (not to the body).
+		// Delete asks first; Escape keeps it, and confirming takes it away and moves focus to the next schedule row
+		// (not to the body).
 		await browser.evaluate(`document.querySelector('[data-rocket-schedule-remove="${weekly}"]').click()`);
+		await shows(`[data-rocket-schedule-remove-ask="${weekly}"]`);
+		await browser.escape();
+		await gone(`[data-rocket-schedule-remove-ask="${weekly}"]`);
+		await shows(`[data-rocket-schedule-card="${weekly}"]`);
+		await browser.evaluate(`document.querySelector('[data-rocket-schedule-remove="${weekly}"]').click()`);
+		await shows(`[data-rocket-schedule-remove-ask="${weekly}"]`);
+		await browser.click(`[data-rocket-schedule-remove-ask="${weekly}"] [data-things-confirm-go]`);
 		await gone(`[data-rocket-schedule-card="${weekly}"]`);
 		await browser.wait(
 			`document.activeElement?.closest("[data-rocket-schedule-card]") !== null && document.activeElement?.closest("[data-rocket-schedule-card]")?.dataset.rocketScheduleCard !== "${weekly}"`,
@@ -297,7 +305,14 @@ it(
 			await gone("[data-rocket-token]");
 			await shows('[data-rocket-key="read"]');
 			await shot("api");
-			await browser.evaluate(`document.querySelector('[data-rocket-key="read"] button').click()`);
+			await browser.evaluate(`document.querySelector('[data-rocket-key="read"] [data-rocket-key-remove]').click()`);
+			await shows("[data-rocket-key-remove-ask]");
+			await browser.escape();
+			await gone("[data-rocket-key-remove-ask]");
+			await shows('[data-rocket-key="read"]');
+			await browser.evaluate(`document.querySelector('[data-rocket-key="read"] [data-rocket-key-remove]').click()`);
+			await shows("[data-rocket-key-remove-ask]");
+			await browser.click("[data-rocket-key-remove-ask] [data-things-confirm-go]");
 			await gone('[data-rocket-key="read"]');
 			await browser.wait(
 				`document.activeElement?.tagName === "H2" && document.activeElement?.textContent.includes("Keys")`,
@@ -592,6 +607,22 @@ it("keeps Notifications and Login under Settings, and old links to Home", OPTION
 		await rocket.open("notifications");
 		await shows('[data-rocket-pushover="off"]');
 		await shows("[data-rocket-pushover-user]");
+		assert.deepEqual(
+			await browser.evaluate(
+				`[...document.querySelectorAll("[data-rocket-pushover] label")].map((one) => one.textContent.trim())`,
+			),
+			["User key", "API token"],
+		);
+		assert.equal(
+			await browser.evaluate(`document.querySelector("[data-rocket-pushover-user]").labels[0]?.textContent.trim()`),
+			"User key",
+		);
+		assert.equal(
+			await browser.evaluate(
+				`/button-module_root__/.test(document.querySelector("[data-rocket-pushover-save]").className)`,
+			),
+			true,
+		);
 		await says("h1", "Notifications");
 		await browser.click('[data-rocket-nav="login"]');
 		await shows("[data-rocket-device-link]");
@@ -608,6 +639,20 @@ it("saves and clears the global instructions in Settings", OPTIONS, async () => 
 	try {
 		await rocket.open("settings");
 		await shows("[data-rocket-global-instructions]");
+		assert.equal(
+			await browser.evaluate(`document.querySelector('[aria-label="Theme"]')?.getAttribute("role")`),
+			"group",
+		);
+		assert.equal(
+			await browser.evaluate(
+				`/segmented-control-module_item__/.test(document.querySelector('[data-rocket-theme="system"]').className)`,
+			),
+			true,
+		);
+		assert.equal(
+			await browser.evaluate(`document.querySelectorAll('[aria-label="Theme"] [aria-pressed="true"]').length`),
+			1,
+		);
 		await shows("[data-rocket-global-instructions-text]");
 		assert.equal(
 			await browser.evaluate(`document.querySelector("[data-rocket-global-instructions-text]").value`),
@@ -617,8 +662,47 @@ it("saves and clears the global instructions in Settings", OPTIONS, async () => 
 			"[data-rocket-global-instructions-text]",
 			"Run `npm test` before reporting.\nPrefer small commits.",
 		);
-		await browser.click("[data-rocket-global-instructions-save]");
-		await says("[data-rocket-global-instructions-saved]", "Saved.");
+		assert.equal(
+			await browser.evaluate(
+				`/button-module_root__/.test(document.querySelector("[data-rocket-global-instructions-save]").className)`,
+			),
+			true,
+		);
+		// Slow the save down: the host Button stays focused and busy, with its label unchanged.
+		await browser.call("Network.enable");
+		await browser.call("Network.emulateNetworkConditions", {
+			offline: false,
+			latency: 600,
+			downloadThroughput: -1,
+			uploadThroughput: -1,
+		});
+		try {
+			await browser.click("[data-rocket-global-instructions-save]");
+			await browser.wait(
+				`document.querySelector("[data-rocket-global-instructions-save]")?.getAttribute("aria-busy") === "true"`,
+			);
+			assert.equal(
+				await browser.evaluate(
+					`document.querySelector("[data-rocket-global-instructions-save]").textContent.trim()`,
+				),
+				"Save",
+			);
+			assert.equal(
+				await browser.evaluate(
+					`document.activeElement?.hasAttribute("data-rocket-global-instructions-save") === true`,
+				),
+				true,
+				"pending keeps the focus on the Save button",
+			);
+			await says("[data-rocket-global-instructions-saved]", "Saved.");
+		} finally {
+			await browser.call("Network.emulateNetworkConditions", {
+				offline: false,
+				latency: 0,
+				downloadThroughput: -1,
+				uploadThroughput: -1,
+			});
+		}
 		await shows("[data-rocket-global-instructions-clear]");
 		await browser.reload();
 		await shows("[data-rocket-global-instructions]");
@@ -628,9 +712,19 @@ it("saves and clears the global instructions in Settings", OPTIONS, async () => 
 		await shows("[data-rocket-global-instructions-clear]");
 
 		await browser.click("[data-rocket-global-instructions-clear]");
+		await shows('[data-rocket-confirm="clear-global-instructions"]');
+		await browser.click('[data-rocket-confirm="clear-global-instructions"] [data-things-confirm-cancel]');
+		await gone('[data-rocket-confirm="clear-global-instructions"]');
+		await browser.click("[data-rocket-global-instructions-clear]");
+		await shows('[data-rocket-confirm="clear-global-instructions"]');
+		await browser.click('[data-rocket-confirm="clear-global-instructions"] [data-things-confirm-go]');
 		await says("[data-rocket-global-instructions-saved]", "Cleared.");
 		await browser.wait(`document.querySelector("[data-rocket-global-instructions-text]")?.value === ""`);
 		await gone("[data-rocket-global-instructions-clear]");
+		// With the button gone, the focus goes to the section heading, not the page body.
+		await browser.wait(
+			`document.activeElement?.tagName === "H2" && document.activeElement?.textContent.includes("Global instructions")`,
+		);
 		await browser.reload();
 		await shows("[data-rocket-global-instructions]");
 		await browser.wait(`document.querySelector("[data-rocket-global-instructions-text]")?.value === ""`);

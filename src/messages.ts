@@ -14,6 +14,7 @@ export const messages = rocketPlugin.messages({
 		project: "Project settings",
 		thread: "Thread",
 		search: "Rocket: Search projects and commands",
+		clearSearch: "Clear search",
 		searchTerms: "Rocket palette, find project, jump to page",
 		pullMerged: "Merged",
 		pullClosed: "Closed",

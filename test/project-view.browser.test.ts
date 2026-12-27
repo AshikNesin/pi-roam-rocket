@@ -276,12 +276,29 @@ it("renames, pins and hides from its head, groups its threads, and fits a phone"
 	await theme("dark");
 	await browser.type("[data-rocket-thread-search]", "setting");
 	await browser.wait(`document.querySelectorAll("[data-rocket-thread-row]").length === 1`);
-	await browser.escape();
+	assert.equal(
+		await browser.evaluate(
+			`/search-module_input__/.test(document.querySelector("[data-rocket-thread-search]").className)`,
+		),
+		true,
+	);
+	await browser.click('[aria-label="Clear search"]');
+	await browser.wait(`document.querySelector("[data-rocket-thread-search]").value === ""`);
 	await browser.wait(`document.querySelectorAll("[data-rocket-thread-row]").length === 4`);
 
 	// The board shows the same threads in columns by where they stand.
+	assert.equal(
+		await browser.evaluate(`document.querySelector('[aria-label="View mode"]')?.getAttribute("role")`),
+		"group",
+	);
 	await browser.click(`[data-rocket-threads-mode="board"]`);
 	await shows("[data-rocket-threads-board]");
+	assert.equal(
+		await browser.evaluate(
+			`document.querySelector('[data-rocket-threads-mode="board"]')?.getAttribute("aria-pressed")`,
+		),
+		"true",
+	);
 	await browser.wait(`document.querySelectorAll("[data-rocket-board-col]").length === 4`);
 	assert.deepEqual(
 		await browser.evaluate(
@@ -371,6 +388,32 @@ it("renames, pins and hides from its head, groups its threads, and fits a phone"
 
 	await browser.click("[data-rocket-project-menu]");
 	await browser.click(`[data-rocket-project-do="archive"]`);
+	await browser.wait(
+		`document.querySelector("[data-things-confirm-popover]")?.getAttribute("data-rocket-project-archive-ask") === ""`,
+	);
+	// The host popover takes Rocket's dense look, Escape keeps the project, and the menu stays open.
+	const popover = await browser.evaluate<{
+		readonly font: string;
+		readonly radius: string;
+		readonly background: string;
+		readonly border: string;
+	}>(`(() => {
+		const el = document.querySelector("[data-things-confirm-popover]");
+		const c = getComputedStyle(el);
+		return { font: c.fontSize, radius: c.borderTopLeftRadius, background: c.backgroundColor, border: c.borderTopWidth };
+	})()`);
+	assert.equal(popover.font, "13px");
+	assert.equal(popover.radius, "10px");
+	assert.equal(popover.border, "1px");
+	assert.notEqual(popover.background, "rgba(0, 0, 0, 0)");
+	await browser.escape();
+	await gone("[data-things-confirm-popover]");
+	assert.equal(await browser.evaluate(`document.activeElement?.getAttribute("data-rocket-project-do")`), "archive");
+	await browser.click(`[data-rocket-project-do="archive"]`);
+	await browser.wait(
+		`document.querySelector("[data-things-confirm-popover]")?.getAttribute("data-rocket-project-archive-ask") === ""`,
+	);
+	await browser.click("[data-rocket-project-archive-ask] [data-things-confirm-go]");
 	await browser.wait(`location.pathname.endsWith("/projects")`);
 	assert.equal(browser.errors.join("\n"), "");
 });
@@ -493,7 +536,27 @@ it("reviews a thread, shows its proof, and merges it from its view", OPTIONS, as
 	await browser.click(`${CHAT} [data-rocket-chip-open]`);
 	await shows(`${PANE} [data-rocket-thread-open="needs"]`);
 	await says(`[data-rocket-thread-tab="proof"]`, "Verification");
+	assert.equal(
+		await browser.evaluate(`document.querySelector('[aria-label="Thread view"]')?.getAttribute("role")`),
+		"group",
+	);
+	assert.equal(
+		await browser.evaluate(`document.querySelector('[data-rocket-thread-tab="chat"]')?.getAttribute("aria-pressed")`),
+		"true",
+	);
+	assert.equal(
+		await browser.evaluate(
+			`/segmented-control-module_item__/.test(document.querySelector('[data-rocket-thread-tab="proof"]').className)`,
+		),
+		true,
+	);
 	await browser.click(`[data-rocket-thread-tab="proof"]`);
+	assert.equal(
+		await browser.evaluate(
+			`document.querySelector('[data-rocket-thread-tab="proof"]')?.getAttribute("aria-pressed")`,
+		),
+		"true",
+	);
 	await says(`[data-rocket-proof="reviewer"][data-rocket-proof-pass="false"]`, "Sent back");
 	await says(`[data-rocket-proof="reviewer"] [data-rocket-proof-note]`, "src/login.ts:2");
 	await says(`[data-rocket-proof="thread"]`, "Not checked: Windows.");
@@ -676,6 +739,26 @@ it("keeps notes: a person's, and those its agents write", OPTIONS, async () => {
 	await shows("[data-rocket-memory-empty]");
 	await shot("24-memory-empty");
 	await browser.click("[data-rocket-note-add]");
+	assert.deepEqual(
+		await browser.evaluate(
+			`[...document.querySelectorAll("[data-rocket-note-form] label")].map((one) => one.textContent.trim())`,
+		),
+		["Title", "Details"],
+	);
+	assert.equal(
+		await browser.evaluate(`document.querySelector("[data-rocket-note-title]").labels[0]?.textContent.trim()`),
+		"Title",
+	);
+	assert.equal(
+		await browser.evaluate(`document.querySelector("[data-rocket-note-body]").labels[0]?.textContent.trim()`),
+		"Details",
+	);
+	assert.equal(
+		await browser.evaluate(
+			`/button-module_root__/.test(document.querySelector("[data-rocket-note-save]").className)`,
+		),
+		true,
+	);
 	await browser.type("[data-rocket-note-title]", "Use pnpm");
 	await browser.type("[data-rocket-note-body]", "Not npm.\nThe lockfile is pnpm's.");
 	await browser.click("[data-rocket-note-save]");
@@ -711,6 +794,12 @@ it("keeps notes: a person's, and those its agents write", OPTIONS, async () => {
 	// Deleting asks once, in place.
 	await browser.click("[data-rocket-note-delete]");
 	await shows("[data-rocket-note-delete-sure]");
+	assert.equal(
+		await browser.evaluate(
+			`/button-module_root__/.test(document.querySelector("[data-rocket-note-delete-sure]").className)`,
+		),
+		true,
+	);
 	await browser.escape();
 	await gone("[data-rocket-note-delete-sure]");
 	await browser.click("[data-rocket-note-delete]");

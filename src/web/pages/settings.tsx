@@ -1,10 +1,12 @@
 // Personal Settings pages: General (Theme, Global instructions & Version), Notifications (Browser & Pushover), and
 // Login (device link).
 
+import { Button, Field, SegmentedControl } from "@earendil-works/elanor-react";
 import { type EpochMs, isLoopback, PublicBase } from "@earendil-works/pi-roam/v1";
 import { MySignIns, messages as signInMessages } from "@earendil-works/pi-roam/v1/sign-in";
 import {
 	CheckIcon,
+	ConfirmPopover,
 	ErrorLine,
 	type Held,
 	NotAvailable,
@@ -34,6 +36,8 @@ const THEMES = [
 	["dark", "Dark"],
 ] as const;
 
+type ThemeChoice = (typeof THEMES)[number][0];
+
 /** A refused or unavailable owner remote: the host's neutral state and why it is not shown. */
 function AdminUnavailable({ wait }: { readonly wait?: string | undefined }) {
 	return (
@@ -57,19 +61,21 @@ function ThemeSetting() {
 						? "Light or dark, as your device is set."
 						: "The same on every device you sign in on."}
 				</span>
-				<fieldset aria-label="Theme" className={`${styles.tabs} ${styles.themes}`}>
+				<SegmentedControl.Root<ThemeChoice>
+					aria-label="Theme"
+					className={`${styles.segmented} ${styles.themes}`}
+					density="compact"
+					onValueChange={([next]) => {
+						if (next !== undefined && next !== theme) void action.run((ctx) => setTheme(next, ctx));
+					}}
+					value={[theme]}
+				>
 					{THEMES.map(([value, label]) => (
-						<button
-							aria-pressed={theme === value}
-							data-rocket-theme={value}
-							key={value}
-							onClick={() => void action.run((ctx) => setTheme(value, ctx))}
-							type="button"
-						>
+						<SegmentedControl.Item data-rocket-theme={value} key={value} value={value}>
 							{label}
-						</button>
+						</SegmentedControl.Item>
 					))}
-				</fieldset>
+				</SegmentedControl.Root>
 			</div>
 			<ErrorLine text={action.error} />
 		</section>
@@ -95,15 +101,6 @@ function GlobalInstructionsSetting() {
 		if (done.kind !== "done") return;
 		setDraft(undefined);
 		setSaved("Saved.");
-	};
-
-	const clear = async () => {
-		if (admin.plain === undefined) return;
-		const done = await action.run((ctx) => admin.plain!.clearGlobalInstructions({}, ctx));
-		if (done.kind !== "done") return;
-		setDraft(undefined);
-		setSaved("Cleared.");
-		focusAfter("[data-rocket-global-instructions-clear]", () => heading.current);
 	};
 
 	return (
@@ -152,25 +149,41 @@ function GlobalInstructionsSetting() {
 							</span>
 						) : null}
 						{stored !== "" ? (
-							<button
-								className={`${styles.quiet} ${styles.danger}`}
-								data-rocket-global-instructions-clear=""
-								disabled={action.pending}
-								onClick={() => void clear()}
-								type="button"
-							>
-								Clear
-							</button>
+							<ConfirmPopover
+								act="Clear"
+								data={{ "data-rocket-confirm": "clear-global-instructions" }}
+								onConfirm={async (ctx) => {
+									if (admin.plain === undefined) return;
+									await admin.plain.clearGlobalInstructions({}, ctx);
+									if (ctx.abortSignal?.aborted) return;
+									setDraft(undefined);
+									setSaved("Cleared.");
+									focusAfter("[data-rocket-global-instructions-clear]", () => heading.current);
+								}}
+								text="The instructions every project's sessions receive will be removed."
+								title="Clear global instructions?"
+								trigger={
+									<Button
+										className={`${styles.quiet} ${styles.danger}`}
+										data-rocket-global-instructions-clear=""
+										hierarchy="secondary"
+										semantic="negative"
+									>
+										Clear
+									</Button>
+								}
+							/>
 						) : null}
-						<button
+						<Button
 							className={styles.primary}
 							data-rocket-global-instructions-save=""
-							disabled={action.pending || tooLong || draft === undefined || shown.trim() === stored}
+							disabled={tooLong || draft === undefined || shown.trim() === stored}
+							hierarchy="primary"
 							onClick={() => void save()}
-							type="button"
+							pending={action.pending}
 						>
-							{action.pending ? "Saving…" : "Save"}
-						</button>
+							Save
+						</Button>
 					</div>
 					<ErrorLine text={action.error} />
 				</>
@@ -276,61 +289,73 @@ export function NotificationsPage({
 								<span className={styles.grow}>
 									<span className={`${styles.dot} ${styles.ready} ${styles.inline}`} /> Pushover is set up.
 								</span>
-								<button
+								<Button
 									className={styles.quiet}
-									disabled={action.pending}
+									hierarchy="secondary"
 									onClick={() => void test()}
-									type="button"
+									pending={action.pending}
 								>
 									Send a test
-								</button>
-								<button
-									className={`${styles.quiet} ${styles.danger}`}
-									disabled={action.pending}
-									onClick={() =>
-										void action
-											.run((ctx) => admin.plain!.removePushover({}, ctx))
-											.then((done) => {
-												if (done.kind !== "done") return;
-												focusAfter('[data-rocket-pushover="on"]', () => pushoverHeading.current);
-											})
+								</Button>
+								<ConfirmPopover
+									act="Remove"
+									data={{ "data-rocket-confirm": "remove-pushover" }}
+									onConfirm={async (ctx) => {
+										if (admin.plain === undefined) return;
+										await admin.plain.removePushover({}, ctx);
+										if (ctx.abortSignal?.aborted) return;
+										focusAfter('[data-rocket-pushover="on"]', () => pushoverHeading.current);
+									}}
+									text="Your phone will no longer get Rocket's notifications."
+									title="Remove Pushover?"
+									trigger={
+										<Button
+											className={`${styles.quiet} ${styles.danger}`}
+											data-rocket-pushover-remove=""
+											hierarchy="secondary"
+											semantic="negative"
+										>
+											Remove
+										</Button>
 									}
-									type="button"
-								>
-									Remove
-								</button>
+								/>
 							</div>
 						) : (
 							<div className={styles.fields}>
-								<input
-									aria-label="User key"
-									autoComplete="off"
-									className={styles.field}
-									data-rocket-pushover-user=""
-									onChange={(event) => setUser(event.currentTarget.value)}
-									placeholder="Your user key"
-									type="password"
-									value={user}
-								/>
-								<input
-									aria-label="API token"
-									autoComplete="off"
-									className={`${styles.field} ${styles.grow}`}
-									data-rocket-pushover-token=""
-									onChange={(event) => setToken(event.currentTarget.value)}
-									placeholder="Application API token"
-									type="password"
-									value={token}
-								/>
-								<button
+								<Field.Root className={styles.fieldGroup}>
+									<Field.Label>User key</Field.Label>
+									<Field.Control
+										autoComplete="off"
+										className={styles.field}
+										data-rocket-pushover-user=""
+										onChange={(event) => setUser(event.currentTarget.value)}
+										placeholder="Your user key"
+										type="password"
+										value={user}
+									/>
+								</Field.Root>
+								<Field.Root className={`${styles.fieldGroup} ${styles.grow}`}>
+									<Field.Label>API token</Field.Label>
+									<Field.Control
+										autoComplete="off"
+										className={`${styles.field} ${styles.grow}`}
+										data-rocket-pushover-token=""
+										onChange={(event) => setToken(event.currentTarget.value)}
+										placeholder="Application API token"
+										type="password"
+										value={token}
+									/>
+								</Field.Root>
+								<Button
 									className={styles.primary}
 									data-rocket-pushover-save=""
-									disabled={action.pending || user.trim() === "" || token.trim() === ""}
+									disabled={user.trim() === "" || token.trim() === ""}
+									hierarchy="primary"
 									onClick={() => void save()}
-									type="button"
+									pending={action.pending}
 								>
 									Save and test
-								</button>
+								</Button>
 							</div>
 						)}
 						{tested !== null ? (
@@ -415,15 +440,15 @@ function DeviceLinkMaker({
 				<DeviceLink key={made.url} made={made} />
 			)}
 			<div className={styles.deviceLinkActions}>
-				<button
+				<Button
 					className={made === undefined ? styles.primary : styles.quiet}
 					data-device-link-make=""
-					disabled={action.pending}
+					hierarchy={made === undefined ? "primary" : "secondary"}
 					onClick={() => void make()}
-					type="button"
+					pending={action.pending}
 				>
 					{made === undefined ? t(label) : t("newDeviceLink")}
-				</button>
+				</Button>
 			</div>
 			<ErrorLine text={action.error} />
 		</div>

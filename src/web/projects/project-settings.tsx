@@ -1,6 +1,7 @@
 // A project's settings, the pane's third tab: how it looks, which models it uses, how its threads work, and its end.
 // Everything here saves itself as it is picked. Only one who may edit the project gets this tab.
 
+import { Button } from "@earendil-works/elanor-react";
 import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 
@@ -237,13 +238,10 @@ function Danger({
 	const action = useActionOn(held);
 	const [asking, setAsking] = useState(false);
 	const [typed, setTyped] = useState("");
-	const [doing, setDoing] = useState<"" | "archive" | "remove">("");
 	if (archive === undefined && remove === undefined) return null;
-	const run = async (what: "archive" | "remove", call: (space: WorkspaceId, ctx: Context) => Promise<unknown>) => {
-		setDoing(what);
+	const run = async (call: (space: WorkspaceId, ctx: Context) => Promise<unknown>) => {
 		const done = await action.run((ctx) => call(space, ctx));
 		if (done.kind === "done") left();
-		else setDoing("");
 	};
 	const sure = typed.trim() === name.trim() && name.trim() !== "";
 	return (
@@ -251,29 +249,30 @@ function Danger({
 			{archive === undefined ? null : (
 				<div className={css.end}>
 					<p>Archiving takes it off your projects and keeps everything in it.</p>
-					<button
+					<Button
 						className={styles.quiet}
 						data-rocket-settings-archive=""
-						disabled={action.pending}
-						onClick={() => void run("archive", archive)}
-						type="button"
+						hierarchy="secondary"
+						onClick={() => void run(archive)}
+						pending={action.pending}
 					>
-						{doing === "archive" ? "Archiving…" : "Archive"}
-					</button>
+						Archive
+					</Button>
 				</div>
 			)}
 			{remove === undefined ? null : !asking ? (
 				<div className={css.end}>
 					<p>Deleting can't be undone.</p>
-					<button
+					<Button
 						className={`${styles.quiet} ${css.delete}`}
 						data-rocket-settings-delete=""
-						disabled={action.pending}
+						hierarchy="secondary"
+						pending={action.pending}
 						onClick={() => setAsking(true)}
-						type="button"
+						semantic="negative"
 					>
 						Delete…
-					</button>
+					</Button>
 				</div>
 			) : (
 				<form
@@ -287,7 +286,7 @@ function Danger({
 					}}
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (sure && !action.pending) void run("remove", remove);
+						if (sure) void run(remove);
 					}}
 				>
 					<p>
@@ -310,24 +309,28 @@ function Danger({
 						/>
 					</label>
 					<div className={context.actions}>
-						<button
+						<Button
 							className={styles.quiet}
+							disabled={action.pending}
+							hierarchy="secondary"
 							onClick={() => {
 								setAsking(false);
 								setTyped("");
 							}}
-							type="button"
 						>
 							Keep it
-						</button>
-						<button
+						</Button>
+						<Button
 							className={`${styles.primary} ${css.gone}`}
 							data-rocket-settings-delete-sure=""
-							disabled={!sure || action.pending}
+							disabled={!sure}
+							hierarchy="primary"
+							pending={action.pending}
+							semantic="negative"
 							type="submit"
 						>
-							{doing === "remove" ? "Deleting…" : "Delete for good"}
-						</button>
+							Delete for good
+						</Button>
 					</div>
 				</form>
 			)}

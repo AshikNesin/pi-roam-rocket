@@ -1,7 +1,7 @@
 // Rocket's Inbox: every thread of every project that needs its person, the ones that were stopped, and all of them by
 // repository. A row opens its thread in its project. The tab is in the address (`inbox/[needs|stopped|all]`).
 
-import { EmptyState } from "@earendil-works/elanor-react";
+import { EmptyState, SegmentedControl } from "@earendil-works/elanor-react";
 import { useMemo } from "react";
 import { threadLine } from "../../domain/project.ts";
 import { ago } from "../../domain/readable.ts";
@@ -42,22 +42,22 @@ export function InboxPage({
 			<section className={styles.listPane}>
 				<header className={styles.header}>
 					<h1 className={styles.title}>Inbox</h1>
-					<div className={styles.tabs} role="tablist">
+					<SegmentedControl.Root<InboxTab>
+						aria-label="Inbox"
+						className={`${app.segmented} ${styles.tabs}`}
+						density="compact"
+						onValueChange={([next]) => {
+							if (next !== undefined) go({ view: "inbox", inbox: next });
+						}}
+						value={[tab]}
+					>
 						{TABS.map(([one, label]) => (
-							<button
-								aria-selected={tab === one}
-								className={tab === one ? `${styles.tab} ${styles.tabActive}` : styles.tab}
-								data-rocket-inbox-tab={one}
-								key={one}
-								onClick={() => go({ view: "inbox", inbox: one })}
-								role="tab"
-								type="button"
-							>
+							<SegmentedControl.Item data-rocket-inbox-tab={one} key={one} value={one}>
 								{label}
 								{count(one) > 0 ? <span> {count(one)}</span> : null}
-							</button>
+							</SegmentedControl.Item>
 						))}
-					</div>
+					</SegmentedControl.Root>
 				</header>
 				{tab === "all" ? (
 					<LibraryBody go={go} rows={rows} />

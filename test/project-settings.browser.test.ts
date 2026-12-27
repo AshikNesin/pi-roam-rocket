@@ -88,6 +88,22 @@ it("saves its name, look and models as they are picked, and has them after a rel
 	await browser.click("[data-rocket-project-menu]");
 	await browser.click(`[data-rocket-project-do="settings"]`);
 	await shows(SETTINGS);
+	assert.equal(
+		await browser.evaluate(`document.querySelector('[aria-label="Project pane"]')?.getAttribute("role")`),
+		"group",
+	);
+	assert.equal(
+		await browser.evaluate(
+			`document.querySelector('[data-rocket-pane-tab="settings"]')?.getAttribute("aria-pressed")`,
+		),
+		"true",
+	);
+	assert.equal(
+		await browser.evaluate(
+			`/segmented-control-module_item__/.test(document.querySelector('[data-rocket-pane-tab="threads"]').className)`,
+		),
+		true,
+	);
 	await browser.click(`[data-rocket-pane-tab="threads"]`);
 	await gone(SETTINGS);
 	await browser.click(`[data-rocket-pane-tab="settings"]`);
@@ -251,6 +267,12 @@ it("archives, and deletes only by the project's name", OPTIONS, async () => {
 	await browser.type("[data-rocket-settings-typed]", "Old shop");
 	await browser.wait(`document.querySelector("[data-rocket-settings-delete-sure]").disabled === false`);
 	await shot("7-delete");
+	assert.equal(
+		await browser.evaluate(
+			`/button-module_root__/.test(document.querySelector("[data-rocket-settings-delete-sure]").className)`,
+		),
+		true,
+	);
 	await browser.click("[data-rocket-settings-delete-sure]");
 	await browser.wait(`location.pathname.endsWith("/projects")`);
 	await shows(`[data-rocket-project-name="Keep me"]`);

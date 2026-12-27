@@ -9,6 +9,24 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.39.0]
+
+- **Host controls in Rocket's pages (B2/B3/B4/A4/A5):** Rocket's theme picker, Inbox tabs, project pane tabs, thread
+  tabs and List/Board toggle now use Elanor's `SegmentedControl` with its group, pressed state and arrow-key focus.
+  The three list filters (threads, notes and Inbox search) use Pi Roam's `SearchField` with a translated clear button
+  and Escape to clear, and they no longer steal focus when a pane opens. The note title/details form and Pushover
+  user-key/token form have visible `Field.Root`/`Field.Label` labels. Destructive actions (delete schedule in
+  Schedules and Context, remove API key, remove Pushover, clear global instructions and archive from the project
+  header) now ask in place with Pi Roam's `ConfirmPopover`, keeping the typed-name guard for deleting a project and
+  moving focus to the next row or heading after confirm removes the row. Action buttons (settings, API, schedules,
+  project memory/context/settings, thread view, new project, undo, updates) use Elanor `Button`'s `pending` state
+  with stable labels instead of swapping text to "Saving…"/"Merging…"/"Deleting…"/"Creating…", so focus stays and
+  `aria-busy` says work is running. The portalled confirm popover takes Rocket's palette, dense type and radius in
+  both themes.
+- Tests: browser coverage checks the host controls' classes, theme colours and 13px dense type, keyboard focus and
+  activation, clear/Escape search, visible labels, confirm cancel/Escape/confirm flows and focus after removal, plus
+  `pending` keeping focus and `aria-busy` with the unchanged label.
+
 ## [2.38.0]
 
 - **CSS bridge for host Elanor/Pi Roam controls (B1):** Rocket's element resets now live in the low `reset.rocket`

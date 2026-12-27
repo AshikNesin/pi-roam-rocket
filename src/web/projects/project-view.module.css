@@ -57,27 +57,8 @@
 .tabs {
 	display: flex;
 	flex: 1;
-	gap: 0.125rem;
-	min-inline-size: 0;
-}
-
-.tabs button {
-	display: inline-flex;
 	align-items: center;
-	gap: 0.375rem;
-	padding: 0.25rem 0.625rem;
-	border-radius: 8px;
-	color: var(--muted);
-}
-
-.tabs button:hover {
-	background: var(--hover);
-	color: var(--fg);
-}
-
-.tabs button[aria-selected="true"] {
-	background: var(--active);
-	color: var(--fg);
+	min-inline-size: 0;
 }
 
 .paneHead button:focus-visible,

@@ -483,4 +483,7 @@ transition, opacity and shadow tokens Elanor consumes onto Rocket's dense palett
 IconButton, Input/TextArea, Field, SegmentedControl, SearchField, ConfirmPopover, Menu/Popover and the Pi Roam row
 components can therefore be adopted without losing their styling; keep Rocket's own controls where they already fit,
 and check computed styles (`test/css.bridge.browser.test.ts`) when swapping one in. Portalled popups outside `.app`
-still read Pi Roam's root tokens until they are given a Rocket-owned container.
+still read Pi Roam's root tokens until they are given a Rocket-owned container: 2.39.0 gives `ConfirmPopover` its own
+Rocket-token block. The 2.39.0 adoption uses `SegmentedControl` for the tab/toggle rows, `SearchField` for list
+filters, `Field.Root`/`Field.Label` for the note and Pushover forms, `ConfirmPopover` for destructive row actions, and
+Elanor `Button`'s `pending` state for action buttons (Rocket pill classes kept for Button density and look).
