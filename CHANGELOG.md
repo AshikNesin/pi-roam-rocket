@@ -9,6 +9,13 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.36.4]
+
+- **Rocket updates on Pi Roam 1.11.x again:** `package.json` now declares a peer dependency on Pi Roam `^1.11.0`,
+  while development and tests still run against Pi Roam 1.12.0 (with `@earendil-works/elanor-markdown` 0.3.1).
+  Pi Roam 1.11.0 bundles elanor-markdown 0.3.0, so Markdown emphasis and strong text in Rocket's chat and
+  verification notes may not render properly there; Pi Roam 1.12 or later is recommended.
+
 ## [2.36.3]
 
 - **Host status in the status bar:** a quiet `CPU 70% · RAM 31% · 14G free` readout (on the machine the Pi runs on)
