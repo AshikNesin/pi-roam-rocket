@@ -137,19 +137,12 @@
 }
 
 .works {
+	display: inline-grid;
 	flex: none;
-	inline-size: 0.4375rem;
-	block-size: 0.4375rem;
-	margin-inline: 0.4rem;
-	border-radius: 50%;
-	background: var(--info);
-	animation: pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes pulse {
-	50% {
-		opacity: 0.35;
-	}
+	place-items: center;
+	inline-size: 1rem;
+	block-size: 1rem;
+	margin-inline: 0.25rem;
 }
 
 .heading .add,
@@ -289,10 +282,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.works {
-		animation: none;
-	}
-
 	.rows[data-dragging] .row {
 		transition: none;
 	}

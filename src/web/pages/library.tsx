@@ -1,10 +1,13 @@
 // The Inbox's All tab: every thread of every project, grouped by repository, the ones waiting for their person first.
 // A search, a repository and a status narrow it. A row opens the thread in its project.
 
+import { EmptyState } from "@earendil-works/elanor-react";
 import { SearchIcon } from "@earendil-works/pi-roam/v1/web";
 import { useMemo, useState } from "react";
 import { threadLine } from "../../domain/project.ts";
 import { ago, nameOf } from "../../domain/readable.ts";
+import app from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import type { Somewhere } from "../projects/thread-counts.tsx";
 import { STAND_LABEL, standOf, ThreadMark } from "../projects/thread-parts.tsx";
 import type { Thread } from "../projects/use-projects.ts";
@@ -157,11 +160,17 @@ export function LibraryBody({
 			</div>
 
 			{rows === undefined ? (
-				<p className={styles.empty}>Loading…</p>
+				<LoadingStatus className={styles.empty} label="Loading…" />
 			) : shown.length === 0 ? (
-				<p className={styles.empty} data-rocket-inbox-empty="">
-					{rows.length === 0 ? "No threads yet." : "Nothing matches."}
-				</p>
+				<EmptyState.Root className={app.emptyState} data-rocket-empty-state="" data-rocket-inbox-empty="">
+					<EmptyState.Body>
+						<EmptyState.Copy>
+							<EmptyState.Description>
+								{rows.length === 0 ? "No threads yet." : "Nothing matches."}
+							</EmptyState.Description>
+						</EmptyState.Copy>
+					</EmptyState.Body>
+				</EmptyState.Root>
 			) : (
 				<>
 					{waiting.length === 0 ? null : (

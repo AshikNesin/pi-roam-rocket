@@ -11,6 +11,7 @@ import {
 	KeepOffIcon,
 	MoreHorizIcon,
 } from "@earendil-works/pi-roam/v1/web";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Go, Screen } from "../route.ts";
 import { ProjectIcon } from "./project-icon.tsx";
@@ -112,6 +113,7 @@ function Row({
 					</span>
 				) : working ? (
 					<span className={styles.works} data-rocket-side-working="">
+						<WorkingMark working />
 						<span className={styles.said}>Working</span>
 					</span>
 				) : null}

@@ -13,6 +13,7 @@ import {
 import { SessionParts, StepsPane } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import type { Go, Screen, ThreadTab } from "../route.ts";
 import { ProjectChatContext } from "./project-chat.tsx";
 import { ProjectContext } from "./project-context.tsx";
@@ -339,9 +340,9 @@ function Opened({
 						togglePane={() => show(true)}
 					/>
 					{problem !== "" ? (
-						<div className={css.problem} data-rocket-project-problem="" role="alert">
+						<div className={css.problem} data-rocket-project-problem="">
 							<strong>{coordinator === "" ? "This project could not be set up" : "Something went wrong"}</strong>
-							<p>{problem}</p>
+							<ErrorLine text={problem} />
 						</div>
 					) : null}
 					{coordinator !== "" ? (
@@ -358,9 +359,9 @@ function Opened({
 							{project.activityAt <= project.createdAt ? <Greeting project={project} /> : null}
 						</>
 					) : problem === "" ? (
-						<p className={styles.empty} data-rocket-project-waiting="">
-							Setting up…
-						</p>
+						<div data-rocket-project-waiting="">
+							<LoadingStatus className={styles.empty} label="Setting up…" />
+						</div>
 					) : null}
 				</section>
 				{shown ? (
@@ -446,14 +447,16 @@ function Opened({
 									/>
 								) : (
 									<div className={css.gone}>
-										<p>
-											{threads === undefined ? "Opening the thread…" : "This thread isn't here any more."}
-										</p>
-										{threads !== undefined ? (
-											<button className={styles.quiet} onClick={() => at()} type="button">
-												Show all threads
-											</button>
-										) : null}
+										{threads === undefined ? (
+											<LoadingStatus label="Opening the thread…" />
+										) : (
+											<>
+												<p>This thread isn't here any more.</p>
+												<button className={styles.quiet} onClick={() => at()} type="button">
+													Show all threads
+												</button>
+											</>
+										)}
 									</div>
 								)
 							) : tab === "threads" ? (
@@ -484,7 +487,7 @@ export function ProjectView({
 	readonly go: Go;
 }) {
 	const project = useProject(space as WorkspaceId);
-	if (project === "loading") return <p className={styles.empty}>Opening the project…</p>;
+	if (project === "loading") return <LoadingStatus className={styles.empty} label="Opening the project…" />;
 	if (project === "missing")
 		return (
 			<div className={css.gone} data-rocket-project-missing="">

@@ -14,7 +14,9 @@ export function SettingsPage({
 }) {
 	return (
 		<div className={styles.feed}>
-			<h1 className={styles.heading}>{title}</h1>
+			<h1 className={styles.heading} tabIndex={-1}>
+				{title}
+			</h1>
 			<p className={styles.pageLede}>{lede}</p>
 			{children}
 		</div>

@@ -108,6 +108,14 @@ it(
 
 			await rocket.open("inbox/all");
 			await shows(GROUPS);
+			// The active sidebar item says so to assistive technology.
+			await browser.wait(
+				`document.querySelector('[data-rocket-nav="inbox"]')?.getAttribute("aria-current") === "page"`,
+			);
+			assert.equal(
+				await browser.evaluate(`document.querySelector('[data-rocket-nav="home"]')?.getAttribute("aria-current")`),
+				null,
+			);
 			// The All tab is in the address; the tabs count what each one holds.
 			await shows('[data-rocket-inbox-tab="all"][aria-selected="true"]');
 			assert.deepEqual(await texts("[data-rocket-inbox-tab]"), ["Needs you 2", "Stopped 1", "All 7"]);
@@ -157,7 +165,7 @@ it(
 
 			// Nothing matches says so; nothing at all says so too.
 			await browser.type("[data-rocket-inbox-search]", "zzz");
-			await shows("[data-rocket-inbox-empty]");
+			await shows("[data-rocket-inbox-empty][data-rocket-empty-state]");
 			assert.equal(await text("[data-rocket-inbox-empty]"), "Nothing matches.");
 			await browser.evaluate(clear("[data-rocket-inbox-search]"));
 			await gone("[data-rocket-inbox-empty]");

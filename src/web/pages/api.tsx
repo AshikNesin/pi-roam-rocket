@@ -2,11 +2,13 @@
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { ErrorLine, NotAvailable, useAction } from "@earendil-works/pi-roam/v1/web";
+import { useRef, useState } from "react";
 import type { Scope } from "../../contract.ts";
 import { ago } from "../../domain/readable.ts";
 import styles from "../app.module.css";
+import { useFocusAfterRemoval } from "../components/focus-after-removal.ts";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import { useAdmin } from "../hooks/use-admin.ts";
 import { SettingsPage } from "./settings-page.tsx";
 
@@ -29,13 +31,38 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 	const [scope, setScope] = useState<Scope>("read");
 	const [token, setToken] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
+	const focusAfter = useFocusAfterRemoval(admin.data?.keys);
+	const keysHeading = useRef<HTMLHeadingElement>(null);
+	const lede =
+		"Make projects, start threads in them and follow their work from a script or another tool. A key reaches the projects of this place only.";
 
 	if (admin.data === undefined || admin.plain === undefined) {
-		return <SettingsPage lede={admin.wait ?? ""} title="API" />;
+		return (
+			<SettingsPage lede={lede} title="API">
+				{admin.loading ? (
+					<LoadingStatus label={admin.wait ?? "Loading…"} />
+				) : (
+					<div className={styles.notAvailable} data-rocket-admin-refused="">
+						<NotAvailable />
+						{admin.wait !== undefined && admin.wait !== "" ? <p>{admin.wait}</p> : null}
+					</div>
+				)}
+			</SettingsPage>
+		);
 	}
 	const plain = admin.plain;
 	const keys = admin.data.keys.filter((key) => key.workspace === place);
 	const url = `${window.location.origin}${admin.data.base}`;
+	const remove = async (id: string) => {
+		const next = keys[keys.findIndex((key) => key.id === id) + 1];
+		const done = await action.run((ctx) => plain.removeKey({ id }, ctx));
+		if (done.kind !== "done") return;
+		focusAfter(`[data-rocket-key-id="${id}"]`, () =>
+			next === undefined
+				? keysHeading.current
+				: document.querySelector<HTMLElement>(`[data-rocket-key-id="${next.id}"] button`),
+		);
+	};
 
 	const create = async () => {
 		const made = await action.run((ctx) => plain.createKey({ name: name.trim(), scope, workspace: place }, ctx));
@@ -46,20 +73,23 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 	};
 
 	return (
-		<SettingsPage
-			lede="Make projects, start threads in them and follow their work from a script or another tool. A key reaches the projects of this place only."
-			title="API"
-		>
-			<pre className={styles.code} data-rocket-api-url="">{`curl ${url}/projects \\
+		<SettingsPage lede={lede} title="API">
+			<pre className={styles.code} data-rocket-api-url="" data-selectable="">{`curl ${url}/projects \\
   -H "Authorization: Bearer $ROCKET_KEY"`}</pre>
 			<h2 className={styles.heading}>MCP</h2>
 			<p className={styles.pageLede}>
 				The same things as tools for an MCP client (Claude Code, Cursor and others): add this server with a key as
 				its bearer token. A key that reads gets the tools that read.
 			</p>
-			<pre className={styles.code} data-rocket-mcp-url="">{`claude mcp add --transport http rocket ${url}/mcp \\
+			<pre
+				className={styles.code}
+				data-rocket-mcp-url=""
+				data-selectable=""
+			>{`claude mcp add --transport http rocket ${url}/mcp \\
   --header "Authorization: Bearer $ROCKET_KEY"`}</pre>
-			<h2 className={styles.heading}>Keys</h2>
+			<h2 className={styles.heading} ref={keysHeading} tabIndex={-1}>
+				Keys
+			</h2>
 			{token !== null ? (
 				<div className={styles.reveal} data-rocket-token="">
 					<span>Copy this key now. It is not shown again.</span>
@@ -77,7 +107,7 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 				</div>
 			) : null}
 			{keys.map((key) => (
-				<div className={styles.row} data-rocket-key={key.scope} key={key.id}>
+				<div className={styles.row} data-rocket-key={key.scope} data-rocket-key-id={key.id} key={key.id}>
 					<div className={styles.rowMain}>
 						<span className={styles.rowTitle}>{key.name}</span>
 						<code className={styles.rowMeta}>{key.hint}</code>
@@ -89,7 +119,7 @@ export function ApiPage({ place }: { readonly place: WorkspaceId }) {
 					<button
 						className={`${styles.quiet} ${styles.danger}`}
 						disabled={action.pending}
-						onClick={() => void action.run((ctx) => plain.removeKey({ id: key.id }, ctx))}
+						onClick={() => void remove(key.id)}
 						type="button"
 					>
 						Remove

@@ -1,15 +1,37 @@
-// Quiet host-status readout for the status bar: CPU and RAM use, free memory, and a refresh button.
+// Quiet host-status readout for the status bar: a reading, its sampled time in the tooltip, a refresh button, and
+// distinct loading / unavailable states rather than an empty placeholder that looks like a zero reading.
 
+import { RefreshIcon } from "@earendil-works/pi-roam/v1/web";
 import { hostStatusText } from "../../domain/host.ts";
 import styles from "../app.module.css";
 import { useHostStatus } from "../hooks/use-host-status.ts";
 
+/** `14:32` for a sampled time, in the reader's locale. */
+function sampledTime(at: number): string {
+	return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export function HostStatus() {
-	const { status, pending, refresh } = useHostStatus();
-	const words = status === null ? "CPU -- · RAM -- · -- free" : hostStatusText(status);
+	const { status, phase, pending, refresh } = useHostStatus();
+	const words =
+		phase === "loading"
+			? "Reading host…"
+			: phase === "unavailable"
+				? "Host unavailable"
+				: status === null
+					? "Reading host…"
+					: hostStatusText(status);
+	const sampled = status === null ? undefined : `Sampled at ${sampledTime(status.at)}`;
 	return (
-		<span className={styles.hostStatus} data-rocket-host="">
-			<span className={styles.hostWords}>{words}</span>
+		<span
+			className={styles.hostStatus}
+			data-rocket-host=""
+			data-rocket-host-state={phase}
+			{...(status === null ? {} : { "data-rocket-host-at": String(status.at) })}
+		>
+			<span className={styles.hostWords} title={sampled}>
+				{words}
+			</span>
 			<button
 				aria-busy={pending || undefined}
 				aria-label="Refresh host status"
@@ -19,21 +41,7 @@ export function HostStatus() {
 				title="Refresh host status"
 				type="button"
 			>
-				<svg
-					aria-hidden="true"
-					className={pending ? styles.hostSpinning : undefined}
-					fill="none"
-					height="13"
-					stroke="currentColor"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					strokeWidth="2"
-					viewBox="0 0 24 24"
-					width="13"
-				>
-					<path d="M21 12a9 9 0 1 1-2.64-6.36" />
-					<path d="M21 3v6h-6" />
-				</svg>
+				<RefreshIcon aria-hidden="true" className={pending ? styles.hostSpinning : undefined} />
 			</button>
 		</span>
 	);

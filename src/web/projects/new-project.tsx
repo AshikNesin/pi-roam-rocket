@@ -16,6 +16,7 @@ import {
 	REPOSITORIES_MAX,
 } from "../../project-contract.ts";
 import app from "../app.module.css";
+import { useFocusAfterRemoval } from "../components/focus-after-removal.ts";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
 import { RepoPicker } from "../components/repo-picker.tsx";
 import { useWorkspaceId } from "../hooks/use-workspace-id.ts";
@@ -166,6 +167,8 @@ export function NewProject({
 	const [made, setMade] = useState<{ readonly space: WorkspaceId; readonly why: string } | undefined>(undefined);
 	const saving = made !== undefined && made.why === "";
 
+	const focusAfter = useFocusAfterRemoval(repositories.join("|"));
+	const repositoriesHeading = useRef<HTMLHeadingElement>(null);
 	const name = typedName ?? (repositories[0] === undefined ? "" : nameOf(repositories[0]));
 	const [lookIcon, lookColor] = lookOf(useSettled(name));
 	const icon = pickedIcon ?? lookIcon;
@@ -227,9 +230,13 @@ export function NewProject({
 		setRepositoryError("");
 	};
 	const remove = (repository: string) => {
+		const next = repositories[repositories.indexOf(repository) + 1];
+		focusAfter(`[data-rocket-project-chip="${repository}"]`, () =>
+			next === undefined
+				? repositoriesHeading.current
+				: document.querySelector<HTMLElement>(`[data-rocket-project-chip="${next}"] button`),
+		);
 		setRepositories(repositories.filter((one) => one !== repository));
-		// Its button goes with it: the focus stays in the sheet.
-		sheet.current?.focus();
 	};
 
 	const create = async () => {
@@ -337,7 +344,9 @@ export function NewProject({
 				<Swatches color={color} icon={icon} setColor={setColor} setIcon={setIcon} />
 
 				<section className={styles.part}>
-					<h3>Repositories</h3>
+					<h3 ref={repositoriesHeading} tabIndex={-1}>
+						Repositories
+					</h3>
 					{repositories.length === 0 ? null : (
 						<ul className={styles.chips}>
 							{repositories.map((repository, index) => (

@@ -1,6 +1,7 @@
 // Schedules settings page: every project's scheduled threads in one place, with run now, pause, delete, the runs
 // upcoming across projects, and a form that adds one to the project picked.
 
+import { EmptyState } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
@@ -8,6 +9,8 @@ import { ago } from "../../domain/readable.ts";
 import { inWords, upcomingOf } from "../../domain/schedule.ts";
 import type { ProjectSchedule, ProjectScheduleInput } from "../../project-contract.ts";
 import styles from "../app.module.css";
+import { useFocusAfterRemoval } from "../components/focus-after-removal.ts";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import { ProjectIcon } from "../projects/project-icon.tsx";
 import { type Project, useProject, useProjects } from "../projects/use-projects.ts";
 import type { Go } from "../route.ts";
@@ -71,11 +74,13 @@ function ScheduleCard({
 	schedule,
 	held,
 	open,
+	removed,
 }: {
 	readonly name: string;
 	readonly schedule: ProjectSchedule;
 	readonly held: Project;
 	readonly open: (thread: string) => void;
+	removed: (id: string) => void;
 }) {
 	const action = useAction(held.held as never);
 	const { edit } = held;
@@ -99,7 +104,7 @@ function ScheduleCard({
 				{edit !== undefined ? (
 					<button
 						aria-checked={schedule.enabled}
-						aria-label={schedule.enabled ? "Pause" : "Resume"}
+						aria-label={`${schedule.title} enabled`}
 						className={styles.switch}
 						data-rocket-schedule-toggle={schedule.id}
 						disabled={action.pending}
@@ -140,7 +145,13 @@ function ScheduleCard({
 						className={`${styles.quiet} ${styles.danger}`}
 						data-rocket-schedule-remove={schedule.id}
 						disabled={action.pending}
-						onClick={() => void action.run((ctx) => edit.dropSchedule({ id: schedule.id }, ctx))}
+						onClick={() =>
+							void action
+								.run((ctx) => edit.dropSchedule({ id: schedule.id }, ctx))
+								.then((done) => {
+									if (done.kind === "done") removed(schedule.id);
+								})
+						}
 						type="button"
 					>
 						Delete
@@ -275,10 +286,12 @@ function ProjectSchedules({
 	name,
 	project,
 	open,
+	removed,
 }: {
 	readonly name: string;
 	readonly project: Project;
 	readonly open: (thread: string) => void;
+	removed: (id: string) => void;
 }) {
 	return (
 		<section data-rocket-schedules-project={project.space}>
@@ -287,7 +300,7 @@ function ProjectSchedules({
 			</h2>
 			<div className={styles.routines}>
 				{project.schedules.map((one) => (
-					<ScheduleCard held={project} key={one.id} name={name} open={open} schedule={one} />
+					<ScheduleCard held={project} key={one.id} name={name} open={open} removed={removed} schedule={one} />
 				))}
 			</div>
 		</section>
@@ -310,11 +323,21 @@ export function SchedulesPage({ place, go }: { readonly place: WorkspaceId; read
 		projects?.map(({ space, name }) => <Watcher key={space} name={name} report={report} space={space} />) ?? null;
 	const every = useMemo(() => [...held.values()], [held]);
 	const withSchedules = every.filter((one) => one.project.schedules.length > 0);
+	const scheduleIds = withSchedules.flatMap((one) => one.project.schedules.map((schedule) => schedule.id));
+	const focusAfter = useFocusAfterRemoval(scheduleIds.join("|"));
 	const upcoming = upcomingOf(
 		every.flatMap((one) => one.project.schedules),
 		5,
 	);
 	const open = (space: WorkspaceId, thread: string) => go({ view: "projects", space, thread });
+	const removed = (id: string) => {
+		const next = scheduleIds[scheduleIds.indexOf(id) + 1];
+		focusAfter(`[data-rocket-schedule-card="${id}"]`, () =>
+			next === undefined
+				? document.querySelector<HTMLElement>("main h1")
+				: document.querySelector<HTMLElement>(`[data-rocket-schedule-card="${next}"] button`),
+		);
+	};
 
 	return (
 		<SettingsPage
@@ -324,9 +347,17 @@ export function SchedulesPage({ place, go }: { readonly place: WorkspaceId; read
 			{watchers}
 			<div data-rocket-schedules={withSchedules.reduce((sum, one) => sum + one.project.schedules.length, 0)}>
 				{projects === undefined ? (
-					<p className={styles.none}>Loading…</p>
+					<LoadingStatus className={styles.none} label="Loading…" />
 				) : withSchedules.length === 0 ? (
-					<p className={styles.none}>No schedules yet. Add one below, or ask a project's coordinator to.</p>
+					<EmptyState.Root className={styles.emptyState} data-rocket-empty-state="">
+						<EmptyState.Body>
+							<EmptyState.Copy>
+								<EmptyState.Description>
+									No schedules yet. Add one below, or ask a project's coordinator to.
+								</EmptyState.Description>
+							</EmptyState.Copy>
+						</EmptyState.Body>
+					</EmptyState.Root>
 				) : (
 					withSchedules.map((one) => (
 						<ProjectSchedules
@@ -334,6 +365,7 @@ export function SchedulesPage({ place, go }: { readonly place: WorkspaceId; read
 							name={one.name}
 							open={(thread) => open(one.project.space, thread)}
 							project={one.project}
+							removed={removed}
 						/>
 					))
 				)}

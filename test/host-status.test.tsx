@@ -40,11 +40,22 @@ afterEach(async () => {
 	page = undefined;
 });
 
-type Reading = { readonly cpuPercent: number; readonly ramPercent: number; readonly freeBytes: number };
+type Reading = {
+	readonly cpuPercent: number | null;
+	readonly ramPercent: number;
+	readonly freeBytes: number;
+	readonly at: number;
+};
 
 /** Opens the HostStatus component on a RocketAdmin stub whose hostStatus answers `first`, then follows `setReading`. */
-async function opened(first: Reading | Error) {
+async function opened(first: Reading | Error, hold = false) {
 	let reading = first;
+	let release: (() => void) | undefined;
+	const gate = hold
+		? new Promise<void>((resolve) => {
+				release = resolve;
+			})
+		: undefined;
 	const calls = { hostStatus: 0 };
 	const intervals: { readonly every: number; readonly tick: () => void }[] = [];
 	const errors: unknown[] = [];
@@ -72,6 +83,7 @@ async function opened(first: Reading | Error) {
 				newest: async () => ({}),
 				hostStatus: async () => {
 					calls.hostStatus += 1;
+					if (gate !== undefined && calls.hostStatus === 1) await gate;
 					if (reading instanceof Error) throw reading;
 					return reading;
 				},
@@ -133,6 +145,9 @@ async function opened(first: Reading | Error) {
 	return {
 		calls,
 		intervals,
+		release() {
+			release?.();
+		},
 		setReading(value: Reading | Error) {
 			reading = value;
 		},
@@ -143,12 +158,31 @@ const host = () => document.querySelector<HTMLElement>("[data-rocket-host]");
 const refresh = () => document.querySelector<HTMLButtonElement>("[data-rocket-host-refresh]");
 
 describe("host-status readout", () => {
-	it("shows CPU, RAM and free memory, and its accessible refresh button fetches again", async () => {
-		const test = await opened({ cpuPercent: 70.4, ramPercent: 31.2, freeBytes: 14 * 1024 ** 3 });
-		await waitFor(() => assert.equal(host()?.textContent, "CPU 70% · RAM 31% · 14G free"));
-		assert.equal(test.calls.hostStatus, 1);
+	it("shows a loading state until the first reading, then CPU, RAM, free memory and its sampled time", async () => {
+		const at = 1_700_000_000_000;
+		const test = await opened({ cpuPercent: 70.4, ramPercent: 31.2, freeBytes: 14 * 1024 ** 3, at }, true);
+		await waitFor(() => assert.equal(host()?.dataset.rocketHostState, "loading"));
+		await waitFor(() => assert.match(host()?.textContent ?? "", /Reading host/));
+		await waitFor(() => assert.equal(test.calls.hostStatus, 1));
+		assert.equal(host()?.dataset.rocketHostState, "loading");
+
+		test.release();
+		await waitFor(() => assert.equal(host()?.dataset.rocketHostState, "ready"));
+		await waitFor(() => assert.match(host()?.textContent ?? "", /CPU 70% · RAM 31% · 14G free/));
+		assert.equal(host()?.dataset.rocketHostAt, String(at));
+		assert.match(host()?.querySelector(".hostWords")?.getAttribute("title") ?? "", /Sampled at/);
 		assert.equal(test.intervals.length, 1);
 		assert.equal(test.intervals[0]!.every, 30_000);
+		assert.deepEqual(page!.errors, []);
+	});
+
+	it("marks CPU unknown while there is no tick delta, and its accessible refresh button fetches again", async () => {
+		const at = 1_700_000_000_000;
+		const test = await opened({ cpuPercent: null, ramPercent: 31.2, freeBytes: 14 * 1024 ** 3, at });
+		await waitFor(() => assert.match(host()?.textContent ?? "", /CPU – · RAM 31% · 14G free/));
+		assert.equal(host()?.dataset.rocketHostState, "ready");
+		assert.equal(host()?.dataset.rocketHostAt, String(at));
+		assert.equal(test.calls.hostStatus, 1);
 
 		const button = refresh();
 		assert.ok(button !== null);
@@ -159,15 +193,16 @@ describe("host-status readout", () => {
 		assert.ok(button.querySelector("svg[aria-hidden='true']") !== null);
 		assert.ok(host()?.className.includes("hostStatus"), "quiet status-bar styling");
 
-		test.setReading({ cpuPercent: 12.2, ramPercent: 50.1, freeBytes: 512 * 1024 ** 2 });
+		test.setReading({ cpuPercent: 12.2, ramPercent: 50.1, freeBytes: 512 * 1024 ** 2, at: at + 30_000 });
 		await page!.user.click(button);
 		await waitFor(() => assert.match(host()?.textContent ?? "", /CPU 12% · RAM 50% · 512M free/));
 		assert.equal(test.calls.hostStatus, 2);
+		assert.equal(host()?.dataset.rocketHostAt, String(at + 30_000));
 		assert.deepEqual(page!.errors, []);
 	});
 
 	it("refreshes every 30 s while visible and pauses while the page is hidden", async () => {
-		const test = await opened({ cpuPercent: 10, ramPercent: 20, freeBytes: 3 * 1024 ** 3 });
+		const test = await opened({ cpuPercent: 10, ramPercent: 20, freeBytes: 3 * 1024 ** 3, at: Date.now() });
 		await waitFor(() => assert.match(host()?.textContent ?? "", /CPU 10% · RAM 20% · 3G free/));
 		const tick = test.intervals[0]!.tick;
 
@@ -178,21 +213,24 @@ describe("host-status readout", () => {
 		assert.equal(test.calls.hostStatus, 1, "no automatic read while hidden");
 		Object.defineProperty(document, "hidden", hidden ?? { configurable: true, value: false });
 
-		test.setReading({ cpuPercent: 30, ramPercent: 40, freeBytes: 2 * 1024 ** 3 });
+		test.setReading({ cpuPercent: 30, ramPercent: 40, freeBytes: 2 * 1024 ** 3, at: Date.now() });
 		tick();
 		await waitFor(() => assert.match(host()?.textContent ?? "", /CPU 30% · RAM 40% · 2G free/));
 		assert.equal(test.calls.hostStatus, 2);
 		assert.deepEqual(page!.errors, []);
 	});
 
-	it("keeps errors quiet: placeholders stay readable and a later refresh recovers", async () => {
+	it("shows unavailable when no reading can be had, and recovers on the next refresh", async () => {
 		const test = await opened(new Error("host is unreachable"));
 		await waitFor(() => assert.equal(test.calls.hostStatus, 1));
-		await waitFor(() => assert.equal(host()?.textContent, "CPU -- · RAM -- · -- free"));
+		await waitFor(() => assert.equal(host()?.dataset.rocketHostState, "unavailable"));
+		await waitFor(() => assert.match(host()?.textContent ?? "", /Host unavailable/));
+		assert.equal(host()?.dataset.rocketHostAt, undefined);
 		assert.ok(refresh() !== null);
 
-		test.setReading({ cpuPercent: 5, ramPercent: 6, freeBytes: 1024 ** 3 });
+		test.setReading({ cpuPercent: 5, ramPercent: 6, freeBytes: 1024 ** 3, at: Date.now() });
 		await page!.user.click(refresh()!);
+		await waitFor(() => assert.equal(host()?.dataset.rocketHostState, "ready"));
 		await waitFor(() => assert.match(host()?.textContent ?? "", /CPU 5% · RAM 6% · 1G free/));
 		assert.deepEqual(page!.errors, []);
 	});

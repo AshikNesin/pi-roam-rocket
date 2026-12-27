@@ -97,6 +97,7 @@ it("asks, follows the thread, presses what is offered, and reads what changed", 
 	assert.match(await browser.text(`${CHAT} [data-rocket-chip-open]`), /^Fix login for names with spaces/);
 
 	await shows("[data-rocket-report]");
+	await shows("[data-rocket-report] [data-selectable]");
 	await says("[data-rocket-report]", "Login trims the name now.");
 	assert.match(await browser.text("[data-rocket-report] [data-rocket-changes]"), /2 files\+2−1/);
 	await browser.wait(`document.querySelector(${JSON.stringify(CHAT)}).innerText.includes("say the word")`);
@@ -204,6 +205,11 @@ it("keeps what the project is told, and its repositories", { skip: BROWSER_SKIP 
 	await browser.wait(`document.querySelector("[data-rocket-project-repository]").innerText.includes("acme/site")`);
 	await browser.click(`[data-rocket-repository-remove="acme/docs"]`);
 	await gone(`[data-rocket-project-repository="acme/docs"]`);
+	await browser.wait(
+		`document.activeElement?.tagName === "H3" && document.activeElement?.textContent.includes("Repositories")`,
+	);
+	// The instructions and note bodies are read-only selectable regions.
+	await shows("[data-rocket-instructions][data-selectable]");
 
 	// A report opens its thread; Back is to Context again.
 	await says("[data-rocket-report-open]", "Use Pagefind: it needs no server.");
@@ -678,6 +684,7 @@ it("keeps notes: a person's, and those its agents write", OPTIONS, async () => {
 	await about("You · now");
 	await browser.click("[data-rocket-note-open]");
 	await says("[data-rocket-note-text]", "The lockfile is pnpm's.");
+	await shows("[data-rocket-note-text][data-selectable]");
 	await browser.click("[data-rocket-note-edit]");
 	await browser.wait(`document.activeElement?.hasAttribute("data-rocket-note-title")`);
 	await browser.evaluate(`document.querySelector("[data-rocket-note-title]").select()`);
@@ -711,6 +718,10 @@ it("keeps notes: a person's, and those its agents write", OPTIONS, async () => {
 	await browser.click("[data-rocket-note-delete-sure]");
 	await browser.wait(`document.querySelectorAll("[data-rocket-note]").length === 1`);
 	await says(`${CHAT} [data-rocket-noted="gone"]`, "not in memory");
+	// Focus moves to the next note row, not to the body.
+	await browser.wait(
+		`document.activeElement?.hasAttribute("data-rocket-note-open") && document.activeElement?.textContent.includes("Use pnpm 12")`,
+	);
 
 	await browser.click(`[data-rocket-switch="autoMemory"]`);
 	await says(`[data-rocket-context="memory"]`, "Only you write notes.");
@@ -796,6 +807,9 @@ it("shows one who may only read the project, and offers nothing they may not do"
 		await browser.evaluate(`document.documentElement.dataset.colorScheme = "dark"`);
 		// A session is its owner's own until they share it.
 		await browser.wait(`document.querySelector("[data-rocket-conversation-closed]")?.innerText.includes("private")`);
+		await browser.wait(
+			`document.querySelector("[data-rocket-conversation-closed] [data-things-not-available]")?.getClientRects().length > 0`,
+		);
 		await browser.wait(`document.querySelector("[data-rocket-thread-row]") !== null`);
 		await browser.screenshot(join(SHOTS, "project-13-viewer.png"));
 		await browser.click("[data-rocket-thread]");

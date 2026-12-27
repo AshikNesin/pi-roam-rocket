@@ -121,7 +121,7 @@ async function opened(setup: Setup = {}) {
 					calls.newest += 1;
 					return { version: release };
 				},
-				hostStatus: async () => ({ cpuPercent: 10, ramPercent: 20, freeBytes: 1024 ** 3 }),
+				hostStatus: async () => ({ cpuPercent: 10, ramPercent: 20, freeBytes: 1024 ** 3, at: Date.now() }),
 				testPushover: async () => ({ ok: true, message: "" }),
 				createKey: async () => ({ key: {}, token: "" }),
 				removeKey: async () => null,

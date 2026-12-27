@@ -3,14 +3,24 @@
 
 import { type EpochMs, isLoopback, PublicBase } from "@earendil-works/pi-roam/v1";
 import { MySignIns, messages as signInMessages } from "@earendil-works/pi-roam/v1/sign-in";
-import { ErrorLine, type Held, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	CheckIcon,
+	ErrorLine,
+	type Held,
+	NotAvailable,
+	useAction,
+	useHeld,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { PublicAddressPartsAt, QrCode } from "@earendil-works/pi-roam/v1/web/things";
 import { useEffect, useRef, useState } from "react";
 import { INSTRUCTIONS_MAX } from "../../contract.ts";
 import styles from "../app.module.css";
+import { useFocusAfterRemoval } from "../components/focus-after-removal.ts";
 import { GrowingTextarea } from "../components/growing-textarea.tsx";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import { VersionSetting } from "../components/update-notice.tsx";
 import { useAdmin } from "../hooks/use-admin.ts";
 import { SettingsPage } from "./settings-page.tsx";
@@ -23,6 +33,16 @@ const THEMES = [
 	["light", "Light"],
 	["dark", "Dark"],
 ] as const;
+
+/** A refused or unavailable owner remote: the host's neutral state and why it is not shown. */
+function AdminUnavailable({ wait }: { readonly wait?: string | undefined }) {
+	return (
+		<div className={styles.notAvailable} data-rocket-admin-refused="">
+			<NotAvailable />
+			{wait !== undefined && wait !== "" ? <p>{wait}</p> : null}
+		</div>
+	);
+}
 
 function ThemeSetting() {
 	const [theme, setTheme] = usePreference(Theme);
@@ -60,6 +80,8 @@ function ThemeSetting() {
 function GlobalInstructionsSetting() {
 	const admin = useAdmin();
 	const action = useAction(admin.held as never);
+	const focusAfter = useFocusAfterRemoval(admin.data?.globalInstructions);
+	const heading = useRef<HTMLHeadingElement>(null);
 	const [draft, setDraft] = useState<string | undefined>(undefined);
 	const [saved, setSaved] = useState("");
 	const stored = admin.data?.globalInstructions ?? "";
@@ -81,13 +103,20 @@ function GlobalInstructionsSetting() {
 		if (done.kind !== "done") return;
 		setDraft(undefined);
 		setSaved("Cleared.");
+		focusAfter("[data-rocket-global-instructions-clear]", () => heading.current);
 	};
 
 	return (
 		<section aria-label="Global instructions" className={styles.settingsBlock} data-rocket-global-instructions="">
-			<h2 className={styles.heading}>Global instructions</h2>
+			<h2 className={styles.heading} ref={heading} tabIndex={-1}>
+				Global instructions
+			</h2>
 			{admin.data === undefined || admin.plain === undefined ? (
-				<p className={styles.none}>{admin.wait}</p>
+				admin.loading ? (
+					<LoadingStatus label={admin.wait ?? "Loading…"} />
+				) : (
+					<AdminUnavailable wait={admin.wait} />
+				)
 			) : (
 				<>
 					<p className={styles.pageLede}>
@@ -172,6 +201,8 @@ export function NotificationsPage({
 }) {
 	const admin = useAdmin();
 	const action = useAction(admin.held as never);
+	const focusAfter = useFocusAfterRemoval(admin.data?.pushover);
+	const pushoverHeading = useRef<HTMLHeadingElement>(null);
 	const [user, setUser] = useState("");
 	const [token, setToken] = useState("");
 	const [tested, setTested] = useState<string | null>(null);
@@ -221,9 +252,15 @@ export function NotificationsPage({
 			</section>
 
 			<section aria-label="Pushover" className={styles.settingsBlock}>
-				<h2 className={styles.heading}>Pushover</h2>
+				<h2 className={styles.heading} ref={pushoverHeading} tabIndex={-1}>
+					Pushover
+				</h2>
 				{admin.data === undefined || admin.plain === undefined ? (
-					<p className={styles.none}>{admin.wait}</p>
+					admin.loading ? (
+						<LoadingStatus label={admin.wait ?? "Loading…"} />
+					) : (
+						<AdminUnavailable wait={admin.wait} />
+					)
 				) : (
 					<div data-rocket-pushover={admin.data.pushover ? "on" : "off"}>
 						<p className={styles.pageLede}>
@@ -250,7 +287,14 @@ export function NotificationsPage({
 								<button
 									className={`${styles.quiet} ${styles.danger}`}
 									disabled={action.pending}
-									onClick={() => void action.run((ctx) => admin.plain!.removePushover({}, ctx))}
+									onClick={() =>
+										void action
+											.run((ctx) => admin.plain!.removePushover({}, ctx))
+											.then((done) => {
+												if (done.kind !== "done") return;
+												focusAfter('[data-rocket-pushover="on"]', () => pushoverHeading.current);
+											})
+									}
 									type="button"
 								>
 									Remove
@@ -316,12 +360,12 @@ function DeviceLinkPanel() {
 	const hold = useHeld(MySignIns, {}, NO_READ);
 	const origins = useHeld(PublicBase, {}, HOSTS);
 	// Waited for: without knowing whether the Pi has a host name the panel would show the wrong wording.
-	if (origins.kind === "loading") return null;
+	if (origins.kind === "loading") return <LoadingStatus label="Loading…" />;
 	// Not known (failed, unavailable): as with one, the server decides where the link opens.
 	const hosted = origins.kind !== "ready" || origins.held.data.host !== null;
 	switch (hold.kind) {
 		case "loading":
-			return null;
+			return <LoadingStatus label="Loading…" />;
 		case "unavailable":
 			return (
 				<p className={styles.none} data-rocket-device-link-unavailable="">
@@ -484,14 +528,6 @@ function CopyIcon() {
 	return (
 		<svg aria-hidden="true" focusable="false" viewBox="0 -960 960 960">
 			<path d="M360-240q-29.7 0-50.85-21.15Q288-282.3 288-312v-480q0-29.7 21.15-50.85Q330.3-864 360-864h384q29.7 0 50.85 21.15Q816-821.7 816-792v480q0 29.7-21.15 50.85Q773.7-240 744-240H360Zm0-72h384v-480H360v480ZM216-96q-29.7 0-50.85-21.15Q144-138.3 144-168v-552h72v552h456v72H216Zm144-216v-480 480Z" />
-		</svg>
-	);
-}
-
-function CheckIcon() {
-	return (
-		<svg aria-hidden="true" focusable="false" viewBox="0 -960 960 960">
-			<path d="M389-267 195-460l51-52 143 143 325-324 51 51-376 375Z" />
 		</svg>
 	);
 }

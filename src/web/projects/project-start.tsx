@@ -7,6 +7,7 @@ import { useComponent } from "@earendil-works/pi-roam/v1/web";
 import { type ComposerProps, Composer as PiComposer } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useMemo, useRef, useState } from "react";
 import styles from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 import { RepoPicker } from "../components/repo-picker.tsx";
 import { type AdminPlain, useAdmin } from "../hooks/use-admin.ts";
 import type { Go } from "../route.ts";
@@ -100,7 +101,8 @@ function StartAt({
 		if (done.kind === "done") go({ view: "projects", space });
 	};
 
-	if (!quick && typeof project === "string") return <p className={styles.none}>Reading the project…</p>;
+	if (!quick && typeof project === "string")
+		return <LoadingStatus className={styles.none} label="Reading the project…" />;
 	return (
 		<div className={styles.composer} data-rocket-home-composer="" ref={composer}>
 			{Field === undefined ? null : (

@@ -4,7 +4,14 @@
 import type { SessionId, ThingId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, SessionPresence } from "@earendil-works/pi-roam/v1/sessions";
-import { ErrorLine, type SidePartToken, useHeld, usePreHold, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import {
+	ErrorLine,
+	NotAvailable,
+	type SidePartToken,
+	useHeld,
+	usePreHold,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
 import { MainConversationOf, type MainConversationTold, NOT_TOLD } from "@earendil-works/pi-roam/v1/web/sessions";
 import { ConversationCommands, SubagentPane, SubagentsBar } from "@earendil-works/pi-roam/v1/web/subagents";
 import {
@@ -61,9 +68,14 @@ export const Conversation = memo(function Conversation({
 		<>
 			<MainConversationOf onTold={setTold} session={session} />
 			{denied ? (
-				<p className={styles.empty} data-rocket-conversation-closed="">
-					{closed}
-				</p>
+				<div className={css.closed} data-rocket-conversation-closed="">
+					<NotAvailable />
+					{closed === "" ? null : (
+						<p className={css.closedText} data-selectable="">
+							{closed}
+						</p>
+					)}
+				</div>
 			) : failure !== undefined ? (
 				<div className={css.notice}>
 					<ErrorLine text={failure} />

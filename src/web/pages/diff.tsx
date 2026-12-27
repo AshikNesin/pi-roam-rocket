@@ -6,6 +6,7 @@ import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
 import type { FileDiff } from "../../contract.ts";
 import styles from "../app.module.css";
+import { LoadingStatus } from "../components/loading-status.tsx";
 
 /** Bounded cache of constructed `CSSStyleSheet`s shared across rendered file diffs. */
 const MAX_SHEETS = 32;
@@ -73,7 +74,7 @@ export function DiffView({
 	}, [diff, run, asked]);
 
 	if (action.error !== undefined && action.error !== "") return <ErrorLine text={action.error} />;
-	if (files === null) return <p className={styles.empty}>Reading the diff…</p>;
+	if (files === null) return <LoadingStatus className={styles.empty} label="Reading the diff…" />;
 	if (files.length === 0) return <p className={styles.empty}>The pull request changes nothing yet.</p>;
 	return (
 		<div className={styles.diff} data-rocket-diff={files.length}>

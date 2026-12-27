@@ -468,3 +468,18 @@ Settled with Ashik on 26 December 2026.
    what to do with them.
 7. **Workflow**: configurable per project, **Direct** by default. This replaces the earlier *build* and *quick* kinds.
 8. **Memory**: project memory only.
+
+## 11. UI decisions and known caveats
+
+Rocket's page chrome and settings placement are deliberate departures from Pi Roam's default app chrome and settings
+layout. The sidebar with its status line, the Settings sub-pages under Rocket's own rail (General, Notifications,
+Login, Schedules, Stats, API), and the dense 14px/13px type scale in `src/web/app.module.css` are part of Rocket's
+character, not accidental drift from host defaults. Keep them unless a deliberate redesign replaces them.
+
+Known caveat for future control swaps: `src/web/app.module.css` contains unlayered resets (`.app svg` forcing inline
+SVGs to 1rem and `fill: currentcolor`, and `:where(.app) button/input/textarea` resetting typography, borders and
+backgrounds). Pi Roam and Elanor plugin CSS is loaded in `@layer elanor`, so those unlayered rules win regardless of
+specificity and can strip styling from embedded Pi Roam/Elanor controls. Until that CSS-layering/token bridge is done,
+prefer Rocket's own controls in Settings pages and scope any host-component styling (for example `NotAvailable`,
+`EmptyState`, `ErrorLine` or `WorkingMark`) with Rocket rules of sufficient specificity; do not swap bespoke Rocket
+controls for Elanor Button/ConfirmPopover/SegmentedControl/SearchField as part of a small polish pass.

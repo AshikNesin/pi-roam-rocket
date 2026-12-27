@@ -270,8 +270,12 @@
 	text-align: center;
 }
 
-.empty strong {
+.empty strong,
+.empty h3 {
+	margin: 0;
+	font-size: 0.9375rem;
 	font-weight: 500;
+	line-height: 1.4;
 }
 
 .empty p {
