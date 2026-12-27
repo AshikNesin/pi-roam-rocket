@@ -9,6 +9,16 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.36.2]
+
+- **Settings → Login** now uses Rocket's own settings controls for a one-time sign-in link: a Rocket button and field,
+  Copy with confirmation, a dark-on-light QR code at a scannable size for non-loopback links, the expiry note and
+  timer, and Make a new link, in both themes and on phones. Before, Rocket's global app resets (`:where(.app) button`
+  and `input`, and `.app svg` forcing every inline SVG to 1rem) overrode Pi Roam's layered device-link styles, leaving
+  the controls unstyled and the QR code a 16px white square.
+- Tests: `settings.browser.test.ts` checks the Login link flow, Copy, a new link, themed styling and QR size at
+  desktop and phone widths.
+
 ## [2.36.1]
 
 - Fix Markdown emphasis and strong text rendering in Rocket's chat and verification notes by moving to Pi Roam 1.12.0
