@@ -9,6 +9,18 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.38.0]
+
+- **CSS bridge for host Elanor/Pi Roam controls (B1):** Rocket's element resets now live in the low `reset.rocket`
+  cascade layer below Elanor's `elanor.components`/`elanor.prose` layers, so Elanor controls inside `.app` keep their
+  own borders, backgrounds, padding and disabled states, and an Elanor icon SVG is no longer forced to 1rem with
+  `fill: currentcolor`. The `.app` token bridge now maps the semantic color-state, dimension (radii, control sizes,
+  spacing), transition, opacity, shadow and dense type tokens Elanor consumes onto Rocket's palette and metrics, so
+  Button, IconButton, Input/TextArea, Field, SegmentedControl, SearchField, ConfirmPopover, EmptyState, Menu/Popover
+  and the Pi Roam row components look like Rocket's own controls. Rocket's bespoke controls are visually unchanged.
+- Tests: `test/css.bridge.browser.test.ts` checks an Elanor Button, Input, SegmentedControl and IconButton SVG inside
+  `.app` in light and dark themes at phone and desktop widths.
+
 ## [2.37.0]
 
 - **Quick UI/UX pass from the design-guide audit:** labelled `WorkingMark` loading states, Pi Roam `NotAvailable`

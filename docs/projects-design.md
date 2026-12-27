@@ -476,10 +476,11 @@ layout. The sidebar with its status line, the Settings sub-pages under Rocket's 
 Login, Schedules, Stats, API), and the dense 14px/13px type scale in `src/web/app.module.css` are part of Rocket's
 character, not accidental drift from host defaults. Keep them unless a deliberate redesign replaces them.
 
-Known caveat for future control swaps: `src/web/app.module.css` contains unlayered resets (`.app svg` forcing inline
-SVGs to 1rem and `fill: currentcolor`, and `:where(.app) button/input/textarea` resetting typography, borders and
-backgrounds). Pi Roam and Elanor plugin CSS is loaded in `@layer elanor`, so those unlayered rules win regardless of
-specificity and can strip styling from embedded Pi Roam/Elanor controls. Until that CSS-layering/token bridge is done,
-prefer Rocket's own controls in Settings pages and scope any host-component styling (for example `NotAvailable`,
-`EmptyState`, `ErrorLine` or `WorkingMark`) with Rocket rules of sufficient specificity; do not swap bespoke Rocket
-controls for Elanor Button/ConfirmPopover/SegmentedControl/SearchField as part of a small polish pass.
+The CSS bridge for future control swaps is in place (2.38.0): `src/web/app.module.css` puts Rocket's element resets in
+the low `reset.rocket` sublayer (matching Pi Roam's `reset`, `elanor.components` and `elanor.prose` order) and leaves
+Elanor's own controls and SVGs alone, while the `.app` token bridge now maps the semantic color-state, dimension, type,
+transition, opacity and shadow tokens Elanor consumes onto Rocket's dense palette and metrics. Elanor Button,
+IconButton, Input/TextArea, Field, SegmentedControl, SearchField, ConfirmPopover, Menu/Popover and the Pi Roam row
+components can therefore be adopted without losing their styling; keep Rocket's own controls where they already fit,
+and check computed styles (`test/css.bridge.browser.test.ts`) when swapping one in. Portalled popups outside `.app`
+still read Pi Roam's root tokens until they are given a Rocket-owned container.
