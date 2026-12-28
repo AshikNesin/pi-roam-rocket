@@ -338,6 +338,15 @@ it("sends old task and /p/<owner>/<name> links to Home, and keeps a project's th
 	assert.deepEqual(rocketRoute.parse(["t", "task-1", "diff"]), { value: { view: "home" }, inner: [] });
 	assert.deepEqual(rocketRoute.parse([]), { value: { view: "home" }, inner: [] });
 	assert.deepEqual(rocketRoute.parse(["inbox"]), { value: { view: "inbox" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["inbox", "needs"]), { value: { view: "inbox", inbox: "needs" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["inbox", "stopped"]), {
+		value: { view: "inbox", inbox: "stopped" },
+		inner: [],
+	});
+	assert.deepEqual(rocketRoute.parse(["threads"]), { value: { view: "threads" }, inner: [] });
+	// The old Library address and the Inbox's former All tab land on Threads.
+	assert.deepEqual(rocketRoute.parse(["library"]), { value: { view: "threads" }, inner: [] });
+	assert.deepEqual(rocketRoute.parse(["inbox", "all"]), { value: { view: "threads" }, inner: [] });
 	assert.deepEqual(rocketRoute.parse(["schedules"]), { value: { view: "schedules" }, inner: [] });
 	assert.equal(rocketRoute.parse(["board"]), undefined);
 	assert.equal(rocketRoute.parse(["repositories"]), undefined);
@@ -353,6 +362,8 @@ it("sends old task and /p/<owner>/<name> links to Home, and keeps a project's th
 	assert.equal(rocketRoute.parse(["space", "s1", "t", "thread-2", "nope"]), undefined);
 	assert.deepEqual(rocketRoute.format({ view: "home" }), []);
 	assert.deepEqual(rocketRoute.format({ view: "inbox" }), ["inbox"]);
+	assert.deepEqual(rocketRoute.format({ view: "inbox", inbox: "stopped" }), ["inbox", "stopped"]);
+	assert.deepEqual(rocketRoute.format({ view: "threads" }), ["threads"]);
 	assert.deepEqual(rocketRoute.format({ view: "projects", space: "s1" }), ["space", "s1"]);
 	assert.deepEqual(rocketRoute.format({ view: "projects", space: "s1", thread: "thread-2", tab: "diff" }), [
 		"space",

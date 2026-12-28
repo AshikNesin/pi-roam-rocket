@@ -9,6 +9,16 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.42.0]
+
+- **Threads has its own page.** Every thread of every project, grouped by repository with the ones waiting for you
+  first, is a top-level **Threads** page at `threads`, with its search, repository and status filters, instead of the
+  Inbox's All tab. The sidebar has a Threads item with the all-threads count and its "All →" link opens it; Inbox keeps
+  only **Needs you** and **Stopped**. Old `library` and `inbox/all` links land on Threads.
+- Tests: route coverage checks `threads` and the legacy links; browser coverage checks the Threads page, palette entry,
+  filters/search, opening a thread, the sidebar item, count, active state and "All →" link, Inbox without the All tab
+  and its keyboard tabs, and phone layout/sidebar.
+
 ## [2.41.0]
 
 - **Settings sidebar group headings read as section labels:** "You" and "Rocket" are now small, tracked uppercase

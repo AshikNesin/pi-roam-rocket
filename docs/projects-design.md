@@ -416,6 +416,10 @@ other project. The old per-repository view, which §7 removed, comes back as the
 one release it was its own Library page): every thread across projects grouped by repository, with the ones waiting
 for their person first. The sidebar lists the latest threads under the projects.
 
+**Threads page (2.42.0).** The Inbox's **All** tab became its own top-level **Threads** page (`threads`), with a sidebar
+item and `All →` link; `library` and `inbox/all` links land there, and the Inbox keeps **Needs you** and **Stopped**
+only.
+
 **Global instructions (2.34.0).** The owner's standing instructions live in the Pi-wide `rocket.store` (its own
 `global-instructions` table) and are edited in **Settings → General**. A live read model, `rocket.global`, gives a
 project's worker part the text as its own `global_instructions` prompt section, before the project's own instructions;

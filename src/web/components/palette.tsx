@@ -21,6 +21,7 @@ type Command = {
 const PAGES: readonly (readonly [View, string])[] = [
 	["home", "Home"],
 	["inbox", "Inbox"],
+	["threads", "Threads"],
 	["projects", "Projects"],
 	["schedules", "Schedules"],
 	["stats", "Stats"],
