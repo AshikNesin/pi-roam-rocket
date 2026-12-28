@@ -3,9 +3,9 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
@@ -156,6 +156,12 @@ const project = async (space: WorkspaceId) =>
 	(await every(space, ProjectKind))[0] as unknown as ProjectFields & ProjectHow & ProjectMemory & { id: string };
 const threads = async (space: WorkspaceId) =>
 	(await every(space, ThreadKind)) as unknown as (ThreadFields & ThreadHow & { id: string })[];
+
+const exists = (path: string) =>
+	stat(path).then(
+		() => true,
+		() => false,
+	);
 
 async function until<T>(what: string, read: () => Promise<T>, ok: (now: T) => boolean): Promise<T> {
 	for (let tries = 0; tries < 300; tries++) {
@@ -993,4 +999,187 @@ it("schedules, lists, runs, and removes project schedules", async () => {
 	};
 	assert.equal(removed.ok, true);
 	assert.equal(((await as(coordinator, (now: Any, ctx) => now.schedules({}, ctx))) as unknown[]).length, 0);
+});
+
+it("removes a merged thread's scratch folder and keeps its report", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL }), "Reported."]),
+	});
+	await ready(space);
+	const id = await thread(space, { title: "Ship it", brief: "Open a pull request.", workflow: "pull-request" });
+	const [done] = await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done" && one.pr === PULL,
+	);
+	assert.ok(done !== undefined);
+	const location = await h.sessionLocation(done.session);
+	assert.ok(location !== null, "the thread works in a scratch folder");
+	await mkdir(join(location.folder, "repo"), { recursive: true });
+	await writeFile(join(location.folder, "repo", "change.txt"), "changed\n");
+	assert.equal(await exists(join(location.folder, "repo", "change.txt")), true);
+
+	await edit(space, ThreadKind, id, (now, _read, ctx) => now.merge({}, ctx));
+	const [merged] = await until(
+		"a merged thread",
+		() => threads(space),
+		([one]) => one?.merged === true && one?.status === "resolved",
+	);
+	assert.equal(merged?.report, "Opened it.", "its report stays");
+	assert.equal(merged?.pr, PULL, "its pull request stays");
+	assert.equal(await exists(location.folder), false, "the scratch folder is removed");
+});
+
+it("leaves a user-chosen folder alone when a thread is put away", async () => {
+	const space = await make({
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", ["Done."]),
+	});
+	await ready(space);
+	const id = await thread(space, { title: "Read it", brief: "Look into it.", type: "research" });
+	const [done] = await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done",
+	);
+	const folder = join(work, `folder-${Date.now()}`);
+	await mkdir(folder, { recursive: true });
+	await writeFile(join(folder, "mine.txt"), "keep\n");
+	await h.moveSession(done!.session, folder);
+	const moved = await h.sessionLocation(done!.session);
+	assert.equal(moved !== null && (await exists(moved.folder)), true, "the folder is a folder-location session");
+	assert.equal(moved?.folder, folder);
+
+	await edit(space, ThreadKind, id, (now, _read, ctx) => now.resolve({}, ctx));
+	await until(
+		"a resolved thread",
+		() => threads(space),
+		([one]) => one?.status === "resolved",
+	);
+	assert.equal(await exists(join(folder, "mine.txt")), true, "a user-chosen folder is untouched");
+});
+
+it("keeps a working or unmerged thread's scratch folder", async () => {
+	const waiting = callAnswer("codemode", {
+		code: "await new Promise((resolve) => setTimeout(resolve, 1500)); return 'Waited.';",
+	});
+	const space = await make({
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [waiting, "Finished."]),
+	});
+	await ready(space);
+	const id = await thread(space, { title: "Look", brief: "Look into it.", type: "research" });
+	const [working] = await until(
+		"a working thread",
+		() => threads(space),
+		([one]) => one?.id === id && one?.status === "working" && one?.session !== "",
+	);
+	const location = await h.sessionLocation(working!.session);
+	assert.ok(location !== null);
+	assert.equal(await exists(location.folder), true, "a working thread keeps its scratch folder");
+
+	await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.id === id && one?.status === "done",
+	);
+	assert.equal(await exists(location.folder), true, "an unmerged thread keeps its scratch folder");
+});
+
+it("removes only a finished thread's scratch folder, not another session's", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL }), "Reported."]),
+	});
+	await ready(space);
+	const other = await h.sessionAt();
+	const otherLocation = await h.sessionLocation(other);
+	assert.ok(otherLocation !== null, "the other session works in a scratch folder");
+	const id = await thread(space, { title: "Ship it", brief: "Open a pull request.", workflow: "pull-request" });
+	const [done] = await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done" && one.pr === PULL,
+	);
+	const location = await h.sessionLocation(done!.session);
+	assert.ok(location !== null);
+	assert.notEqual(location.folder, otherLocation.folder);
+
+	await edit(space, ThreadKind, id, (now, _read, ctx) => now.merge({}, ctx));
+	await until(
+		"a merged thread",
+		() => threads(space),
+		([one]) => one?.merged === true && one?.status === "resolved",
+	);
+	assert.equal(await exists(location.folder), false, "its own scratch folder is removed");
+	assert.equal(await exists(otherLocation.folder), true, "another session's scratch folder is untouched");
+});
+
+it("does not let a failed scratch removal break a merge", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL }), "Reported."]),
+	});
+	await ready(space);
+	const id = await thread(space, { title: "Ship it", brief: "Open a pull request.", workflow: "pull-request" });
+	const [done] = await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done" && one.pr === PULL,
+	);
+	const location = await h.sessionLocation(done!.session);
+	assert.ok(location !== null);
+	const root = dirname(location.folder);
+	const mode = (await stat(root)).mode & 0o777;
+	await chmod(root, 0o500);
+	try {
+		await edit(space, ThreadKind, id, (now, _read, ctx) => now.merge({}, ctx));
+	} finally {
+		await chmod(root, mode);
+	}
+	const [merged] = await until(
+		"a merged thread",
+		() => threads(space),
+		([one]) => one?.merged === true && one?.status === "resolved",
+	);
+	assert.deepEqual([merged?.merged, merged?.status], [true, "resolved"]);
+	assert.equal(await exists(location.folder), true, "the folder stays when its removal fails");
+});
+
+it("makes the scratch folder again when a put-away thread is picked up", async () => {
+	const space = await make({
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", ["First.", "Second."]),
+	});
+	await ready(space);
+	const id = await thread(space, { title: "Look", brief: "Look into it.", type: "research" });
+	const [done] = await until(
+		"a done thread",
+		() => threads(space),
+		([one]) => one?.status === "done",
+	);
+	const location = await h.sessionLocation(done!.session);
+	assert.ok(location !== null);
+	assert.equal(await exists(location.folder), true);
+
+	await edit(space, ThreadKind, id, (now, _read, ctx) => now.resolve({}, ctx));
+	await until(
+		"a resolved thread",
+		() => threads(space),
+		([one]) => one?.status === "resolved",
+	);
+	assert.equal(await exists(location.folder), false, "put away, its scratch folder is removed");
+
+	await edit(space, ThreadKind, id, (now, _read, ctx) => now.reply({ text: "Again." }, ctx));
+	assert.equal(await exists(location.folder), true, "picked up again, its scratch folder is back");
+	const [again] = await until(
+		"done again",
+		() => threads(space),
+		([one]) => one?.status === "done" && one?.report === "Second.",
+	);
+	assert.equal(again?.report, "Second.");
 });
