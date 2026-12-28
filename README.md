@@ -23,62 +23,64 @@ Open **Rocket** from Pi Roam's app switcher, or go to `/?app=rocket.app`.
 
 ## Projects
 
-A **project** is one long-running conversation with a coordinator. Ask it a question and it answers directly; hand it
-work and it starts background **threads** that work in their own copy of the repository and report back in the chat.
-Once you have a project, **Home** is a quick start for it: pick the project under the composer and send; Rocket opens
-the project to follow the answer.
+1. Open **Projects** (or press `N`) and make a project. A name is enough; you can also give it repositories,
+   instructions, models, a workflow, an icon and a colour.
+2. Say what you want in the chat. The coordinator answers questions itself, and starts a thread for each piece of work.
+   Each thread works in its own copy of the repository, up to eight at a time.
+3. Follow a thread from its line in the chat. It opens beside the conversation with its **Chat**, **Diff**,
+   **Verification** and **Reviewer** tabs.
+4. When a thread is done, the next steps are one press away above the message field: open a pull request, push to the
+   main branch, merge, or have the change explained.
 
 <table>
   <tr>
-    <td width="50%"><b>Projects</b><br><br><img src="docs/screenshots/projects.webp" alt="Projects"></td>
-    <td width="50%"><b>Projects, dark</b><br><br><img src="docs/screenshots/projects-dark.webp" alt="Projects, dark"></td>
+    <td width="50%"><b>The chat and its threads</b><br><br><img src="docs/screenshots/project-chat.webp" alt="A project: the chat with its coordinator, and its threads beside it"></td>
+    <td width="50%"><b>What a thread changed</b><br><br><img src="docs/screenshots/project-diff.webp" alt="A thread's diff beside the chat"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>What was checked</b><br><br><img src="docs/screenshots/project-verification.webp" alt="What the thread and its reviewer checked"></td>
+    <td width="50%"><b>Every project</b><br><br><img src="docs/screenshots/projects.webp" alt="The Projects page"></td>
   </tr>
 </table>
 
-1. Open **Projects** (or press `N`) and create a project with a name, icon, colour, repositories, instructions, and
-   models. Pin the ones you use most to the sidebar.
-2. Talk to the coordinator. Threads appear as live lines in the chat; click any line to open the thread in the side pane
-   with its **Chat**, **Diff**, **Verification**, and **Reviewer** tabs.
-3. When a thread finishes, one-tap suggestions appear above the composer (open a pull request, push to main, walk
-   through the changes, or merge).
+A thread can also do **research**: it changes nothing and ends with a written report, kept in the project's **Context**
+tab. A thread can work across several repositories.
+
+### Workflows
+
+Each project has a workflow, set in its **Settings** tab. You can change any part of it, and ask for another one for a
+single thread.
+
+| Workflow | What happens to a change |
+| --- | --- |
+| **Direct** | It stays in the thread's copy until you decide. New projects start here. |
+| **Pull request** | It comes as a pull request with its checks green. |
+| **Reviewed** | A second agent also reviews the pull request, for up to three rounds, and the thread shows what it checked. You merge. |
+| **YOLO** | The same as Reviewed, then merged by itself once the checks and the review pass. |
+
+### What a project knows
+
+- **Instructions:** what every thread of the project is told. **Settings → General** has global instructions too, for
+  every project on this Pi. Edits reach running sessions at their next request.
+- **Memory:** agents note what later threads should know. You can read, add, edit and delete notes in **Context**, or
+  switch agents' notes off.
+- **Models:** one each for the coordinator, the threads and the reviewer.
+- **Schedules:** threads that start by themselves every few hours, every day or every weekday. Add them in **Context**,
+  or ask the coordinator.
+- **Connections:** let the coordinators of two projects message each other. Off until you switch it on in both.
 
 <table>
   <tr>
-    <td width="50%"><b>Coordinator chat &amp; threads</b><br><br><img src="docs/screenshots/project-chat.webp" alt="Project coordinator chat"></td>
-    <td width="50%"><b>Coordinator chat, dark</b><br><br><img src="docs/screenshots/project-chat-dark.webp" alt="Project coordinator chat, dark"></td>
-  </tr>
-  <tr>
-    <td width="50%"><b>Thread diff in side pane</b><br><br><img src="docs/screenshots/project-diff.webp" alt="Thread diff in side pane"></td>
-    <td width="50%"><b>Reviewed thread proof &amp; merge</b><br><br><img src="docs/screenshots/project-proof.webp" alt="Reviewed thread proof and merge"></td>
-  </tr>
-</table>
-
-### Workflows, memory and settings
-
-- **Workflows:** Choose **Direct** (changes stay in the thread's copy until you decide), **Pull request** (every change
-  opens a PR with green checks), **Reviewed** (a second agent reviews each PR for up to 3 rounds, with proof), or
-  **YOLO** (reviewed against the thread's goal, then merged by itself once checks and review pass). Fine-tune each
-  switch or choose between **Ask me** and **Merge by itself** in the **Settings** tab.
-- **Memory &amp; Context:** Agents save notes on what future threads should know, and you can read, edit, add, or delete
-  notes and instructions in the **Context** tab (or switch agent note-taking off).
-- **Global instructions:** Set standing words for every project under **Settings → General**. Every coordinator, thread
-  and reviewer on this Pi gets them, on top of its project's own instructions, and edits reach running sessions at their
-  next request.
-- **Models:** Pick separate models for the coordinator, threads, and reviewer, and change them at any time.
-
-<table>
-  <tr>
-    <td width="50%"><b>Context &amp; memory</b><br><br><img src="docs/screenshots/project-memory.webp" alt="Project context and memory"></td>
-    <td width="50%"><b>Project settings &amp; workflows</b><br><br><img src="docs/screenshots/project-settings.webp" alt="Project settings and workflows"></td>
+    <td width="50%"><b>Instructions and memory</b><br><br><img src="docs/screenshots/project-memory.webp" alt="A project's Context tab"></td>
+    <td width="50%"><b>Models and workflow</b><br><br><img src="docs/screenshots/project-settings.webp" alt="A project's Settings tab"></td>
   </tr>
 </table>
 
 ## When a thread needs you
 
-A thread needs you when it asked something, could not go on, or its reviewer gave no verdict. Its project shows an
-amber count in the sidebar, and the **Inbox** lists every such thread across projects, with the stopped ones beside
-them. The **Threads** page gathers every thread by repository, the ones waiting for you first. A row opens the thread in
-its project, where you answer in its own composer.
+A thread needs you when it asked something, could not go on, or its review or merge did not go through. Its project
+shows an amber count in the sidebar, and the **Inbox** lists every such thread across projects. A row opens the thread
+in its project, where you answer it.
 
 ![Inbox](docs/screenshots/inbox.webp)
 
@@ -92,39 +94,27 @@ You find out from:
 
 | | |
 | --- | --- |
-| **Home** | A quick start: pick a project under the composer and send, and Rocket opens that project to follow the answer. Pick **No project** to start a thread of its own instead, in the repository you pick; it goes to **Quick tasks**, a project Rocket keeps for them. What waits for you is listed right under. |
-| **Inbox** | Two tabs: the threads that **need you** across projects and the **stopped** ones. |
-| **Threads** | Every thread grouped by repository, the ones waiting for you first, narrowed by a search, a repository and a status. |
+| **Home** | Pick a project under the composer and send; Rocket opens the project to follow the answer. **No project** starts a thread of its own in the repository you pick, kept in a project called **Quick tasks**. What waits for you is listed below. |
+| **Inbox** | The threads that need you, and the stopped ones. |
 | **Projects** | Every project as a card: pin, search, sort, archive. |
-| **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any page or project. `N` makes a new project. |
-| **Board** | Each project's thread pane switches between a list and a board of columns by where each thread stands. |
-| **Schedules** | Every project's scheduled threads in one place: run now, pause, delete, add. |
-| **Stats** | Threads, merges, time to merge, tokens and cost, by repository. |
-| **Appearance** | System, Light or Dark. |
-| **Global instructions** | Standing words for every project's sessions on this Pi (**Settings → General**). |
-| **Notifications** | This browser, and Pushover for your phone. |
-| **Login** | A one-time Pi Roam link that signs one more browser or device in as you. |
-
-Schedules, Stats, Appearance, Notifications and Login are under **Settings**, the gear in the sidebar.
-
-The sidebar lists your pinned and recent projects, then the latest threads across all of them, with **All →** opening the **Threads** page.
+| **Threads** | Every thread by repository, with a search and filters. **All →** in the sidebar opens it. |
+| **Board** | A project's threads in columns by where each stands. Switch between **List** and **Board** above them. |
+| **Search** | `/`, ⌘K or Ctrl+K jumps to any page or project. |
+| **Status bar** | How many threads work and need you, and the CPU, memory and disk of the Pi's machine. |
+| **Settings** | The gear in the sidebar: appearance, global instructions, notifications, a sign-in link for another device, every project's schedules, stats and API keys. |
 
 <table>
   <tr>
     <td width="50%"><b>Home</b><br><br><img src="docs/screenshots/home.webp" alt="Home"></td>
-    <td width="50%"><b>Threads, every thread by repository</b><br><br><img src="docs/screenshots/inbox-all.webp" alt="Threads"></td>
+    <td width="50%"><b>Threads</b><br><br><img src="docs/screenshots/threads.webp" alt="The Threads page"></td>
   </tr>
   <tr>
-    <td width="50%"><b>A project's board</b><br><br><img src="docs/screenshots/board.webp" alt="Board"></td>
+    <td width="50%"><b>Board</b><br><br><img src="docs/screenshots/board.webp" alt="A project's board"></td>
+    <td width="50%"><b>Search</b><br><br><img src="docs/screenshots/palette.webp" alt="The command palette"></td>
+  </tr>
+  <tr>
     <td width="50%"><b>Schedules</b><br><br><img src="docs/screenshots/schedules.webp" alt="Schedules"></td>
-  </tr>
-  <tr>
     <td width="50%"><b>Stats</b><br><br><img src="docs/screenshots/stats.webp" alt="Stats"></td>
-    <td width="50%"><b>API</b><br><br><img src="docs/screenshots/api.webp" alt="API"></td>
-  </tr>
-  <tr>
-    <td width="50%"><b>Command palette</b><br><br><img src="docs/screenshots/palette.webp" alt="Command palette"></td>
-    <td width="50%"><b>Inbox, what needs you</b><br><br><img src="docs/screenshots/inbox.webp" alt="Inbox"></td>
   </tr>
 </table>
 
@@ -143,7 +133,7 @@ without a project), write to coordinators and follow the work. Make a key under 
 ## Limits
 
 - GitHub only, through `gh`.
-- Each thread is its own conversation, and never sees its coordinator's.
+- A thread never sees the coordinator's conversation: it gets a brief, and the project's instructions and notes.
 - Only the Pi's owner can edit API keys and Pushover, and install updates.
 
 ## More

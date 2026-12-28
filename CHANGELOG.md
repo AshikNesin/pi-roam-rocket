@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **The README, its pictures and the demo film show Rocket as it is now:** projects, threads, workflows, memory and the
+  Threads page, in dark mode. `scripts/demo` stages both the film and the README's pictures from the running app.
 - **Rocket's original logo is back:** the climbing rocket with a square of thrust behind it, as drawn when
 the logo was first added, replaces the outline rocket introduced by the 2.24.0 layout refactor in the sidebar and
 Pi Roam's app switcher. The bolt remains for quick tasks.
