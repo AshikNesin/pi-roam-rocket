@@ -360,3 +360,42 @@ it(
 		}
 	},
 );
+
+it("gives the sidebar's projects and threads the room there is, and scrolls only without it", OPTIONS, async () => {
+	const rocket = await openRocket({ width: 1520, height: 855, phone: false });
+	const { browser } = rocket;
+	const { shows, shot, errors } = on(rocket);
+	try {
+		for (const name of ["Shop", "Mobile app", "Inventory", "Newsletter"]) {
+			const space = await rocket.project(name, { icon: "box", color: "blue" });
+			await rocket.thread(
+				space,
+				{ title: `Look at ${name}`, brief: "Look." },
+				{ status: "done", report: "Looked." },
+			);
+			await rocket.thread(space, { title: `Fix ${name}`, brief: "Fix." }, { status: "done", report: "Fixed." });
+		}
+		await rocket.open("");
+		await shows("[data-rocket-side-threads]");
+		await browser.wait(`document.querySelectorAll("[data-rocket-side-thread]").length === 6`);
+		const room = () =>
+			browser.evaluate<{ readonly hidden: number; readonly overFoot: boolean }>(`(() => {
+				const list = document.querySelector("[data-rocket-side-threads]").parentElement;
+				const foot = document.querySelector('[data-rocket-nav="settings"]').getBoundingClientRect();
+				return {
+					hidden: list.scrollHeight - list.clientHeight,
+					overFoot: list.getBoundingClientRect().bottom > foot.top,
+				};
+			})()`);
+		assert.deepEqual(await room(), { hidden: 0, overFoot: false }, "every row shows where there is room");
+		await shot("sidebar");
+		await browser.size({ width: 1280, height: 480, phone: false });
+		await browser.wait("innerHeight === 480");
+		const short = await room();
+		assert.ok(short.hidden > 0, "the list scrolls on a short window");
+		assert.equal(short.overFoot, false, "and stays above the footer");
+		assert.deepEqual(errors(), []);
+	} finally {
+		await rocket.close();
+	}
+});

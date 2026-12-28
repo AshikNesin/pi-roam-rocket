@@ -48,6 +48,11 @@
 	align-self: flex-start;
 }
 
+/* The tab is a flex row, which would drop the space before the count. */
+.count {
+	white-space: pre;
+}
+
 .list {
 	display: flex;
 	flex-direction: column;

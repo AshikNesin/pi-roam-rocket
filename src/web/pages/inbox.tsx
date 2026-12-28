@@ -51,7 +51,7 @@ export function InboxPage({
 						{TABS.map(([one, label]) => (
 							<SegmentedControl.Item data-rocket-inbox-tab={one} key={one} value={one}>
 								{label}
-								{count(one) > 0 ? <span> {count(one)}</span> : null}
+								{count(one) > 0 ? <span className={styles.count}> {count(one)}</span> : null}
 							</SegmentedControl.Item>
 						))}
 					</SegmentedControl.Root>

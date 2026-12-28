@@ -77,6 +77,19 @@ it(
 			await gone("[data-rocket-inbox-all]");
 			await shows('[data-rocket-inbox-tab="needs"][aria-pressed="true"]');
 			assert.deepEqual(await texts("[data-rocket-inbox-tab]"), ["Needs you 2", "Stopped 1"]);
+			// The space before the count is drawn, not only written: the tab is a flex row, which drops it by itself.
+			assert.ok(
+				await browser.evaluate(`(() => {
+					const count = document.querySelector('[data-rocket-inbox-tab="needs"] span:last-child');
+					const digit = document.createRange();
+					digit.setStart(count.lastChild, count.lastChild.length - 1);
+					digit.setEnd(count.lastChild, count.lastChild.length);
+					const label = document.createRange();
+					label.selectNode(count.previousSibling);
+					return digit.getBoundingClientRect().left - label.getBoundingClientRect().right >= 2;
+				})()`),
+				"a gap stands between the label and its count",
+			);
 			// The sidebar names the Inbox as the active page, with its count; there is no top-level Threads item.
 			await browser.wait(
 				`document.querySelector('[data-rocket-nav="inbox"]')?.getAttribute("aria-current") === "page"`,

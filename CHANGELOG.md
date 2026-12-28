@@ -11,6 +11,13 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.43.1]
+
+- **Inbox tabs** show a space between the label and its count again ("Needs you 2", not "Needs you2").
+- **The sidebar's projects and threads** take all the height there is, instead of stopping at 45% and cutting a row in
+  half with empty space below. They scroll only when the window is too short for them.
+- Tests: browser coverage measures the gap in the tab, and the sidebar list on a tall and a short window.
+
 ## [2.43.0]
 
 - **The primary sidebar no longer lists Threads.** The nav is Home, Inbox and Projects again. The Threads page stays at

@@ -5,7 +5,6 @@
 	flex: 0 1 auto;
 	flex-direction: column;
 	min-block-size: 2.5rem;
-	max-block-size: 45%;
 	margin-block-start: 0.5rem;
 	overflow-y: auto;
 	scrollbar-width: thin;
