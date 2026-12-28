@@ -26,11 +26,13 @@ export function SidebarThreads({
 		[rows],
 	);
 	if (latest.length === 0) return null;
+	const onThreads = screen.view === "threads" && screen.space === undefined && screen.thread === undefined;
 	return (
 		<div data-rocket-side-threads="">
 			<div className={styles.heading}>
 				<h2>Threads</h2>
 				<button
+					aria-current={onThreads ? "page" : undefined}
 					className={styles.all}
 					data-rocket-side-threads-all=""
 					onClick={() => go({ view: "threads" })}

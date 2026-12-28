@@ -77,18 +77,12 @@ it(
 			await gone("[data-rocket-inbox-all]");
 			await shows('[data-rocket-inbox-tab="needs"][aria-pressed="true"]');
 			assert.deepEqual(await texts("[data-rocket-inbox-tab]"), ["Needs you 2", "Stopped 1"]);
-			// The sidebar names the Inbox as the active page, with its count; Threads carries the total.
+			// The sidebar names the Inbox as the active page, with its count; there is no top-level Threads item.
 			await browser.wait(
 				`document.querySelector('[data-rocket-nav="inbox"]')?.getAttribute("aria-current") === "page"`,
 			);
-			assert.equal(
-				await browser.evaluate(
-					`document.querySelector('[data-rocket-nav="threads"]')?.getAttribute("aria-current")`,
-				),
-				null,
-			);
+			await gone('[data-rocket-nav="threads"]');
 			assert.match(await text('[data-rocket-nav="inbox"]'), /Inbox\s*2/);
-			assert.match(await text('[data-rocket-nav="threads"]'), /Threads\s*4/);
 			await shows('[data-rocket-need="2"]');
 			await browser.wait('document.title === "(2) Inbox · Rocket"');
 			assert.equal(
@@ -142,7 +136,11 @@ it(
 				`location.pathname.includes("/space/${distill}") && location.pathname.includes("/t/${other}")`,
 			);
 			await shows(`[data-rocket-side-project="${distill}"] [aria-current="page"]`);
-			await gone('[data-rocket-nav="threads"][aria-current="page"]');
+			assert.equal(
+				await browser.evaluate(`document.querySelector('button[data-rocket-nav][aria-current="page"]')`),
+				null,
+				"no primary nav item claims an open project thread",
+			);
 
 			// Arrow keys move between the host segmented control's two tabs, and Enter picks one.
 			await rocket.open("inbox");

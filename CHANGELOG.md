@@ -9,6 +9,15 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.43.0]
+
+- **The primary sidebar no longer lists Threads.** The nav is Home, Inbox and Projects again. The Threads page stays at
+  `threads` and opens from the sidebar Threads section's **All →** link (which now marks itself as the current page
+  while on it) and the command palette; its route, heading, filters, legacy links and title are unchanged.
+- Tests: browser coverage checks the primary nav has no Threads item or count, none of Home/Inbox/Projects claims the
+  Threads page, "All →" is current and highlighted in light and dark on the Threads page and opens it on desktop and
+  phone, and the page, palette entry, filters, legacy links and Inbox still work.
+
 ## [2.42.0]
 
 - **Threads has its own page.** Every thread of every project, grouped by repository with the ones waiting for you

@@ -1,4 +1,4 @@
-// Primary sidebar (Home, Inbox, Threads, Projects, then the projects and the latest threads) and Settings navigation
+// Primary sidebar (Home, Inbox, Projects, then the projects and the latest threads) and Settings navigation
 // sidebar.
 
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -13,7 +13,6 @@ import {
 	SearchIcon,
 	SettingsIcon,
 	useMe,
-	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import styles from "../app.module.css";
@@ -107,7 +106,6 @@ export function Sidebar({
 				{[
 					["home", "Home", <HomeIcon key="home" />, 0] as const,
 					["inbox", "Inbox", <InboxIcon key="inbox" />, waiting] as const,
-					["threads", "Threads", <ViewAgendaIcon key="threads" />, rows.length] as const,
 					["projects", "Projects", <FolderIcon key="projects" />, 0] as const,
 				].map(([view, label, icon, badge]) => {
 					const current = screen.space === undefined && screen.thread === undefined && screen.view === view;
@@ -125,11 +123,7 @@ export function Sidebar({
 						>
 							{icon}
 							<span>{label}</span>
-							{badge > 0 ? (
-								<span className={view === "inbox" ? styles.badge : `${styles.badge} ${styles.badgeCount}`}>
-									{badge}
-								</span>
-							) : null}
+							{badge > 0 ? <span className={styles.badge}>{badge}</span> : null}
 						</button>
 					);
 				})}

@@ -1,6 +1,7 @@
 // The Threads page in a real browser: every thread of every project grouped by repository, the ones waiting for
 // their person first; a search, a repository and a status narrow it; a row opens the thread in its project. The
-// sidebar's Threads item and "All →" link open it, and the old Library and Inbox/All addresses land here too.
+// sidebar's "All →" link opens it (there is no top-level Threads nav item), and the old Library and Inbox/All
+// addresses land here too.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -104,15 +105,20 @@ it(
 			await shows(GROUPS);
 			assert.equal((await text("h1")).trim(), "Threads");
 			await browser.wait('location.pathname.endsWith("/-/threads")');
-			// The active sidebar item says so to assistive technology, and the tab names the page.
-			await browser.wait(
-				`document.querySelector('[data-rocket-nav="threads"]')?.getAttribute("aria-current") === "page"`,
+			// There is no top-level Threads item: the primary nav is Home, Inbox, Projects, none of them claims
+			// the Threads page, and the sidebar's "All →" link says it is the current page for assistive technology.
+			await gone('[data-rocket-nav="threads"]');
+			assert.equal(
+				await browser.evaluate("document.querySelectorAll('[data-rocket-nav]').length"),
+				4,
+				"the primary nav has Home, Inbox and Projects, plus the settings gear",
 			);
 			assert.equal(
-				await browser.evaluate(`document.querySelector('[data-rocket-nav="inbox"]')?.getAttribute("aria-current")`),
+				await browser.evaluate(`document.querySelector('button[data-rocket-nav][aria-current="page"]')`),
 				null,
+				"no primary nav item claims the Threads page",
 			);
-			assert.match(await text('[data-rocket-nav="threads"]'), /Threads\s*7/);
+			await shows('[data-rocket-side-threads-all][aria-current="page"]');
 			await browser.wait('document.title === "(2) Threads · Rocket"');
 			// The all-threads view keeps its host SearchField and its selectors.
 			await shows("[data-rocket-threads]");
@@ -155,16 +161,30 @@ it(
 						searchBg: s.backgroundColor,
 					};
 				})()`);
+			const allBg = () =>
+				browser.evaluate(
+					`getComputedStyle(document.querySelector('[data-rocket-side-threads-all]')).backgroundColor`,
+				);
 			const darkControls = await controls();
 			assert.equal(darkControls.searchFont, "13px");
 			assert.equal(darkControls.searchRadius, "8px");
 			assert.equal(darkControls.searchBorder, "1px");
 			assert.notEqual(darkControls.searchBg, "rgba(0, 0, 0, 0)");
+			const darkAllBg = await allBg();
+			assert.notEqual(darkAllBg, "rgba(0, 0, 0, 0)", "the active All link is highlighted in dark");
 			await theme("light");
 			await shot("light");
 			const lightControls = await controls();
 			assert.equal(lightControls.searchFont, "13px");
 			assert.notEqual(lightControls.searchBg, darkControls.searchBg, "the search field follows the theme");
+			assert.equal(
+				await browser.evaluate(
+					`document.querySelector('[data-rocket-side-threads-all]')?.getAttribute("aria-current")`,
+				),
+				"page",
+			);
+			const lightAllBg = await allBg();
+			assert.notEqual(lightAllBg, "rgba(0, 0, 0, 0)", "the active All link is highlighted in light");
 			await theme("dark");
 
 			// The search narrows everywhere, its clear button has a translated name, and Escape clears it.
@@ -210,10 +230,10 @@ it(
 			// Old links land on Threads: the former Library page and the Inbox's former All tab.
 			await rocket.open("library");
 			await shows("[data-rocket-threads]");
-			await shows('[data-rocket-nav="threads"][aria-current="page"]');
+			await shows('[data-rocket-side-threads-all][aria-current="page"]');
 			await rocket.open("inbox/all");
 			await shows("[data-rocket-inbox-all]");
-			await shows('[data-rocket-nav="threads"][aria-current="page"]');
+			await shows('[data-rocket-side-threads-all][aria-current="page"]');
 
 			// The command palette finds the Threads page.
 			await rocket.open("home");
@@ -231,7 +251,7 @@ it(
 	},
 );
 
-it("keeps Threads on one column on a phone and its sidebar item working", OPTIONS, async () => {
+it("keeps Threads on one column on a phone and its sidebar All link working", OPTIONS, async () => {
 	const rocket = await openRocket(PHONE);
 	const { browser } = rocket;
 	const { shows, gone, text, shot, errors } = on(rocket);
@@ -247,9 +267,9 @@ it("keeps Threads on one column on a phone and its sidebar item working", OPTION
 			{ status: "needs", report: "8080?" },
 		);
 		await rocket.open("home");
-		await shows('[data-rocket-nav="threads"]');
+		await gone('[data-rocket-nav="threads"]');
 		await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length === 0`);
-		// The lists fold behind the toggle; the primary nav stays, and Threads is one press away.
+		// The lists fold behind the toggle; the primary nav stays, and Threads is one press away behind "All →".
 		await browser.click("[data-rocket-side-toggle]");
 		await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length > 0`);
 		await shows("[data-rocket-side-threads]");
@@ -258,9 +278,10 @@ it("keeps Threads on one column on a phone and its sidebar item working", OPTION
 			true,
 			"the open sidebar fits a phone",
 		);
-		await browser.click('[data-rocket-nav="threads"]');
+		await browser.click("[data-rocket-side-threads-all]");
 		await browser.wait(`location.pathname.endsWith("/-/threads")`);
 		await shows(GROUPS);
+		await shows('[data-rocket-side-threads-all][aria-current="page"]');
 		await browser.wait(`document.querySelector("#rocket-side-more").getClientRects().length === 0`);
 		assert.equal((await text("h1")).trim(), "Threads");
 		assert.ok(
@@ -281,7 +302,7 @@ it(
 	async () => {
 		const rocket = await openRocket();
 		const { browser } = rocket;
-		const { shows, texts, shot, errors } = on(rocket);
+		const { shows, gone, texts, shot, errors } = on(rocket);
 		try {
 			const tiny = await rocket.project("Tiny Agents", {
 				icon: "orbit",
@@ -331,7 +352,8 @@ it(
 			await shows("[data-rocket-threads]");
 			await shows(GROUPS);
 			await browser.wait(`location.pathname.endsWith("/-/threads")`);
-			await shows('[data-rocket-nav="threads"][aria-current="page"]');
+			await shows('[data-rocket-side-threads-all][aria-current="page"]');
+			await gone('[data-rocket-nav="threads"]');
 			assert.deepEqual(errors(), []);
 		} finally {
 			await rocket.close();

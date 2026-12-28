@@ -34,6 +34,12 @@
 	color: var(--fg);
 }
 
+.all[aria-current="page"],
+.all[aria-current="page"]:hover {
+	background: var(--active);
+	color: var(--fg);
+}
+
 .all:focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: -2px;

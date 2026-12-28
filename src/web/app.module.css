@@ -777,11 +777,6 @@ button.section:hover,
 	color: var(--warning);
 }
 
-.nav .badgeCount {
-	background: var(--hover);
-	color: var(--muted);
-}
-
 .lists {
 	display: flex;
 	flex: 1;
