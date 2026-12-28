@@ -10,9 +10,14 @@ import {
 	BACKGROUND_CONTEXT as context,
 	type PiRoamPrincipal,
 	type SessionId,
+	sessionOf,
+	ThingsList,
 	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
+import type { Location } from "@earendil-works/pi-roam/v1/harness";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, type AgentThingId, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	owner as machineOwner,
 	type PagePerson,
@@ -142,6 +147,78 @@ export class RocketHarness {
 	}
 
 	agent = (session: string) => ({ kind: "worker", session: session as SessionId }) as const;
+
+	/** The scratch/folder location `session` works in, as its agent thing has it (null: nowhere). */
+	async sessionLocation(session: string): Promise<Location | null> {
+		return this.asServer(async (ctx) => {
+			const workspace = session as unknown as WorkspaceId;
+			const list = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+			try {
+				const listed = await list.list.watch(ctx);
+				try {
+					const agent = listed.value.rows[0]?.thing as AgentThingId | undefined;
+					if (agent === undefined) return null;
+					const ref = await ctx.get(AgentKind.contract, { workspace, thing: agent });
+					try {
+						return (ref.location.value as Location | null) ?? null;
+					} finally {
+						ref.release();
+					}
+				} finally {
+					await listed.stop();
+				}
+			} finally {
+				list.release();
+			}
+		});
+	}
+
+	/** Moves `session` to a user-chosen folder on the machine it works on (a folder-location fixture). */
+	async moveSession(session: string, folder: string): Promise<void> {
+		const current = await this.sessionLocation(session);
+		if (current === null) throw new Error(`test: session ${session} works nowhere`);
+		await this.asServer(async (ctx) => {
+			const workspace = session as unknown as WorkspaceId;
+			const list = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+			try {
+				const listed = await list.list.watch(ctx);
+				try {
+					const agent = listed.value.rows[0]?.thing as AgentThingId | undefined;
+					if (agent === undefined) throw new Error(`test: session ${session} has no agent thing`);
+					const ref = await ctx.get(AgentKind.contract, { workspace, thing: agent });
+					try {
+						const configure = withTicks(ref, "configure");
+						if (configure === undefined) throw new Error(`test: session ${session} cannot be configured`);
+						await configure.moveLocation({ location: { machine: current.machine, folder } }, ctx);
+					} finally {
+						ref.release();
+					}
+				} finally {
+					await listed.stop();
+				}
+			} finally {
+				list.release();
+			}
+		});
+	}
+
+	/** Makes a standalone session as the owner: a scratch folder on This device, or the folder given. */
+	async sessionAt(location: { machine: Location["machine"]; folder: string } | null = null): Promise<SessionId> {
+		return this.asServer(async (ctx) => {
+			const { workspace } = await makeWorkspace(
+				await ctx.get(Things, {}),
+				SessionWorkspace,
+				{
+					workspace: this.pi,
+					name: "Fixture session",
+					input: { model: null, location: location === null ? null : { kind: "folder", location } },
+					by: { kind: "person", person: this.owner.person },
+				},
+				ctx,
+			);
+			return sessionOf(workspace);
+		});
+	}
 
 	admin<T>(
 		who: PiRoamPrincipal,

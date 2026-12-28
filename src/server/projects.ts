@@ -10,6 +10,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
 	allow,
+	appendedPath,
 	arr,
 	BACKGROUND_CONTEXT,
 	type Context,
@@ -35,14 +36,25 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import {
 	makeThing,
 	makeWorkspace,
+	placedFolder,
 	ServerRuntime,
 	Things,
 	thingServer,
 	workspaceServer,
 } from "@earendil-works/pi-roam/v1/server";
+import {
+	MachineConnections,
+	type MachineHost,
+	type MachineKeep,
+	machineScratch,
+	reachMachine,
+	scratchRootOf,
+} from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { PullRead, ToolAnswer } from "../contract.ts";
 import {
@@ -654,6 +666,97 @@ async function mergeThread(thread: Pick<ThreadWhole, "pr" | "proof">): Promise<v
 	}
 }
 
+/** Where `session` works, read from its agent thing; undefined when it has none or can't be read. */
+async function sessionLocation(root: Root, session: string): Promise<Location | undefined> {
+	if (session === "") return undefined;
+	try {
+		const workspace = session as WorkspaceId;
+		const agent = (await thingsOf(root, workspace, AgentKind.name))[0];
+		if (agent === undefined) return undefined;
+		const ref = await root.get(AgentKind.contract, { workspace, thing: agent as IdOf<typeof AgentKind> });
+		try {
+			return (ref.location.value as Location | null) ?? undefined;
+		} finally {
+			ref.release();
+		}
+	} catch {
+		return undefined;
+	}
+}
+
+/** The host of machine `machine` as the server reaches it in `workspace`; undefined when it isn't there. */
+async function hostOn(
+	root: Root,
+	keep: MachineKeep,
+	workspace: WorkspaceId,
+	machine: MachineId,
+): Promise<MachineHost | undefined> {
+	try {
+		const things = await root.get(Things, {});
+		return await reachMachine(things, keep, workspace, machine as never, root);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Whether `location` is the scratch folder Pi Roam made for `session` on `host`: a folder named by the session's id
+ * directly in the machine's scratch root. A folder someone chose is never one.
+ */
+async function ownScratch(host: MachineHost, location: Location, session: string, root: Root): Promise<boolean> {
+	if (session === "" || session.includes("/") || session.includes("\\")) return false;
+	const rawRoot = scratchRootOf(host);
+	const placed = await placedFolder(host.env, rawRoot, root).catch(() => undefined);
+	const rootPath = placed?.ok === true ? placed.value : rawRoot;
+	const expected = appendedPath(rootPath, session);
+	const rawExpected = appendedPath(rawRoot, session);
+	if (expected === undefined) return false;
+	return location.folder === expected || (rawExpected !== undefined && location.folder === rawExpected);
+}
+
+/**
+ * Removes the scratch folder Pi Roam made for a finished thread's session, when that session still works in it.
+ * Conservative: skips anything uncertain, never throws, and leaves a failed removal as it is.
+ */
+async function dropThreadScratch(
+	root: Root,
+	keep: MachineKeep,
+	space: WorkspaceId,
+	thread: Pick<ThreadWhole, "session" | "status" | "stage" | "merged">,
+): Promise<void> {
+	try {
+		if (thread.session === "") return;
+		if (thread.status === "working" || thread.stage === "reviewing") return;
+		if (thread.status !== "resolved" && !(thread.status === "done" && thread.merged)) return;
+		const location = await sessionLocation(root, thread.session);
+		if (location === undefined) return;
+		const host = await hostOn(root, keep, space, location.machine);
+		if (host === undefined) return;
+		if (!(await ownScratch(host, location, thread.session, root))) return;
+		await host.env.remove(location.folder, { recursive: true, force: true }, root);
+	} catch {
+		// A scratch folder that stays is not a failed merge or put-away.
+	}
+}
+
+/**
+ * Makes sure the scratch folder Pi Roam made for a resumed thread's session exists again, if it was put back when the
+ * thread was put away. Does nothing for a folder someone chose or a session with no location, and never throws.
+ */
+async function ensureThreadScratch(root: Root, keep: MachineKeep, space: WorkspaceId, session: string): Promise<void> {
+	try {
+		if (session === "") return;
+		const location = await sessionLocation(root, session);
+		if (location === undefined) return;
+		const host = await hostOn(root, keep, space, location.machine);
+		if (host === undefined) return;
+		if (!(await ownScratch(host, location, session, root))) return;
+		await machineScratch(space, location.machine, session, root);
+	} catch {
+		// A folder that can't be made now leaves the resumed turn as it is.
+	}
+}
+
 export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	const Settings = rocketPlugin.thingValue(ProjectKind, "project-state", {
 		version: 1,
@@ -893,7 +996,14 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 			const how = ThreadsHow.at(self, thing);
 			const extra = ThreadsExtra.at(self, thing);
 			const runtime = self.registry(ServerRuntime);
+			const keep = self.registry(MachineConnections);
 			const threads = self.get(ProjectThreads, {});
+			const dropScratch = async (ctx: Root) => {
+				const fields = { ...state.value.value, ...how.value.value };
+				await runtime.value.host.root((root) => dropThreadScratch(root, keep.value, workspace, fields), ctx);
+			};
+			const ensureScratch = async (ctx: Root, session: string) =>
+				runtime.value.host.root((root) => ensureThreadScratch(root, keep.value, workspace, session), ctx);
 			const change = async (given: Partial<ThreadFields>, ctx: Root) => {
 				await state.update((now) => ({ ...now, ...given, updatedAt: Date.now() }), ctx);
 				if (given.status === "working") await threads.owe({ thread: thing, space: workspace }, ctx);
@@ -911,6 +1021,7 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 			const isMerged = async (ctx: Root) => {
 				await how.update((now) => ({ ...now, merged: true }), ctx);
 				if (state.value.value.status !== "working") await change({ status: "resolved", doing: "" }, ctx);
+				await dropScratch(ctx);
 			};
 			/**
 			 * Tells the coordinator of a merge it did not make itself. On the server's own time, and never in the way of
@@ -966,10 +1077,12 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 					return drawDiff(kept);
 				},
 				reply: async ({ text }, ctx) => {
-					const { session } = state.value.value;
+					const { session, status } = state.value.value;
 					if (session === "") throw invalid("args", "rocket: the thread is still being set up");
 					await endReview(ctx);
 					await how.update((now) => ({ ...now, round: 0 }), ctx);
+					// A thread put away had its scratch folder removed: make its folder again before it starts work.
+					if (status !== "working") await ensureScratch(ctx, session);
 					// Marked first: a quick answer must find the report owed.
 					await change({ status: "working", doing: "" }, ctx);
 					await runtime.value.host.root(
@@ -991,9 +1104,14 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 					await change({ status: "resolved", doing: "" }, ctx);
 					await endReview(ctx);
 					if (working) await runtime.value.host.root((root) => halt(root, state.value.value.session), ctx);
+					await dropScratch(ctx);
 					return null;
 				},
-				set: (given, ctx) => change(said(given) as Partial<ThreadFields>, ctx),
+				set: async (given, ctx) => {
+					await change(said(given) as Partial<ThreadFields>, ctx);
+					if (state.value.value.status === "resolved") await dropScratch(ctx);
+					return null;
+				},
 				spend: async ({ tokens, micros, doing }, ctx) => {
 					if (tokens === 0 && micros === 0 && (doing === undefined || doing === state.value.value.doing))
 						return null;
@@ -1102,6 +1220,7 @@ const envMs = (name: string, fallback: number): number => {
 function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ProjectThreads, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
+		const keep = self.registry(MachineConnections);
 		const table = self.table(OwedTable);
 		const owed = new Map<string, Owed & { readonly begun: number }>();
 		/** Each thread's hand-over under way: the next waits for it. */
@@ -1117,7 +1236,7 @@ function serveThreads(host: FacetHost<PiRoamPrincipal>): void {
 			if (one === undefined) return;
 			const { space, since, begun } = one;
 			const told = await runtime.value.host.root(
-				(root) => handOver(root, space as WorkspaceId, thread, words, failed, since, begun),
+				(root) => handOver(root, keep.value, space as WorkspaceId, thread, words, failed, since, begun),
 				BACKGROUND_CONTEXT,
 			);
 			// Set to work again meanwhile, or in review now: that owes a report of its own.
@@ -1266,6 +1385,7 @@ async function endOf(
  */
 async function handOver(
 	root: Root,
+	keep: MachineKeep,
 	space: WorkspaceId,
 	id: string,
 	words: string,
@@ -1309,6 +1429,8 @@ async function handOver(
 	if (next === "nothing") return true;
 	if (next === "review" && (await startReview(root, space, project, id))) return false;
 	const thread = { ...(await within(root, ThreadKind, space, id, async (held) => held.fields())), id };
+	// A turn that ended with its pull request already merged (seen on GitHub while it worked) is done now.
+	await dropThreadScratch(root, keep, space, thread);
 	return within(root, ProjectKind, space, project, async (held) => {
 		const { coordinator, suggestions, notes } = held.fields();
 		const learned = notes.filter((one) => one.from === id && one.at >= begun).map((one) => one.title);
@@ -1444,6 +1566,7 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 		ProjectRemote,
 		(_params, _principal, { session }, self) => {
 			const runtime = self.registry(ServerRuntime);
+			const keep = self.registry(MachineConnections);
 			const asServer = <T>(ctx: Root, fn: (root: Root) => Promise<T>) => runtime.value.host.root(fn, ctx);
 
 			/** Runs `fn` for the project's coordinator, on one of its own threads. */
@@ -1775,8 +1898,12 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 						const part = await partOf(root, session);
 						if (part?.role === "thread")
 							await within(root, ThreadKind, part.space, part.thread, async (held) => {
-								if (held.fields().status !== "working")
+								const now = held.fields();
+								if (now.status !== "working") {
+									// Put away and picked up again (also from the session's own chat): its scratch folder is made again.
+									if (now.session !== "") await ensureThreadScratch(root, keep.value, part.space, now.session);
 									await held.ops.set({ status: "working", doing: "" }, root);
+								}
 							});
 						else if (part?.role === "coordinator")
 							await (await root.get(ProjectThreads, {})).turn({ session, person }, root);

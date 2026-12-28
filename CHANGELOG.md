@@ -9,6 +9,17 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.40.0]
+
+- **Scratch folders are cleaned up when a thread is put away:** when a thread is merged or resolved (or finishes with
+  its pull request already merged), Rocket removes the Pi Roam scratch folder its session worked in, when that folder
+  is the thread's own `<scratch root>/<session id>`. User-chosen folders, other sessions' scratch folders and the
+  scratch folders of working or unmerged threads are left alone; the stored report and patch stay viewable. A failed
+  removal never breaks a merge or put-away. Resuming a put-away thread makes its scratch folder again before it works.
+- Tests: server coverage checks that a merged thread's scratch folder is removed, a user-chosen folder and a
+  working/unmerged thread's scratch stay, another session's scratch stays, a failed removal does not break the merge,
+  and a resumed thread gets its scratch folder back.
+
 ## [2.39.0]
 
 - **Host controls in Rocket's pages (B2/B3/B4/A4/A5):** Rocket's theme picker, Inbox tabs, project pane tabs, thread
