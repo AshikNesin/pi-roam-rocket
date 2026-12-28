@@ -1,5 +1,5 @@
-// Rocket's Inbox: every thread of every project that needs its person, the ones that were stopped, and all of them by
-// repository. A row opens its thread in its project. The tab is in the address (`inbox/[needs|stopped|all]`).
+// Rocket's Inbox: every thread of every project that needs its person, and the ones that were stopped. A row opens its
+// thread in its project. The tab is in the address (`inbox/[needs|stopped]`).
 
 import { EmptyState, SegmentedControl } from "@earendil-works/elanor-react";
 import { useMemo } from "react";
@@ -10,12 +10,10 @@ import { LoadingStatus } from "../components/loading-status.tsx";
 import styles from "../inbox.module.css";
 import type { Somewhere } from "../projects/thread-counts.tsx";
 import type { Go, InboxTab } from "../route.ts";
-import { LibraryBody } from "./library.tsx";
 
 const TABS = [
 	["needs", "Needs you"],
 	["stopped", "Stopped"],
-	["all", "All"],
 ] as const satisfies readonly (readonly [InboxTab, string])[];
 
 export function InboxPage({
@@ -35,8 +33,7 @@ export function InboxPage({
 				.sort((a, b) => b.thread.updatedAt - a.thread.updatedAt),
 		[rows, tab],
 	);
-	const count = (one: InboxTab) =>
-		(rows ?? []).filter(({ thread }) => (one === "all" ? true : thread.status === one)).length;
+	const count = (one: InboxTab) => (rows ?? []).filter(({ thread }) => thread.status === one).length;
 	return (
 		<div className={`${styles.page} ${styles.pageSingle}`} data-rocket-inbox="">
 			<section className={styles.listPane}>
@@ -59,9 +56,7 @@ export function InboxPage({
 						))}
 					</SegmentedControl.Root>
 				</header>
-				{tab === "all" ? (
-					<LibraryBody go={go} rows={rows} />
-				) : rows === undefined ? (
+				{rows === undefined ? (
 					<LoadingStatus className={styles.empty} label="Loading…" />
 				) : shown.length === 0 ? (
 					<EmptyState.Root

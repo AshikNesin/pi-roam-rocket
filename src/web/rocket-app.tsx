@@ -21,11 +21,12 @@ import { InboxPage } from "./pages/inbox.tsx";
 import { SchedulesPage } from "./pages/schedules.tsx";
 import { GeneralSettingsPage, LoginPage, NotificationsPage } from "./pages/settings.tsx";
 import { StatsPage } from "./pages/stats.tsx";
+import { ThreadsPage } from "./pages/threads.tsx";
 import { NewProject } from "./projects/new-project.tsx";
 import { ProjectView } from "./projects/project-view.tsx";
 import { ProjectsPage } from "./projects/projects-page.tsx";
 import { useThreadCounts } from "./projects/thread-counts.tsx";
-import { isUnderSettings, type Screen } from "./route.ts";
+import { isUnderSettings, type Screen, type View } from "./route.ts";
 
 /** Where Rocket's projects live: the app's root workspace, or the nearest non-session workspace above the address. */
 function placeOf(root: WorkspaceId | null, path: AppProps<Screen>["path"]): WorkspaceId {
@@ -36,6 +37,20 @@ function placeOf(root: WorkspaceId | null, path: AppProps<Screen>["path"]): Work
 	}
 	return PI_WORKSPACE;
 }
+
+/** The browser tab's page name for each of Rocket's pages. */
+const PAGE_TITLES: Record<View, string> = {
+	home: "Home",
+	inbox: "Inbox",
+	threads: "Threads",
+	projects: "Projects",
+	schedules: "Schedules",
+	stats: "Stats",
+	api: "API",
+	settings: "Settings",
+	notifications: "Notifications",
+	login: "Login",
+};
 
 /** Width reserved at the end of Pi Roam's shared title row, if active. */
 function useTopEnd(): number {
@@ -71,10 +86,23 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 	);
 	const told = useRef<ReadonlySet<string> | null>(null);
 
-	// The tab's title counts what needs its person; a thread that comes to need them while the tab is hidden notifies.
+	const pageTitle = screen.space !== undefined ? "Projects" : PAGE_TITLES[screen.view];
+
+	// The tab's title names the page and counts what needs its person.
 	useEffect(() => {
-		const bare = document.title.replace(/^\(\d+\) /, "");
-		document.title = waiting > 0 ? `(${waiting}) ${bare}` : bare;
+		const base = `${pageTitle} · Rocket`;
+		document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
+	}, [pageTitle, waiting]);
+
+	useEffect(
+		() => () => {
+			document.title = document.title.replace(/^\(\d+\) /, "");
+		},
+		[],
+	);
+
+	// A thread that comes to need its person while the tab is hidden notifies.
+	useEffect(() => {
 		const calling = rows?.filter((one) => one.thread.status === "needs") ?? [];
 		const before = told.current;
 		told.current = new Set(calling.map((one) => `${one.space}:${one.thread.id}`));
@@ -91,14 +119,7 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 				go({ view: "projects", space: one.space, thread: one.thread.id });
 			};
 		}
-	}, [rows, waiting, notify, go]);
-
-	useEffect(
-		() => () => {
-			document.title = document.title.replace(/^\(\d+\) /, "");
-		},
-		[],
-	);
+	}, [rows, notify, go]);
 
 	const topEnd = useTopEnd();
 	useChrome(false);
@@ -177,6 +198,8 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								<ProjectView go={go} key={screen.space} place={place} screen={screen} space={screen.space} />
 							) : screen.view === "inbox" ? (
 								<InboxPage go={go} rows={rows} tab={screen.inbox ?? "needs"} />
+							) : screen.view === "threads" ? (
+								<ThreadsPage go={go} rows={rows} />
 							) : screen.view === "projects" ? (
 								<ProjectsPage go={go} make={() => setMaking(true)} place={place} />
 							) : screen.view === "schedules" ? (

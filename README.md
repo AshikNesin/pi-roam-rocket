@@ -77,7 +77,8 @@ the project to follow the answer.
 
 A thread needs you when it asked something, could not go on, or its reviewer gave no verdict. Its project shows an
 amber count in the sidebar, and the **Inbox** lists every such thread across projects, with the stopped ones beside
-them. A row opens the thread in its project, where you answer in its own composer.
+them. The **Threads** page gathers every thread by repository, the ones waiting for you first. A row opens the thread in
+its project, where you answer in its own composer.
 
 ![Inbox](docs/screenshots/inbox.webp)
 
@@ -92,7 +93,8 @@ You find out from:
 | | |
 | --- | --- |
 | **Home** | A quick start: pick a project under the composer and send, and Rocket opens that project to follow the answer. Pick **No project** to start a thread of its own instead, in the repository you pick; it goes to **Quick tasks**, a project Rocket keeps for them. What waits for you is listed right under. |
-| **Inbox** | Three tabs: the threads that **need you** across projects, the **stopped** ones, and **All**: every thread grouped by repository, the ones waiting for you first, narrowed by a search, a repository and a status. |
+| **Inbox** | Two tabs: the threads that **need you** across projects and the **stopped** ones. |
+| **Threads** | Every thread grouped by repository, the ones waiting for you first, narrowed by a search, a repository and a status. |
 | **Projects** | Every project as a card: pin, search, sort, archive. |
 | **Search** | The search icon, `/`, ⌘K or Ctrl+K jumps to any page or project. `N` makes a new project. |
 | **Board** | Each project's thread pane switches between a list and a board of columns by where each thread stands. |
@@ -105,12 +107,12 @@ You find out from:
 
 Schedules, Stats, Appearance, Notifications and Login are under **Settings**, the gear in the sidebar.
 
-The sidebar lists your pinned and recent projects, then the latest threads across all of them.
+The sidebar lists your pinned and recent projects, then the latest threads across all of them, with **All →** opening the **Threads** page.
 
 <table>
   <tr>
     <td width="50%"><b>Home</b><br><br><img src="docs/screenshots/home.webp" alt="Home"></td>
-    <td width="50%"><b>Inbox, every thread by repository</b><br><br><img src="docs/screenshots/inbox-all.webp" alt="Inbox, All tab"></td>
+    <td width="50%"><b>Threads, every thread by repository</b><br><br><img src="docs/screenshots/inbox-all.webp" alt="Threads"></td>
   </tr>
   <tr>
     <td width="50%"><b>A project's board</b><br><br><img src="docs/screenshots/board.webp" alt="Board"></td>
