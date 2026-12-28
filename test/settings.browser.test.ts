@@ -746,3 +746,195 @@ it("saves and clears the global instructions in Settings", OPTIONS, async () => 
 		await rocket.close();
 	}
 });
+
+it(
+	"styles the Settings sidebar group headings as labelled sections in light and dark at desktop and phone widths",
+	OPTIONS,
+	async () => {
+		const rocket = await openRocket();
+		const { browser } = rocket;
+		const { shows, shot, theme, errors } = on(rocket);
+		try {
+			await rocket.open("settings");
+			await shows("[data-rocket-global-instructions]");
+
+			const read = () =>
+				browser.evaluate<{
+					readonly headings: readonly {
+						readonly text: string;
+						readonly ariaLabel: string | null;
+						readonly fontWeight: string;
+						readonly textTransform: string;
+						readonly fontSize: number;
+						readonly letterSpacing: number;
+						readonly color: string;
+						readonly contrast: number;
+						readonly display: string;
+						readonly visible: boolean;
+						readonly above: boolean;
+						readonly right: number;
+						readonly headingBlockSize: number;
+					}[];
+					readonly navFontSize: number;
+					readonly navIds: readonly string[];
+					readonly order: readonly (readonly string[])[];
+					readonly scrollWidth: number;
+					readonly viewport: number;
+				}>(`(() => {
+				const app = document.querySelector("[data-rocket-app]");
+				const nav = document.querySelector('nav[aria-label="Settings"]');
+				if (app === null || nav === null) throw new Error("Settings sidebar is missing");
+				const px = (value) => parseFloat(value);
+				const pixel = (value) => {
+					const canvas = document.createElement("canvas");
+					canvas.width = 1;
+					canvas.height = 1;
+					const ctx = canvas.getContext("2d", { willReadFrequently: true });
+					ctx.clearRect(0, 0, 1, 1);
+					ctx.fillStyle = value;
+					ctx.fillRect(0, 0, 1, 1);
+					const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+					return { r, g, b, a: a / 255 };
+				};
+				const luminance = ({ r, g, b }) => {
+					const channel = (value) => {
+						const s = value / 255;
+						return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+					};
+					return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+				};
+				const contrast = (foreground, background) => {
+					const mix = {
+						r: foreground.r * foreground.a + background.r * (1 - foreground.a),
+						g: foreground.g * foreground.a + background.g * (1 - foreground.a),
+						b: foreground.b * foreground.a + background.b * (1 - foreground.a),
+					};
+					const one = luminance(mix);
+					const two = luminance(background);
+					return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
+				};
+				const background = pixel(getComputedStyle(app).backgroundColor);
+				const sections = [...nav.querySelectorAll("section")];
+				const headings = sections.map((section) => {
+					const heading = section.querySelector("h2");
+					const first = section.querySelector("button[data-rocket-nav]");
+					if (heading === null || first === null) throw new Error("a settings group is missing its heading or item");
+					const cs = getComputedStyle(heading);
+					const box = heading.getBoundingClientRect();
+					return {
+						text: heading.textContent.trim(),
+						ariaLabel: section.getAttribute("aria-label"),
+						fontWeight: cs.fontWeight,
+						textTransform: cs.textTransform,
+						fontSize: px(cs.fontSize),
+						letterSpacing: px(cs.letterSpacing),
+						color: cs.color,
+						contrast: contrast(pixel(cs.color), background),
+						display: cs.display,
+						visible: box.width > 0 && box.height > 0 && cs.visibility !== "hidden",
+						above: first.getBoundingClientRect().top >= box.bottom - 0.5,
+						right: box.right,
+						headingBlockSize: box.height,
+					};
+				});
+				const item = nav.querySelector("button[data-rocket-nav]");
+				return {
+					headings,
+					navFontSize: px(getComputedStyle(item).fontSize),
+					navIds: [...nav.querySelectorAll("button[data-rocket-nav]")].map((one) => one.getAttribute("data-rocket-nav")),
+					order: sections.map((section) =>
+						[...section.querySelectorAll("h2, button[data-rocket-nav]")].map((one) => one.textContent.trim()),
+					),
+					scrollWidth: document.documentElement.scrollWidth,
+					viewport: window.innerWidth,
+				};
+			})()`);
+
+			const check = async (label: string) => {
+				const readBack = await read();
+				assert.deepEqual(
+					readBack.headings.map((one) => one.text),
+					["You", "Rocket"],
+					`${label}: the two group headings are present`,
+				);
+				assert.deepEqual(
+					readBack.headings.map((one) => one.ariaLabel),
+					["You", "Rocket"],
+					`${label}: each group keeps its section label`,
+				);
+				assert.deepEqual(readBack.order, [
+					["You", "General", "Notifications", "Login"],
+					["Rocket", "Schedules", "Stats", "API"],
+				]);
+				assert.deepEqual(readBack.navIds, [
+					"settings-general",
+					"notifications",
+					"login",
+					"schedules",
+					"stats",
+					"api",
+				]);
+				for (const heading of readBack.headings) {
+					const name = `${label} "${heading.text}"`;
+					assert.equal(heading.fontWeight, "600", `${name}: heading should be bold`);
+					assert.equal(heading.textTransform, "uppercase", `${name}: heading should be uppercase`);
+					assert.ok(
+						heading.letterSpacing >= 0.5,
+						`${name}: heading should be tracked, got ${heading.letterSpacing}px`,
+					);
+					assert.ok(
+						heading.fontSize < readBack.navFontSize && heading.fontSize <= 12,
+						`${name}: heading should be smaller than nav items (${heading.fontSize}px vs ${readBack.navFontSize}px)`,
+					);
+					assert.ok(heading.contrast >= 4.5, `${name}: contrast should be at least 4.5, got ${heading.contrast}`);
+					assert.equal(
+						heading.display,
+						"block",
+						`${name}: heading should be a block label, got ${heading.display}`,
+					);
+					assert.equal(heading.visible, true, `${name}: heading should be visible`);
+					assert.equal(heading.above, true, `${name}: heading should sit above its nav items`);
+					assert.ok(
+						heading.right <= readBack.viewport + 1,
+						`${name}: heading is outside the viewport (${heading.right} > ${readBack.viewport})`,
+					);
+				}
+				assert.ok(
+					readBack.scrollWidth <= readBack.viewport + 1,
+					`${label}: horizontal overflow (${readBack.scrollWidth} > ${readBack.viewport})`,
+				);
+				return readBack;
+			};
+
+			const darkDesktop = await check("dark desktop");
+			await shot("sidebar-dark");
+
+			await theme("light");
+			const lightDesktop = await check("light desktop");
+			assert.notEqual(
+				lightDesktop.headings[0]!.color,
+				darkDesktop.headings[0]!.color,
+				"heading colour should follow the light theme",
+			);
+			await shot("sidebar-light");
+
+			await browser.size(PHONE);
+			await browser.wait('matchMedia("(max-width: 720px)").matches');
+			const lightPhone = await check("light phone");
+			assert.ok(
+				lightPhone.headings[0]!.headingBlockSize > 0 && lightPhone.headings[1]!.headingBlockSize > 0,
+				"group labels stay visible on a phone",
+			);
+			await shot("sidebar-phone-light");
+
+			await theme("dark");
+			await check("dark phone");
+			await shot("sidebar-phone-dark");
+
+			await browser.size(DESKTOP);
+			assert.equal(browser.errors.filter((line) => !line.includes("reads ")).join("\n"), "", errors().join("\n"));
+		} finally {
+			await rocket.close();
+		}
+	},
+);

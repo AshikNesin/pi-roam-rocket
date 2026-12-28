@@ -9,6 +9,15 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.41.0]
+
+- **Settings sidebar group headings read as section labels:** "You" and "Rocket" are now small, tracked uppercase
+  headings with a heavier weight, a quiet hairline and more space between groups than between their rows. They keep
+  their `h2` semantics and section labels, and show as compact labels above each group on phones instead of being
+  hidden.
+- Tests: browser coverage checks the group headings' weight, uppercase transform, tracking, smaller size, contrast in
+  light and dark themes, and desktop and phone layout without horizontal overflow.
+
 ## [2.40.0]
 
 - **Scratch folders are cleaned up when a thread is put away:** when a thread is merged or resolved (or finishes with
