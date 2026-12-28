@@ -9,10 +9,10 @@
 		font-weight: 200 800;
 	}
 	* { margin: 0; box-sizing: border-box; }
-	body { width: 1920px; height: 1080px; overflow: hidden; background: #e6e1d8; font-family: Niphra, sans-serif; color: #1c1815; }
+	body { width: 1920px; height: 1080px; overflow: hidden; background: #0b0b0c; font-family: Niphra, sans-serif; color: #fbf9f5; }
 	#screen {
 		position: absolute; left: 200px; top: 181px; width: 1520px; height: 855px; border-radius: 18px; overflow: hidden;
-		background: #f3f0eb; box-shadow: 0 0 0 1px rgb(28 24 21 / 8%), 0 36px 90px -24px rgb(28 24 21 / 34%);
+		background: #151515; box-shadow: 0 0 0 1px rgb(255 255 255 / 14%), 0 36px 90px -24px rgb(0 0 0 / 80%);
 	}
 	#camera { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
 	#camera img { position: absolute; inset: 0; width: 1520px; height: 855px; visibility: hidden; }
@@ -23,7 +23,7 @@
 	}
 	#caption span { display: inline-block; white-space: pre; }
 	#end {
-		position: absolute; inset: 0; background: #14110f; color: #fbf9f5; display: grid; place-content: center;
+		position: absolute; inset: 0; background: #0b0b0c; color: #fbf9f5; display: grid; place-content: center;
 		justify-items: center; opacity: 0;
 	}
 	#mark { width: 132px; height: 132px; border-radius: 34px; background: #fbf9f5; display: grid; place-items: center; }
@@ -40,7 +40,7 @@
 <div id="end">
 	<div id="mark"><svg viewBox="0 0 64 64" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"><path d="M56 8C40 8 29 12 21 20L9 32H32V55L44 43C52 35 56 24 56 8Z"/><path d="M12 42H22V52H12Z"/></svg></div>
 	<h1>Rocket</h1>
-	<p>A software factory for Pi Roam</p>
+	<p>Say what to build. Threads do the work.</p>
 	<code>github.com/AshikNesin/pi-roam-rocket</code>
 </div>
 <script type="module">
@@ -75,102 +75,118 @@
 	const captions = [];
 	const say = (from, to, words) => captions.push({ from, to, words: words.split(" ") });
 
-	const COMPOSER = [892, 235, 1.75];
-	const STATUS = [576, 324, 1.32];
-	const HEADER = [1090, 235, 1.62];
+	const COMPOSER = [683, 610, 1.6];
+	const CHAT = [683, 300, 1.5];
+	const PANE = [1175, 200, 2.1];
+	const LOW = [1175, 580, 2.1];
 
 	// 1. Ask.
 	cut(0, "a-home");
 	look(0.1, COMPOSER, 1.1);
-	say(0.1, 4.7, "Say what to build");
+	say(0.1, 4.7, "Say what you want done");
 	run(1.1, 3.9, named("a-type"));
 
-	// 2. Built, live.
-	live(4.6, 8.6, named("b-live"));
+	// 2. A thread for each part.
+	live(4.6, 7.6, named("b-live"));
 	shots[shots.findIndex((one) => one.still === "b-live-00")].fade = 0.3;
-	look(4.5, STATUS, 1.0);
-	cut(8.6, "b-testing", 0.12);
-	say(5, 9.7, "An agent builds it");
+	look(4.5, CHAT, 1.0);
+	cut(7.6, "b-started", 0.12);
+	say(5, 9.7, "It starts a thread for each");
+	look(7.7, [860, 260, 1.3], 1.0);
 
-	// 3. Reviewed.
-	cut(10, "c-review", 0.25);
-	say(10, 13.7, "Another one reviews it");
-	cut(12.5, "c-ready", 0.2);
+	// 3. One of them at work.
+	go(8.1, [760, 480], 0.01);
+	go(8.3, at("b-started", "chip"), 0.9);
+	press(9.5);
+	live(9.55, 12.4, named("c-live"));
+	cut(12.4, "c-testing", 0.12);
+	go(9.9, null, 0.5);
+	look(9.7, LOW, 1.1);
+	say(10, 13.7, "Each works in its own copy");
 
-	// 4. Read and merged.
-	go(12.9, [900, 500], 0.01);
-	look(13.4, HEADER, 0.9);
-	go(13.2, at("c-ready", "diff"), 1.0);
-	press(14.5);
-	cut(14.55, "d-diff", 0.15);
-	say(14, 17.7, "You read the diff");
-	go(15, [1330, 420], 0.9);
-	look(14.9, [760, 270, 1.42], 1.1);
-	look(17.2, HEADER, 0.8);
-	go(17.3, at("d-diff", "proof"), 0.8);
-	press(18.2);
-	cut(18.25, "p-proof", 0.15);
-	say(18, 23.7, "And see it working");
-	look(18.6, [892, 380, 1.3], 0.9);
-	run(19.3, 20, named("p-scroll"));
-	go(19.4, at(named("p-scroll").at(-1), "play"), 0.8);
-	press(20.4);
-	run(20.45, 24, named("p-play"));
-	look(20.6, [892, 520, 1.42], 0.9);
-	go(20.9, [1290, 760], 0.8);
-	look(23.4, HEADER, 0.9);
-	go(23.5, at("d-diff", "merge"), 0.9);
-	say(24, 27.4, "And merge");
-	press(25);
-	cut(25.05, "d-merged", 0.15);
-	go(25.5, null, 0.6);
-	look(26, [576, 324, 1.32], 0.9);
+	// 4. Reviewed.
+	cut(13.8, "d-handed", 0.2);
+	look(13.6, PANE, 0.9);
+	go(13.7, [1240, 330], 0.01);
+	go(13.9, at("d-handed", "reviewer"), 0.8);
+	press(14.9);
+	cut(14.95, "d-review", 0.15);
+	say(14, 17.7, "Another agent reviews it");
+	cut(16.7, "d-ready", 0.2);
 
-	// 5. Quick.
-	cut(28, "e-home", 0.3);
-	look(27.6, COMPOSER, 0.9);
-	say(28, 31.9, "Something small? Skip the review");
-	go(27.7, [1180, 520], 0.01);
-	go(27.9, at("e-home", "quick"), 0.8);
-	press(29);
-	cut(29.05, "e-quick", 0.12);
-	go(29.4, null, 0.5);
-	run(29.6, 31.5, named("e-type"));
-	live(32, 33.4, named("e-live"));
-	look(32, [980, 440, 1.3], 1.0);
-	cut(33.5, "e-answer", 0.2);
-	say(32.2, 35.7, "Done in one go");
-	look(33.7, [900, 560, 1.55], 0.9);
+	// 5. Read, checked and merged by a person.
+	go(17.4, at("d-ready", "diff"), 0.8);
+	press(18.4);
+	cut(18.45, "e-diff", 0.15);
+	say(18, 21.7, "You read the diff");
+	go(18.8, [1190, 330], 0.8);
+	look(19, [1175, 330, 2.1], 1.4);
+	look(21, PANE, 0.9);
+	go(21.2, at("e-diff", "proof"), 0.8);
+	press(22.2);
+	cut(22.25, "e-proof", 0.15);
+	say(22, 25.7, "And what was checked");
+	go(22.6, [1200, 420], 0.8);
+	look(22.8, [1175, 330, 2], 1.2);
+	look(25, PANE, 0.9);
+	go(25.3, at("e-proof", "merge"), 0.9);
+	say(26, 29.7, "Then merge");
+	press(26.5);
+	cut(26.55, "e-merged", 0.15);
+	go(27, null, 0.5);
+	look(27.8, [760, 480, 1.35], 1.2);
 
 	// 6. It asks.
-	cut(36, "f-ask", 0.3);
-	look(35.7, [1000, 215, 1.6], 0.8);
-	say(36, 41.7, "It asks when it's stuck");
-	run(38.2, 40, named("f-type"));
+	cut(29.8, "f-asked", 0.3);
+	say(30, 37.7, "It asks when it's stuck");
+	look(31, [600, 300, 1.3], 0.9);
+	go(31, [420, 380], 0.01);
+	go(31.2, at("f-asked", "inbox"), 0.8);
+	press(32.2);
+	cut(32.25, "f-inbox", 0.15);
+	look(32.3, [700, 236, 1.5], 0.9);
+	go(32.7, at("f-inbox", "row"), 0.7);
+	press(33.7);
+	cut(33.75, "f-thread", 0.15);
+	look(33.7, LOW, 0.9);
+	go(34, null, 0.4);
+	run(34.7, 36.1, named("f-type"));
+	cut(36.4, "f-answered", 0.2);
 
-	// 7. Projects: the list, then one's own page and its instructions.
-	cut(42, "g-project", 0.3);
-	look(41.8, [380, 400, 1.5], 0.8);
-	say(42, 45.7, "Every repository is a project");
-	look(43.9, [1260, 250, 1.6], 1.3);
-	go(44.4, [1180, 420], 0.01);
-	go(44.7, at("g-project", "instructions"), 0.9);
-	press(46);
-	cut(46.05, "g-rules", 0.12);
-	say(46, 52.7, "Tell it once how you work");
-	go(46.4, [1130, 420], 0.6);
-	run(47, 50, [...named("g-type"), "g-typed"]);
-	go(49.8, at("g-typed", "save"), 0.7);
-	press(51);
-	cut(51.05, "g-saved", 0.12);
-	go(51.6, null, 0.5);
+	// 7. What every thread is told, and what they learned.
+	cut(38, "g-context", 0.3);
+	look(37.8, [1175, 214, 2], 0.9);
+	say(38, 44.7, "Tell it once how you work");
+	go(38, [1250, 330], 0.01);
+	go(38.1, at("g-context", "edit"), 0.8);
+	press(39.1);
+	cut(39.15, "g-rules", 0.12);
+	go(39.4, [1210, 330], 0.6);
+	run(39.8, 42.4, [...named("g-type"), "g-typed"]);
+	go(42.3, at("g-typed", "save"), 0.7);
+	press(43.2);
+	cut(43.25, "g-saved", 0.12);
+	say(45, 48.7, "It keeps what it learns");
+	go(44.6, at("g-saved", "note"), 0.8);
+	press(45.7);
+	cut(45.75, "g-note", 0.12);
 
-	// 8. The board, light then dark.
-	cut(53, "h-board", 0.3);
+	// 8. How far it goes by itself.
+	go(47.9, at("g-note", "settings"), 0.8);
+	press(48.9);
+	cut(48.95, "h-flow", 0.15);
+	look(49, [1175, 330, 2], 1.0);
+	say(49, 52.7, "Or let it merge by itself");
+	go(49.3, at("h-flow", "yolo"), 0.8);
+	press(50.4);
+	cut(50.45, "h-yolo", 0.12);
+	go(51, null, 0.5);
+
+	// 9. Every thread.
+	cut(53, "i-threads", 0.3);
 	look(52.7, [892, 330, 1.22], 0.9);
-	say(53, 58.7, "The whole factory, live");
+	say(53, 58.7, "Every thread, in one place");
 	look(55.4, WIDE, 1.6);
-	const DARK = [56, 57];
 	const END = 59.5;
 	window.LENGTH = 65;
 
@@ -181,7 +197,7 @@
 
 	const camera = document.querySelector("#camera");
 	const stills = new Map();
-	for (const { still } of [...shots, { still: "h-board-dark" }]) {
+	for (const { still } of shots) {
 		if (stills.has(still)) continue;
 		const img = new Image();
 		img.src = `/shots/${still}.png`;
@@ -214,13 +230,10 @@
 		const now = shots[n];
 		const visible = new Map([[now.still, now.fade === 0 ? 1 : span(t, now.t, now.fade)]]);
 		if (visible.get(now.still) < 1 && n > 0) visible.set(shots[n - 1].still, 1);
-		const dark = ease(span(t, DARK[0], DARK[1] - DARK[0]));
-		if (dark > 0) visible.set("h-board-dark", 1);
 		for (const [name, img] of stills) {
 			img.style.visibility = visible.has(name) ? "visible" : "hidden";
 			img.style.opacity = visible.get(name) ?? 0;
-			img.style.zIndex = name === "h-board-dark" ? 3 : name === now.still ? 2 : 1;
-			img.style.clipPath = name === "h-board-dark" ? `inset(0 ${(1 - dark) * 100}% 0 0)` : "";
+			img.style.zIndex = name === now.still ? 2 : 1;
 		}
 		// The camera, kept inside the app's edges.
 		let [x, y, close] = travelled(looks, t, [...WIDE]);
