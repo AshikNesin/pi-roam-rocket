@@ -3,15 +3,35 @@
 
 import assert from "node:assert/strict";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
-import { uuidv7 } from "@earendil-works/pi-roam/v1";
-import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import {
+	BACKGROUND_CONTEXT as context,
+	type SessionId,
+	ThingsList,
+	uuidv7,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { ids, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
 import { type GitHubOrigin, GithubAppThing } from "../src/contract.ts";
 import { webhookSignature } from "../src/domain/github.ts";
+import {
+	type ProjectInput,
+	ProjectKind,
+	ProjectRemote,
+	ProjectSpace,
+	ThreadKind,
+	type Trigger,
+	type TriggerInput,
+	type TriggerRun,
+} from "../src/project-contract.ts";
 import { RocketGithubStore } from "../src/server/github-store.ts";
 import { cleanFixtures, type FixtureDirs, prepareFixtures, RocketHarness } from "./harness.ts";
 
@@ -706,4 +726,775 @@ it("verifies webhooks, handles ping and installation events, dedupes, bounds act
 	assert.equal(afterDisconnect.response.status, 404);
 	assert.equal((await adminGithub()).app, null);
 	await assert.rejects(h.admin(h.agent(uuidv7()), (remote, ctx) => remote.disconnectGitHub({}, ctx)));
+});
+
+// --- Phase 2: project GitHub triggers ---------------------------------------------------------------
+
+async function model(name: string, script: readonly string[]): Promise<ModelChoice> {
+	const provider = await testModelProvider(h.server, { workspace: h.pi, by: h.owner, name, script }, context);
+	return { provider, model: ids.model("faux-1"), thinking: "medium" };
+}
+
+async function makeProject(name: string, input: ProjectInput = {}): Promise<WorkspaceId> {
+	return h.asServer(
+		async (ctx) =>
+			(
+				await makeWorkspace(
+					await ctx.get(Things, {}),
+					ProjectSpace,
+					{ workspace: h.pi, name, input, by: { kind: "person", person: h.owner.person } },
+					ctx,
+				)
+			).workspace,
+	);
+}
+
+type ProjectRead = {
+	readonly id: string;
+	readonly coordinator: string;
+	readonly activityAt: number;
+	readonly triggers: Trigger[];
+	readonly triggerRuns: TriggerRun[];
+};
+
+async function readProject(space: WorkspaceId): Promise<ProjectRead> {
+	return h.asServer(async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: space, kind: ProjectKind.name, from: "" });
+		const listed = await list.list.watch(ctx);
+		const thing = listed.value.rows[0]!.thing as string;
+		await listed.stop();
+		list.release();
+		const ref = await ctx.get(ProjectKind.contract, { workspace: space, thing: thing as never });
+		try {
+			const read = withTicks(ref, "read")!;
+			return {
+				id: thing,
+				coordinator: read.coordinator.value,
+				activityAt: read.activityAt.value,
+				triggers: read.triggers.value,
+				triggerRuns: read.triggerRuns.value,
+			};
+		} finally {
+			ref.release();
+		}
+	});
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: test helper calls whichever project edit method it names
+type AnyEdit = Record<string, (...args: any[]) => Promise<any>>;
+
+async function editProject<T>(space: WorkspaceId, fn: (edit: AnyEdit, ctx: never) => Promise<T>): Promise<T> {
+	const { id } = await readProject(space);
+	return h.as(h.owner, async (ctx) => {
+		const ref = await ctx.get(ProjectKind.contract, { workspace: space, thing: id as never });
+		try {
+			return await fn(withTicks(ref, "edit") as unknown as AnyEdit, ctx as never);
+		} finally {
+			ref.release();
+		}
+	});
+}
+
+async function addTrigger(
+	space: WorkspaceId,
+	input: Partial<TriggerInput> & Pick<TriggerInput, "name" | "event" | "do" | "brief">,
+): Promise<string> {
+	const full: TriggerInput = {
+		repository: "ashik/shop",
+		action: "",
+		labels: [],
+		author: "",
+		branch: "",
+		type: "work",
+		workflow: "",
+		title: "",
+		ignoreBots: true,
+		...input,
+	};
+	const made = await editProject(space, (edit, ctx) => edit.putTrigger!(full, ctx));
+	return (made as { id: string }).id;
+}
+
+async function threadsIn(space: WorkspaceId) {
+	return h.asServer(async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: space, kind: ThreadKind.name, from: "" });
+		const listed = await list.list.watch(ctx);
+		const rows = listed.value.rows;
+		await listed.stop();
+		list.release();
+		const out: {
+			readonly id: string;
+			readonly title: string;
+			readonly brief: string;
+			readonly type: string;
+			readonly repository: string;
+			readonly status: string;
+			readonly workflow: { readonly pullRequest: boolean; readonly review: boolean };
+		}[] = [];
+		for (const row of rows) {
+			const ref = await ctx.get(ThreadKind.contract, { workspace: space, thing: row.thing as never });
+			try {
+				const read = withTicks(ref, "read")!;
+				out.push({
+					id: row.thing,
+					title: read.title.value,
+					brief: read.brief.value,
+					type: read.type.value,
+					repository: read.repository.value,
+					status: read.status.value,
+					workflow: read.workflow.value,
+				});
+			} finally {
+				ref.release();
+			}
+		}
+		return out;
+	});
+}
+
+async function until<T>(what: string, read: () => Promise<T>, ok: (now: T) => boolean): Promise<T> {
+	for (let tries = 0; tries < 400; tries++) {
+		const now = await read();
+		if (ok(now)) return now;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+	throw new Error(`never got there: ${what}: ${JSON.stringify(await read())}`);
+}
+
+/** Whether any file under the test Pi's data directory changed since `since` and contains `needle`. */
+async function keptSince(needle: string, since: number): Promise<boolean> {
+	for (const entry of await readdir(h.server.dataDir, { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile()) continue;
+		const file = join(entry.parentPath, entry.name);
+		const info = await stat(file).catch(() => undefined);
+		if (info === undefined || info.mtimeMs < since) continue;
+		const data = await readFile(file).catch(() => undefined);
+		if (data?.includes(needle)) return true;
+	}
+	return false;
+}
+
+async function deliveryOf(id: string) {
+	const current = await adminGithub();
+	return current.deliveries.find((one) => one.delivery === id);
+}
+
+async function connectWithShopAndDocs() {
+	await connectApp();
+	await webhook("installation", "d-install-shop", {
+		action: "created",
+		installation: { id: 77, account: { login: "ashik", type: "User" } },
+		repositories: [
+			{ full_name: "ashik/shop", private: true, description: "Shop" },
+			{ full_name: "ashik/docs", private: false, description: "Docs" },
+		],
+	});
+}
+
+function issueEvent(
+	action: string,
+	extra: {
+		sender?: { login: string; type: string };
+		labels?: string[];
+		author?: string;
+		number?: number;
+		title?: string;
+	} = {},
+) {
+	return {
+		action,
+		repository: { full_name: "ashik/shop", html_url: "https://github.com/ashik/shop" },
+		sender: extra.sender ?? { login: "octocat", type: "User" },
+		issue: {
+			number: extra.number ?? 7,
+			title: extra.title ?? "Checkout fails",
+			body: "Steps to reproduce",
+			html_url: `https://github.com/ashik/shop/issues/${extra.number ?? 7}`,
+			labels: (extra.labels ?? ["bug", "triage"]).map((name) => ({ name })),
+			user: { login: extra.author ?? "octocat" },
+		},
+	};
+}
+
+it("adds, edits, validates, lists and removes project GitHub triggers", async () => {
+	const space = await makeProject("Trigger CRUD", {
+		repositories: ["ashik/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+	});
+	const initial = await until(
+		"a coordinator",
+		() => readProject(space),
+		(now) => now.coordinator !== "",
+	);
+	assert.deepEqual(initial.triggers, []);
+	assert.deepEqual(initial.triggerRuns, []);
+
+	const id = await addTrigger(space, {
+		name: "  Triage new issues  ",
+		event: "issues",
+		action: "OPENED",
+		labels: ["bug", " Bug ", "triage"],
+		author: " octocat ",
+		branch: "   ",
+		do: "start-thread",
+		type: "work",
+		workflow: "pull-request",
+		title: "Issue: {{issue.title}}",
+		brief: "Handle {{issue.title}}",
+	});
+	const created = await readProject(space);
+	assert.equal(created.triggers.length, 1);
+	assert.deepEqual(
+		{
+			name: created.triggers[0]?.name,
+			repository: created.triggers[0]?.repository,
+			action: created.triggers[0]?.action,
+			labels: created.triggers[0]?.labels,
+			author: created.triggers[0]?.author,
+			branch: created.triggers[0]?.branch,
+			workflow: created.triggers[0]?.workflow,
+			ignoreBots: created.triggers[0]?.ignoreBots,
+			enabled: created.triggers[0]?.enabled,
+		},
+		{
+			name: "Triage new issues",
+			repository: "ashik/shop",
+			action: "opened",
+			labels: ["bug", "triage"],
+			author: "octocat",
+			branch: "",
+			workflow: "pull-request",
+			ignoreBots: true,
+			enabled: true,
+		},
+	);
+
+	// Editing keeps the id and changes only what is given.
+	const updated = await editProject(space, (edit, ctx) =>
+		(edit.putTrigger as (args: TriggerInput, ctx: unknown) => Promise<{ id: string }>)(
+			{
+				id,
+				name: "Triage",
+				enabled: false,
+				repository: "ashik/docs",
+				event: "issues",
+				do: "tell-coordinator",
+				brief: "Tell them",
+			},
+			ctx,
+		),
+	);
+	assert.equal(updated.id, id);
+	const edited = await readProject(space);
+	assert.equal(edited.triggers[0]?.name, "Triage");
+	assert.equal(edited.triggers[0]?.enabled, false);
+	assert.equal(edited.triggers[0]?.repository, "ashik/docs");
+	assert.equal(edited.triggers[0]?.do, "tell-coordinator");
+
+	// Validation: names, briefs, repositories, actions, labels, unknown ids and bounds.
+	const tries: Partial<TriggerInput>[] = [
+		{ name: "   " },
+		{ name: "x", brief: "   " },
+		{ name: "x", repository: "not a repo" },
+		{ name: "x", action: "bad action!" },
+		{ name: "x", labels: Array.from({ length: 11 }, (_, at) => `l${at}`) },
+		{ name: "x", brief: "x".repeat(40_001) },
+	];
+	for (const bad of tries) {
+		await assert.rejects(
+			editProject(space, (edit, ctx) =>
+				(edit.putTrigger as (args: TriggerInput, ctx: unknown) => Promise<{ id: string }>)(
+					{
+						name: "Broken",
+						event: "issues",
+						do: "start-thread",
+						brief: "Handle it",
+						...bad,
+					} as TriggerInput,
+					ctx,
+				),
+			),
+		);
+	}
+	await assert.rejects(
+		editProject(space, (edit, ctx) =>
+			(edit.putTrigger as (args: TriggerInput, ctx: unknown) => Promise<{ id: string }>)(
+				{ id: "nope", name: "x", event: "issues", do: "start-thread", brief: "b" },
+				ctx,
+			),
+		),
+	);
+
+	// Coordinator tools: trigger, triggers, untrigger.
+	const coordinator = edited.coordinator;
+	type CoordinatorRemote = {
+		trigger(args: TriggerInput, ctx: unknown): Promise<{ ok: boolean; message: string; id: string }>;
+		triggers(args: object, ctx: unknown): Promise<Trigger[]>;
+		untrigger(args: { id: string }, ctx: unknown): Promise<{ ok: boolean; message: string }>;
+	};
+	const viaCoordinator = <T>(fn: (remote: CoordinatorRemote, ctx: unknown) => Promise<T>) =>
+		h.as(h.agent(coordinator), async (ctx) =>
+			fn((await ctx.get(ProjectRemote, {})) as unknown as CoordinatorRemote, ctx),
+		);
+	const made = (await viaCoordinator((remote, ctx) =>
+		remote.trigger(
+			{
+				name: "Coordinator trigger",
+				event: "issue_comment",
+				action: "created",
+				do: "tell-coordinator",
+				brief: "Comment: {{comment.body}}",
+			},
+			ctx,
+		),
+	)) as { ok: boolean; id: string };
+	assert.equal(made.ok, true);
+	const listed = (await viaCoordinator((remote, ctx) => remote.triggers({}, ctx))) as Trigger[];
+	assert.ok(listed.some((one) => one.id === made.id && one.name === "Coordinator trigger"));
+	const removed = (await viaCoordinator((remote, ctx) => remote.untrigger({ id: made.id }, ctx))) as { ok: boolean };
+	assert.equal(removed.ok, true);
+	assert.equal(
+		((await viaCoordinator((remote, ctx) => remote.triggers({}, ctx))) as Trigger[]).some(
+			(one) => one.id === made.id,
+		),
+		false,
+	);
+
+	// Drop and bound.
+	await editProject(space, (edit, ctx) =>
+		(edit.dropTrigger as (args: { id: string }, ctx: unknown) => Promise<null>)({ id }, ctx),
+	);
+	assert.equal((await readProject(space)).triggers.length, 0);
+	for (let at = 0; at < 20; at++)
+		await addTrigger(space, { name: `Trigger ${at}`, event: "issues", do: "start-thread", brief: "Do it" });
+	await assert.rejects(
+		addTrigger(space, { name: "Over the limit", event: "issues", do: "start-thread", brief: "Do it" }),
+	);
+});
+
+it("dispatches signed webhooks to matching triggers, starts threads, honors filters and ignores bots and duplicates", async () => {
+	const space = await makeProject("Trigger Dispatch", {
+		repositories: ["ashik/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", ["Handled."]),
+	});
+	await until(
+		"a project",
+		() => readProject(space),
+		(now) => now.coordinator !== "",
+	);
+	await connectWithShopAndDocs();
+
+	const triggerId = await addTrigger(space, {
+		name: "Triage",
+		repository: "ashik/shop",
+		event: "issues",
+		action: "opened",
+		labels: ["bug", "triage"],
+		author: "octocat",
+		do: "start-thread",
+		type: "work",
+		workflow: "pull-request",
+		title: "Triage: {{issue.title}}",
+		brief: "Look at {{issue.title}} by {{issue.author}} at {{issue.url}} ({{event}}.{{action}} from {{repo.full_name}} / {{delivery}}) labels {{issue.labels}}",
+	});
+	// Disabled matching trigger must not fire.
+	await addTrigger(space, {
+		name: "Paused twin",
+		enabled: false,
+		repository: "ashik/shop",
+		event: "issues",
+		action: "opened",
+		do: "start-thread",
+		brief: "Should not run",
+	});
+	await addTrigger(space, {
+		name: "Other repo",
+		repository: "ashik/docs",
+		event: "issues",
+		action: "opened",
+		do: "start-thread",
+		brief: "Should not run",
+	});
+	await addTrigger(space, {
+		name: "Branch only",
+		repository: "ashik/shop",
+		event: "pull_request",
+		action: "opened",
+		branch: "fix/trim",
+		type: "research",
+		do: "start-thread",
+		brief: "PR {{pr.number}}: {{pr.title}} [{{pr.branch}} -> {{pr.base}}, draft={{pr.draft}}] by {{pr.author}}: {{pr.body}}",
+	});
+
+	// Non-matching events, actions, labels, authors, repos and bots record no runs.
+	const ignored: [string, string, unknown][] = [
+		["issues", "d-filters-1", issueEvent("opened", { labels: ["bug"] })],
+		["issues", "d-filters-2", issueEvent("opened", { author: "bob" })],
+		["issues", "d-filters-3", issueEvent("closed")],
+		["issues", "d-filters-4", issueEvent("opened", { sender: { login: "robot", type: "Bot" } })],
+		["issues", "d-filters-5", issueEvent("opened", { sender: { login: "dependabot[bot]", type: "User" } })],
+		[
+			"issues",
+			"d-filters-6",
+			{
+				...issueEvent("opened"),
+				repository: { full_name: "ashik/other", html_url: "https://github.com/ashik/other" },
+			},
+		],
+		[
+			"issue_comment",
+			"d-filters-7",
+			{
+				action: "created",
+				repository: { full_name: "ashik/shop" },
+				sender: { login: "octocat", type: "User" },
+				issue: issueEvent("opened").issue,
+				comment: { body: "Comment", user: { login: "octocat" } },
+			},
+		],
+	];
+	for (const [event, delivery, payload] of ignored) {
+		const sent = await webhook(event, delivery, payload);
+		assert.equal(sent.response.status, 202);
+	}
+	// Wait for the ignored dispatches to settle and verify no thread/run was made.
+	await until(
+		"ignored delivery notes",
+		() => deliveryOf("d-filters-7"),
+		(one) => one !== undefined && /no matching trigger/.test(one.note),
+	);
+	assert.deepEqual(await threadsIn(space), []);
+	assert.deepEqual((await readProject(space)).triggerRuns, []);
+
+	// A matching issues.opened delivery starts one thread and records one run.
+	const posted = await webhook("issues", "d-match-1", issueEvent("opened"));
+	assert.equal(posted.response.status, 202);
+	const [thread] = await until(
+		"a triggered thread",
+		() => threadsIn(space),
+		(all) => all.length === 1,
+	);
+	assert.equal(thread?.title, "Triage: Checkout fails");
+	assert.match(
+		thread?.brief ?? "",
+		/^Look at Checkout fails by octocat at https:\/\/github\.com\/ashik\/shop\/issues\/7 \(issues\.opened from ashik\/shop \/ d-match-1\) labels bug, triage/,
+	);
+	assert.equal(thread?.repository, "ashik/shop");
+	assert.equal(thread?.type, "work");
+	assert.equal(thread?.workflow.pullRequest, true, "workflow override is used");
+	const ran = await until(
+		"a trigger run",
+		() => readProject(space),
+		(now) => now.triggerRuns.length === 1,
+	);
+	assert.deepEqual(
+		{
+			trigger: ran.triggerRuns[0]?.trigger,
+			name: ran.triggerRuns[0]?.name,
+			event: ran.triggerRuns[0]?.event,
+			action: ran.triggerRuns[0]?.action,
+			delivery: ran.triggerRuns[0]?.delivery,
+			repo: ran.triggerRuns[0]?.repo,
+			outcome: ran.triggerRuns[0]?.outcome,
+			thread: ran.triggerRuns[0]?.thread,
+		},
+		{
+			trigger: triggerId,
+			name: "Triage",
+			event: "issues",
+			action: "opened",
+			delivery: "d-match-1",
+			repo: "ashik/shop",
+			outcome: "started",
+			thread: thread?.id,
+		},
+	);
+	const note = await until(
+		"a delivery note",
+		() => deliveryOf("d-match-1"),
+		(one) => one?.status === "ok",
+	);
+	assert.match(note?.note ?? "", /Triage: started thread/);
+
+	// Same delivery id is deduped, even with a matching payload: no second thread or run.
+	assert.equal((await webhook("issues", "d-match-1", issueEvent("opened"))).response.status, 202);
+	await new Promise((resolve) => setTimeout(resolve, 150));
+	assert.equal((await threadsIn(space)).length, 1);
+	assert.equal((await readProject(space)).triggerRuns.length, 1);
+
+	// A PR with a mismatched branch does not fire; the right branch fires a research thread with PR placeholders.
+	await webhook("pull_request", "d-pr-1", {
+		action: "opened",
+		repository: { full_name: "ashik/shop", html_url: "https://github.com/ashik/shop" },
+		sender: { login: "octocat", type: "User" },
+		pull_request: {
+			number: 45,
+			title: "Trim names",
+			body: "Trims names.",
+			html_url: "https://github.com/ashik/shop/pull/45",
+			draft: false,
+			user: { login: "octocat" },
+			head: { ref: "fix/other" },
+			base: { ref: "main" },
+		},
+	});
+	await new Promise((resolve) => setTimeout(resolve, 150));
+	assert.equal((await threadsIn(space)).length, 1);
+	await webhook("pull_request", "d-pr-2", {
+		action: "opened",
+		repository: { full_name: "ashik/shop", html_url: "https://github.com/ashik/shop" },
+		sender: { login: "octocat", type: "User" },
+		pull_request: {
+			number: 45,
+			title: "Trim names",
+			body: "Trims names.",
+			html_url: "https://github.com/ashik/shop/pull/45",
+			draft: true,
+			user: { login: "octocat" },
+			head: { ref: "fix/trim" },
+			base: { ref: "main" },
+		},
+	});
+	const research = await until(
+		"a research thread",
+		() => threadsIn(space),
+		(all) => all.some((one) => one.title.startsWith("PR #45")),
+	);
+	const prThread = research.find((one) => one.type === "research");
+	assert.ok(prThread !== undefined);
+	assert.equal(prThread.title, "PR #45: Trim names");
+	assert.match(prThread.brief, /^PR 45: Trim names \[fix\/trim -> main, draft=true\] by octocat: Trims names\./);
+	assert.match(
+		prThread.brief,
+		/From GitHub: pull_request\.opened · PR #45 · ashik\/shop · https:\/\/github\.com\/ashik\/shop\/pull\/45/,
+	);
+});
+
+it("tells the coordinator, runs multiple triggers per delivery, and records skipped outcomes", async () => {
+	const space = await makeProject("Trigger Notify", {
+		repositories: ["ashik/shop"],
+		coordinatorModel: await model("Boss", ["Heard it."]),
+		threadModel: await model("Hand", ["Handled."]),
+	});
+	const ready = await until(
+		"a coordinator",
+		() => readProject(space),
+		(now) => now.coordinator !== "",
+	);
+	await connectWithShopAndDocs();
+
+	await addTrigger(space, {
+		name: "Issue thread",
+		repository: "ashik/shop",
+		event: "issues",
+		action: "opened",
+		do: "start-thread",
+		brief: "Fix {{issue.title}}",
+	});
+	await addTrigger(space, {
+		name: "Issue note",
+		repository: "ashik/shop",
+		event: "issues",
+		action: "opened",
+		do: "tell-coordinator",
+		brief: "New issue #{{issue.number}}: {{issue.title}} {{issue.url}}",
+	});
+	await addTrigger(space, {
+		name: "Empty template",
+		repository: "ashik/shop",
+		event: "issues",
+		action: "opened",
+		do: "start-thread",
+		brief: "{{comment.body}}",
+	});
+	const before = ready.activityAt;
+	const sinceMulti = Date.now();
+	await webhook("issues", "d-multi-1", issueEvent("opened"));
+	const after = await until(
+		"three runs",
+		() => readProject(space),
+		(now) => now.triggerRuns.length === 3,
+	);
+	const outcomes = after.triggerRuns.map((one) => [one.name, one.outcome] as const).sort();
+	assert.deepEqual(outcomes, [
+		["Empty template", "skipped"],
+		["Issue note", "told"],
+		["Issue thread", "started"],
+	]);
+	const skipped = after.triggerRuns.find((one) => one.name === "Empty template");
+	assert.match(skipped?.reason ?? "", /rendered empty/);
+	assert.ok(after.activityAt > before);
+	await until(
+		"the triggered thread",
+		() => threadsIn(space),
+		(all) => all.length === 1,
+	);
+
+	// The coordinator actually got the rendered message: wait for its scripted turn to answer it.
+	await until(
+		"the coordinator's answer",
+		() =>
+			h.asServer(async (ctx) => {
+				const session = await ctx.get(SessionControl, { session: ready.coordinator as SessionId });
+				try {
+					return (await session.answer({ entries: 20 }, ctx)).answers.length;
+				} finally {
+					session.release();
+				}
+			}),
+		(count) => count >= 1,
+	);
+	await until(
+		"the coordinator's message in its transcript",
+		() => keptSince("New issue #7: Checkout fails https://github.com/ashik/shop/issues/7", sinceMulti),
+		(found) => found,
+	);
+	const note = await until(
+		"the delivery note",
+		() => deliveryOf("d-multi-1"),
+		(one) => one?.status === "ok",
+	);
+	assert.match(note?.note ?? "", /Issue note: told the coordinator/);
+	assert.match(note?.note ?? "", /Issue thread: started thread/);
+	assert.match(note?.note ?? "", /Empty template: skipped/);
+});
+
+it("skips a triggered thread when the project already has the working-thread limit", async () => {
+	const space = await makeProject("Busy project", {
+		repositories: ["ashik/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model(
+			"Hand",
+			Array.from({ length: 12 }, () => "Busy."),
+		),
+	});
+	await until(
+		"a coordinator",
+		() => readProject(space),
+		(now) => now.coordinator !== "",
+	);
+	await connectWithShopAndDocs();
+	await addTrigger(space, {
+		name: "Over cap",
+		repository: "ashik/shop",
+		event: "issues",
+		action: "opened",
+		do: "start-thread",
+		brief: "Handle {{issue.title}}",
+	});
+	await h.asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		await Promise.all(
+			Array.from({ length: 8 }, (_, at) =>
+				makeThing(
+					things,
+					ThreadKind,
+					{
+						workspace: space,
+						name: `Busy ${at}`,
+						input: { title: `Busy ${at}`, brief: "Wait." },
+						by: { kind: "person", person: h.owner.person },
+					},
+					ctx,
+				),
+			),
+		);
+	});
+	await until(
+		"the busy threads settle",
+		() => threadsIn(space),
+		(all) => all.length === 8 && all.every((one) => one.status !== "working"),
+	);
+	// Put them back to working (as if their turns were still running) without waking their sessions.
+	await h.asServer(async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: space, kind: ThreadKind.name, from: "" });
+		const listed = await list.list.watch(ctx);
+		const rows = listed.value.rows;
+		await listed.stop();
+		list.release();
+		for (const row of rows) {
+			const ref = await ctx.get(ThreadKind.contract, { workspace: space, thing: row.thing as never });
+			try {
+				await withTicks(ref, "ops")!.set({ status: "working" }, ctx);
+			} finally {
+				ref.release();
+			}
+		}
+	});
+	await webhook("issues", "d-over-cap", issueEvent("opened"));
+	const after = await until(
+		"the skipped run",
+		() => readProject(space),
+		(now) => now.triggerRuns.length === 1,
+	);
+	assert.equal(after.triggerRuns[0]?.outcome, "skipped");
+	assert.match(after.triggerRuns[0]?.reason ?? "", /8 threads are working already/);
+	assert.equal((await threadsIn(space)).length, 8, "no ninth thread started");
+	const note = await until(
+		"the skipped delivery note",
+		() => deliveryOf("d-over-cap"),
+		(one) => one?.status === "skipped",
+	);
+	assert.match(note?.note ?? "", /Over cap: skipped \(8 threads are working already\.\)/);
+});
+
+it("tells the coordinator when the issue trigger matches and delivers fast", async () => {
+	const space = await makeProject("Fast Webhook", {
+		repositories: ["ashik/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+	});
+	await until(
+		"a coordinator",
+		() => readProject(space),
+		(now) => now.coordinator !== "",
+	);
+	await connectWithShopAndDocs();
+	await addTrigger(space, {
+		name: "Tell coordinator",
+		repository: "ashik/shop",
+		event: "issue_comment",
+		action: "created",
+		do: "tell-coordinator",
+		brief: "{{comment.author}} commented on {{issue.title}}: {{comment.body}} ({{comment.url}})",
+	});
+	const started = Date.now();
+	const since = Date.now();
+	const sent = await webhook("issue_comment", "d-comment-1", {
+		action: "created",
+		repository: { full_name: "ashik/shop", html_url: "https://github.com/ashik/shop" },
+		sender: { login: "octocat", type: "User" },
+		issue: issueEvent("opened").issue,
+		comment: {
+			body: "Me too!",
+			html_url: "https://github.com/ashik/shop/issues/7#issuecomment-1",
+			user: { login: "octocat" },
+		},
+	});
+	assert.equal(sent.response.status, 202);
+	assert.ok(Date.now() - started < 2000, "webhook answers before trigger work completes");
+	const after = await until(
+		"a told run",
+		() => readProject(space),
+		(now) => now.triggerRuns.length === 1,
+	);
+	assert.equal(after.triggerRuns[0]?.outcome, "told");
+	await until(
+		"the rendered comment message",
+		() => keptSince("octocat commented on Checkout fails: Me too!", since),
+		(found) => found,
+	);
+	await until(
+		"the coordinator answers",
+		() =>
+			h.asServer(async (ctx) => {
+				const session = await ctx.get(SessionControl, { session: after.coordinator as SessionId });
+				try {
+					return (await session.answer({ entries: 20 }, ctx)).answers.length;
+				} finally {
+					session.release();
+				}
+			}),
+		(count) => count >= 1,
+	);
 });

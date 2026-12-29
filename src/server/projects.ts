@@ -69,6 +69,7 @@ import {
 import { repositoryOf } from "../domain/readable.ts";
 import { dueAutomations, knownZone, nextRun, parseTime } from "../domain/schedule.ts";
 import { type Counted, countedOf } from "../domain/stats.ts";
+import { pushTriggerRun, TRIGGER_BRIEF_MAX, TRIGGER_REASON_MAX, TRIGGER_TITLE_MAX } from "../domain/triggers.ts";
 import { plain } from "../domain/words.ts";
 import { rocketPlugin } from "../plugin.ts";
 import {
@@ -87,6 +88,7 @@ import {
 	type ProjectScheduleInput,
 	ProjectSpace,
 	type ProjectSummary,
+	ProjectTriggers,
 	ReportEntry,
 	RUNNING_MAX,
 	SCHEDULES_MAX,
@@ -98,6 +100,11 @@ import {
 	ThreadKind,
 	type ThreadProof,
 	type ThreadRow,
+	TRIGGER_RUNS_MAX,
+	TRIGGERS_MAX,
+	type Trigger,
+	type TriggerInput,
+	type TriggerRun,
 } from "../project-contract.ts";
 import { drawDiff } from "./draw-diff.ts";
 import { mergePr, parsePr, prChecks, prDiff, prView, sameCommit } from "./github.ts";
@@ -143,6 +150,7 @@ const EMPTY_THREAD: ThreadFields = {
 const EMPTY_HOW: ProjectHow = { workflow: WORKFLOWS.direct, reviewerModel: null, autoMemory: true, reviewers: [] };
 const EMPTY_MEMORY: ProjectMemory = { notes: [] };
 const EMPTY_REACH: ProjectReach = { connections: { canSend: false, canReceive: false }, schedules: [] };
+const EMPTY_TRIGGERS: ProjectTriggers = { triggers: [], triggerRuns: [] };
 const EMPTY_THREAD_HOW: ThreadHow = {
 	workflow: WORKFLOWS.direct,
 	stage: "",
@@ -155,9 +163,15 @@ const ThreadExtra = obj({ repositories: arr(str()) });
 const EMPTY_THREAD_EXTRA: { repositories: string[] } = { repositories: [] };
 
 /** Everything a project's or a thread's thing holds, whichever of its values keeps it. */
-type ProjectWhole = ProjectFields & ProjectHow & ProjectMemory & ProjectReach;
+type ProjectWhole = ProjectFields & ProjectHow & ProjectMemory & ProjectReach & ProjectTriggers;
 type ThreadWhole = ThreadFields & ThreadHow & { repositories: string[] };
-const PROJECT_KEYS = Object.keys({ ...EMPTY_PROJECT, ...EMPTY_HOW, ...EMPTY_MEMORY, ...EMPTY_REACH });
+const PROJECT_KEYS = Object.keys({
+	...EMPTY_PROJECT,
+	...EMPTY_HOW,
+	...EMPTY_MEMORY,
+	...EMPTY_REACH,
+	...EMPTY_TRIGGERS,
+});
 const THREAD_KEYS = Object.keys({ ...EMPTY_THREAD, ...EMPTY_THREAD_HOW, ...EMPTY_THREAD_EXTRA });
 
 /** The most hand-overs a thread keeps, and the most reviewers a project knows by their session. */
@@ -274,6 +288,9 @@ async function hold<K extends typeof ProjectKind | typeof ThreadKind>(
 			putSchedule(args: ProjectScheduleInput, ctx: Root): Promise<{ id: string }>;
 			dropSchedule(args: { id: string }, ctx: Root): Promise<null>;
 			runSchedule(args: { id: string }, ctx: Root): Promise<{ thread: string }>;
+			putTrigger(args: TriggerInput, ctx: Root): Promise<{ id: string }>;
+			dropTrigger(args: { id: string }, ctx: Root): Promise<null>;
+			recordTrigger(args: TriggerRun, ctx: Root): Promise<null>;
 		},
 		release: () => ref.release(),
 	};
@@ -405,6 +422,138 @@ export async function startProjectThread(
 	);
 }
 
+/** What one matching project trigger did, for the webhook dispatcher's delivery note. */
+export type TriggeredRunResult = {
+	readonly outcome: TriggerRun["outcome"];
+	readonly thread: string;
+	readonly reason: string;
+	/** True when this trigger already ran for the delivery; nothing was recorded again. */
+	readonly duplicate?: boolean;
+};
+
+/**
+ * Runs one matched project trigger: starts a thread (respecting the working-thread cap) or tells the coordinator,
+ * then records the outcome in the project's bounded trigger run log. Never throws.
+ */
+export async function runProjectTrigger(
+	root: Root,
+	space: WorkspaceId,
+	request: {
+		readonly trigger: Trigger;
+		readonly title: string;
+		readonly brief: string;
+		readonly repository: string;
+		readonly event: string;
+		readonly action: string;
+		readonly repo: string;
+		readonly delivery: string;
+		readonly at: number;
+	},
+): Promise<TriggeredRunResult> {
+	const project = await projectThingOf(root, space);
+	if (project === undefined) return { outcome: "error", thread: "", reason: "The project was not found." };
+	let fields: ProjectWhole;
+	try {
+		fields = await within(root, ProjectKind, space, project, async (held) => held.fields());
+	} catch (error) {
+		return { outcome: "error", thread: "", reason: String((error as Error).message).slice(0, TRIGGER_REASON_MAX) };
+	}
+	if (
+		request.delivery !== "" &&
+		fields.triggerRuns.some((one) => one.delivery === request.delivery && one.trigger === request.trigger.id)
+	)
+		return { outcome: "skipped", thread: "", reason: "Already ran for this delivery.", duplicate: true };
+
+	let outcome: TriggerRun["outcome"] = "skipped";
+	let thread = "";
+	let reason = "";
+	const brief = request.brief.trim();
+	const title = request.title.trim().slice(0, TRIGGER_TITLE_MAX) || "GitHub trigger";
+	if (brief === "") {
+		outcome = "skipped";
+		reason = "The template rendered empty.";
+	} else if (request.trigger.do === "tell-coordinator") {
+		const owner = fields.owner as PersonId;
+		if (fields.coordinator === "") {
+			outcome = "skipped";
+			reason = "The coordinator is still being set up.";
+		} else if (owner === "") {
+			outcome = "error";
+			reason = "The project has no owner.";
+		} else {
+			try {
+				await messageProjectCoordinator(root, space, brief, owner);
+				outcome = "told";
+			} catch (error) {
+				outcome = "error";
+				reason = String((error as Error).message)
+					.replace(/^rocket: /, "")
+					.slice(0, TRIGGER_REASON_MAX);
+			}
+		}
+	} else {
+		try {
+			const working = (await threadsOf(root, space)).filter((one) => one.status === "working").length;
+			if (working >= RUNNING_MAX) {
+				outcome = "skipped";
+				reason = `${working} threads are working already.`;
+			} else {
+				const owner = fields.owner as PersonId;
+				if (owner === "") {
+					outcome = "error";
+					reason = "The project has no owner.";
+				} else {
+					const made = await makeThing(
+						await root.get(Things, {}),
+						ThreadKind,
+						{
+							workspace: space,
+							name: title,
+							input: {
+								title,
+								brief: brief.slice(0, TRIGGER_BRIEF_MAX),
+								type: request.trigger.type === "research" ? "research" : "work",
+								repository: request.repository,
+								...(request.trigger.workflow === "" ? {} : { workflow: request.trigger.workflow }),
+							},
+							by: { kind: "person", person: owner },
+						},
+						root,
+					);
+					thread = made.thing as string;
+					outcome = "started";
+				}
+			}
+		} catch (error) {
+			outcome = "error";
+			reason = String((error as Error).message)
+				.replace(/^rocket: /, "")
+				.slice(0, TRIGGER_REASON_MAX);
+		}
+	}
+	const run: TriggerRun = {
+		trigger: request.trigger.id,
+		name: request.trigger.name.slice(0, 120),
+		event: request.event.slice(0, 64),
+		action: request.action.slice(0, 64),
+		delivery: request.delivery.slice(0, 128),
+		repo: request.repo.slice(0, 300),
+		outcome,
+		thread: thread.slice(0, 128),
+		reason: reason.slice(0, TRIGGER_REASON_MAX),
+		at: request.at,
+	};
+	try {
+		await within(root, ProjectKind, space, project, async (held) => {
+			await held.ops.recordTrigger(run, root);
+			if (outcome === "started") await held.ops.set({ activityAt: request.at }, root);
+		});
+	} catch {
+		// The project went while the action ran: the action's own result still goes back.
+	}
+	return { outcome, thread, reason };
+}
+
 /** What `startThreadAnywhere` needs of the store: where quick starts go, remembered. */
 export type QuickStore = {
 	quick(args: { readonly space?: string }, ctx: Context): Promise<{ readonly space: string }>;
@@ -516,6 +665,65 @@ function buildSchedule(
 		lastAt: existing?.lastAt ?? 0,
 		lastThread: existing?.lastThread ?? "",
 		runs: existing?.runs ?? 0,
+	};
+}
+
+/** Builds and validates a `Trigger` from `input`. */
+function buildTrigger(input: TriggerInput, existing: Trigger | undefined): Trigger {
+	const name = input.name.trim();
+	if (name === "") throw invalid("args", "rocket: give the trigger a name");
+	if (name.length > 120) throw invalid("args", "rocket: a trigger's name is at most 120 characters");
+	const rawRepo = (input.repository ?? existing?.repository ?? "").trim();
+	let repository = "";
+	if (rawRepo !== "") {
+		const normalized = repositoryOf(rawRepo);
+		if (normalized === undefined) throw invalid("args", `rocket: ${rawRepo} is no repository: name it as owner/name`);
+		repository = normalized;
+	}
+	const action = (input.action ?? existing?.action ?? "").trim().toLowerCase();
+	if (action.length > 64) throw invalid("args", "rocket: a trigger's action is at most 64 characters");
+	if (action !== "" && !/^[a-z0-9_]+$/.test(action))
+		throw invalid("args", "rocket: a trigger's action is a GitHub action name (letters, digits, underscores)");
+	const rawLabels = input.labels ?? existing?.labels ?? [];
+	const labels: string[] = [];
+	const seenLabels = new Set<string>();
+	for (const raw of rawLabels) {
+		const label = raw.trim();
+		if (label === "") continue;
+		if (label.length > 50) throw invalid("args", "rocket: a trigger label is at most 50 characters");
+		const key = label.toLowerCase();
+		if (seenLabels.has(key)) continue;
+		seenLabels.add(key);
+		labels.push(label);
+	}
+	if (labels.length > 10) throw invalid("args", "rocket: a trigger matches at most 10 labels");
+	const author = (input.author ?? existing?.author ?? "").trim();
+	if (author.length > 100) throw invalid("args", "rocket: an author login is at most 100 characters");
+	const branch = (input.branch ?? existing?.branch ?? "").trim();
+	if (branch.length > 200) throw invalid("args", "rocket: a branch name is at most 200 characters");
+	const title = (input.title ?? existing?.title ?? "").trim();
+	if (title.length > TRIGGER_TITLE_MAX)
+		throw invalid("args", `rocket: a trigger's title template is at most ${TRIGGER_TITLE_MAX} characters`);
+	const brief = input.brief.trim();
+	if (brief === "") throw invalid("args", "rocket: give the trigger a brief");
+	if (brief.length > TRIGGER_BRIEF_MAX)
+		throw invalid("args", `rocket: a trigger's brief is at most ${TRIGGER_BRIEF_MAX} characters`);
+	return {
+		id: existing?.id ?? input.id ?? noteId(),
+		name,
+		enabled: input.enabled ?? existing?.enabled ?? true,
+		repository,
+		event: input.event,
+		action,
+		labels,
+		author,
+		branch,
+		do: input.do,
+		type: input.type ?? existing?.type ?? "work",
+		workflow: input.workflow ?? existing?.workflow ?? "",
+		title,
+		brief,
+		ignoreBots: input.ignoreBots ?? existing?.ignoreBots ?? true,
 	};
 }
 
@@ -778,6 +986,11 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 		schema: ProjectReach,
 		empty: EMPTY_REACH,
 	});
+	const Triggers = rocketPlugin.thingValue(ProjectKind, "project-triggers", {
+		version: 1,
+		schema: ProjectTriggers,
+		empty: EMPTY_TRIGGERS,
+	});
 	const ThreadsHow = rocketPlugin.thingValue(ThreadKind, "thread-how", {
 		version: 1,
 		schema: ThreadHow,
@@ -825,19 +1038,21 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 	});
 
 	thingServer(host, ProjectKind, {
-		values: [Settings, How, Memory, Reach],
-		accepts: { 1: {}, 2: {} },
+		values: [Settings, How, Memory, Reach, Triggers],
+		accepts: { 1: {}, 2: {}, 3: {} },
 		implement: ({ thing, workspace, self }) => {
 			const state = Settings.at(self, thing);
 			const how = How.at(self, thing);
 			const memory = Memory.at(self, thing);
 			const reach = Reach.at(self, thing);
+			const triggers = Triggers.at(self, thing);
 			const runtime = self.registry(ServerRuntime);
 			return {
 				...members(EMPTY_PROJECT, self as never, state.value),
 				...members(EMPTY_HOW, self as never, how.value),
 				...members(EMPTY_MEMORY, self as never, memory.value),
 				...members(EMPTY_REACH, self as never, reach.value),
+				...members(EMPTY_TRIGGERS, self as never, triggers.value),
 				connect: (connections, ctx) => reach.update((now) => ({ ...now, connections }), ctx),
 				putSchedule: async (input, ctx) => {
 					const current = reach.value.value.schedules;
@@ -861,6 +1076,36 @@ export function serveProjects(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				dropSchedule: ({ id }, ctx) =>
 					reach.update((now) => ({ ...now, schedules: now.schedules.filter((one) => one.id !== id) }), ctx),
+				putTrigger: async (input, ctx) => {
+					const current = triggers.value.value.triggers;
+					const existing = input.id !== undefined ? current.find((one) => one.id === input.id) : undefined;
+					if (input.id !== undefined && existing === undefined)
+						throw invalid("args", `rocket: no such trigger ${input.id}`);
+					if (existing === undefined && current.length >= TRIGGERS_MAX)
+						throw invalid("args", `rocket: a project keeps at most ${TRIGGERS_MAX} triggers`);
+					const built = buildTrigger(input, existing);
+					await triggers.update(
+						(now) => ({
+							...now,
+							triggers:
+								existing === undefined
+									? [...now.triggers, built]
+									: now.triggers.map((one) => (one.id === built.id ? built : one)),
+						}),
+						ctx,
+					);
+					return { id: built.id };
+				},
+				dropTrigger: ({ id }, ctx) =>
+					triggers.update((now) => ({ ...now, triggers: now.triggers.filter((one) => one.id !== id) }), ctx),
+				recordTrigger: (run, ctx) =>
+					triggers.update(
+						(now) => ({
+							...now,
+							triggerRuns: pushTriggerRun(now.triggerRuns, run, TRIGGER_RUNS_MAX),
+						}),
+						ctx,
+					),
 				runSchedule: async ({ id }, ctx) => {
 					const one = reach.value.value.schedules.find((other) => other.id === id);
 					if (one === undefined) throw invalid("args", `rocket: no such schedule ${id}`);
@@ -1764,6 +2009,44 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 						if (!exists) return refused(`There is no schedule ${id}.`);
 						await within(root, ProjectKind, part.space, part.project, (held) =>
 							held.ops.dropSchedule({ id }, root),
+						);
+						return taken("Removed.");
+					}),
+
+				trigger: (input, ctx) =>
+					asServer(ctx, async (root) => {
+						const no = (message: string) => ({ ok: false, message, id: "" });
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator") return no("Only a project's coordinator adds triggers.");
+						try {
+							const { id } = await within(root, ProjectKind, part.space, part.project, (held) =>
+								held.ops.putTrigger(input, root),
+							);
+							return { ok: true, message: "Trigger saved.", id };
+						} catch (error) {
+							return no(String((error as Error).message).replace(/^rocket: /, ""));
+						}
+					}),
+
+				triggers: (_args, ctx) =>
+					asServer(ctx, async (root) => {
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator") return [];
+						return within(root, ProjectKind, part.space, part.project, async (held) => [
+							...held.fields().triggers,
+						]);
+					}),
+
+				untrigger: ({ id }, ctx) =>
+					asServer(ctx, async (root) => {
+						const part = await partOf(root, session);
+						if (part?.role !== "coordinator") return refused("Only a project's coordinator removes triggers.");
+						const exists = await within(root, ProjectKind, part.space, part.project, async (held) =>
+							held.fields().triggers.some((one) => one.id === id),
+						);
+						if (!exists) return refused(`There is no trigger ${id}.`);
+						await within(root, ProjectKind, part.space, part.project, (held) =>
+							held.ops.dropTrigger({ id }, root),
 						);
 						return taken("Removed.");
 					}),

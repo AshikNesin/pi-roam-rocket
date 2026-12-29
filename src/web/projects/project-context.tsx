@@ -16,6 +16,7 @@ import { LoadingStatus } from "../components/loading-status.tsx";
 import { RepoPicker } from "../components/repo-picker.tsx";
 import css from "./project-context.module.css";
 import { Memory, type MemoryAsked } from "./project-memory.tsx";
+import { Triggers } from "./project-triggers.tsx";
 import { type Project, type Thread, useActionOn } from "./use-projects.ts";
 
 /** The count of what is written shows from here on. */
@@ -535,6 +536,7 @@ export function ProjectContext({
 			<Memory asked={memory} openThread={open} project={project} threads={threads} />
 			<Repositories project={project} />
 			<Schedules open={open} project={project} />
+			<Triggers open={open} project={project} />
 			<Reports open={open} threads={threads} />
 		</div>
 	);

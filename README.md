@@ -67,6 +67,10 @@ single thread.
 - **Models:** one each for the coordinator, the threads and the reviewer.
 - **Schedules:** threads that start by themselves every few hours, every day or every weekday. Add them in **Context**,
   or ask the coordinator.
+- **GitHub triggers:** turn matching signed webhooks from the connected GitHub App into a work or research thread, or a
+  message to the coordinator. Add them in **Context → GitHub triggers** (or with the coordinator's `trigger` tool), with
+  repository, event, action, label/author/branch filters, and safe `{{issue.title}}`/`{{pr.url}}` templates. Recent runs
+  and skipped/error reasons stay on the project.
 - **Connections:** let the coordinators of two projects message each other. Off until you switch it on in both.
 
 <table>
@@ -137,9 +141,18 @@ for now). Rocket asks for `contents: read`, `issues: write` and `pull_requests: 
 - Install the App on the repositories you choose from **Settings → GitHub** (or the App's install link). Only installed
   repositories are cached; **Refresh** re-reads installations and repositories from GitHub.
 - GitHub delivers signed webhooks to `/x/rocket/github/webhook`. Rocket verifies `X-Hub-Signature-256` over the raw
-  body, accepts `ping`, updates its installation/repository cache on installation events, logs other events as ignored,
-  and shows the latest deliveries in **Settings → GitHub**. Phase 1 records deliveries only; starting threads from
-  webhooks comes later.
+  body, accepts `ping`, updates its installation/repository cache on installation events, dedupes deliveries, and shows
+  the latest deliveries in **Settings → GitHub**.
+- **Project triggers (Phase 2):** each project's **Context** tab lists its **GitHub triggers**. A trigger matches an
+  installed repository (or any installed repository), an event (`issues`, `issue_comment`, `pull_request`,
+  `pull_request_review`), an optional action, labels (all must be present), author, and PR branch. It then starts a work
+  or research thread (optionally with a workflow override) or tells the coordinator. Templates are placeholder-only and
+  safe (`{{event}}`, `{{action}}`, `{{repo.full_name}}`, `{{repo.url}}`, `{{sender.login}}`, `{{delivery}}`,
+  `{{issue.*}}`, `{{pr.*}}`, `{{comment.*}}`, `{{review.state}}`; unknown placeholders render empty); bots are ignored
+  by default. Only installed repositories and enabled triggers act, duplicate deliveries and delivery+trigger pairs
+  never fire twice, threads respect the eight-working-thread cap, and each project keeps its latest 50 trigger runs
+  (including skipped/error reasons). Webhook responses still return 202 before trigger work runs. No GitHub write actions
+  (comments/labels) yet.
 - **Disconnect** removes the App's key and webhook secret from this Pi and clears its app record, cached installations
   and delivery log; webhooks are rejected until another App is connected.
 
@@ -151,6 +164,7 @@ without a project), write to coordinators and follow the work. Make a key under 
 ## Limits
 
 - GitHub only, through `gh`; the GitHub App connection is for personal GitHub accounts only for now.
+- GitHub triggers only observe webhooks and start threads/tell coordinators; they never comment, label or push to GitHub.
 - A thread never sees the coordinator's conversation: it gets a brief, and the project's instructions and notes.
 - Only the Pi's owner can edit API keys and Pushover, and install updates.
 

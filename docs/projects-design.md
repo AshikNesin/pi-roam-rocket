@@ -99,6 +99,7 @@ finishes?" with a "Merge now" button. When something is learned, a card says "Up
 | Threads, and the optional review and merge steps | Rocket's task machine, rebuilt on `rocket.thread`: builder → reviewer → PR → merge, Proof, Diff. Each step becomes optional. |
 | Asking the person | A thread's `needs` status, shown in its project and in the Inbox. (The first draft reused Rocket's Pi Roam requests; it asks for a person each time a turn ends, which is wrong for work a coordinator follows.) |
 | Scheduling | A project's schedules, kept on the project (`ProjectReach`). |
+| GitHub triggers | Per-project webhook triggers and their bounded recent runs, kept on the project (`ProjectTriggers`). |
 | Agent ↔ agent | The `agent-to-agent` plugin exists (networks per place). We use our own narrower tool so the switches are the project's (§5.6). |
 
 ### 2.4 What Rocket has today, and why we start over

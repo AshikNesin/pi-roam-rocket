@@ -29,6 +29,19 @@ import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/sche
 import { countedOf, statsOf } from "../src/domain/stats.ts";
 import { askAgain, countChecks, keptAfter, pauseAfter, pullViewOf, statusOf } from "../src/domain/status.ts";
 import {
+	clipText,
+	defaultTitle,
+	isBotSender,
+	pushTriggerRun,
+	renderTemplate,
+	renderTriggerBrief,
+	renderTriggerTitle,
+	sampleWebhook,
+	sourceLine,
+	triggerMatches,
+	webhookFacts,
+} from "../src/domain/triggers.ts";
+import {
 	autoAttemptOf,
 	autoAttemptText,
 	isNewer,
@@ -554,3 +567,244 @@ it("bounds the delivery activity log and dedupes by delivery id", () => {
 	);
 	assert.equal(over.added, true);
 });
+
+const triggerBase = {
+	id: "t1",
+	name: "Triage",
+	enabled: true,
+	repository: "",
+	event: "issues" as const,
+	action: "",
+	labels: [] as string[],
+	author: "",
+	branch: "",
+	do: "start-thread" as const,
+	type: "work" as const,
+	workflow: "" as const,
+	title: "",
+	brief: "Handle {{issue.title}}",
+	ignoreBots: true,
+};
+
+const issuePayload = (extra: Record<string, unknown> = {}) => ({
+	action: "opened",
+	repository: { full_name: "Acme/Shop", html_url: "https://github.com/Acme/Shop" },
+	sender: { login: "octocat", type: "User" },
+	issue: {
+		number: 12,
+		title: "Broken login",
+		body: "Steps to reproduce",
+		html_url: "https://github.com/Acme/Shop/issues/12",
+		labels: [{ name: "bug" }, { name: "Urgent" }],
+		user: { login: "Alice" },
+	},
+	...extra,
+});
+
+it("matches GitHub triggers on event, installed repository, action, labels, author and PR branch", () => {
+	const options = { installedRepositories: ["acme/shop", "acme/docs"], appSlug: "rocket-app" };
+	const payload = issuePayload();
+	assert.equal(triggerMatches(triggerBase, { ...options, event: "issues", payload, delivery: "d1" }), true);
+	// Installed repositories compare case-insensitively; uninstalled repos never match.
+	assert.equal(
+		triggerMatches({ ...triggerBase, repository: "acme/shop" }, { ...options, event: "issues", payload }),
+		true,
+	);
+	assert.equal(
+		triggerMatches({ ...triggerBase, repository: "acme/other" }, { ...options, event: "issues", payload }),
+		false,
+	);
+	assert.equal(
+		triggerMatches(triggerBase, {
+			...options,
+			installedRepositories: ["acme/other"],
+			event: "issues",
+			payload,
+		}),
+		false,
+	);
+	// Event, action, enabled.
+	assert.equal(triggerMatches(triggerBase, { ...options, event: "issue_comment", payload }), false);
+	assert.equal(triggerMatches({ ...triggerBase, action: "opened" }, { ...options, event: "issues", payload }), true);
+	assert.equal(triggerMatches({ ...triggerBase, action: "closed" }, { ...options, event: "issues", payload }), false);
+	assert.equal(triggerMatches({ ...triggerBase, enabled: false }, { ...options, event: "issues", payload }), false);
+	// Labels: every named label must be present (case-insensitive).
+	assert.equal(
+		triggerMatches({ ...triggerBase, labels: ["bug", "urgent"] }, { ...options, event: "issues", payload }),
+		true,
+	);
+	assert.equal(
+		triggerMatches({ ...triggerBase, labels: ["bug", "missing"] }, { ...options, event: "issues", payload }),
+		false,
+	);
+	// Author is the issue author; comments use the comment author; reviews use the reviewer.
+	assert.equal(triggerMatches({ ...triggerBase, author: "alice" }, { ...options, event: "issues", payload }), true);
+	assert.equal(triggerMatches({ ...triggerBase, author: "bob" }, { ...options, event: "issues", payload }), false);
+	const commentPayload = {
+		action: "created",
+		repository: { full_name: "acme/shop" },
+		sender: { login: "bob", type: "User" },
+		issue: payload.issue,
+		comment: { body: "Me too", html_url: "https://github.com/acme/shop/issues/12#c1", user: { login: "Bob" } },
+	};
+	const commentTrigger = { ...triggerBase, event: "issue_comment" as const, author: "bob" };
+	assert.equal(triggerMatches(commentTrigger, { ...options, event: "issue_comment", payload: commentPayload }), true);
+	assert.equal(
+		triggerMatches(
+			{ ...commentTrigger, author: "alice" },
+			{ ...options, event: "issue_comment", payload: commentPayload },
+		),
+		false,
+	);
+	const prPayload = {
+		action: "synchronize",
+		repository: { full_name: "acme/shop" },
+		sender: { login: "octocat", type: "User" },
+		pull_request: {
+			number: 45,
+			title: "Trim names",
+			body: "Body",
+			html_url: "https://github.com/acme/shop/pull/45",
+			draft: false,
+			labels: [{ name: "bug" }],
+			user: { login: "Alice" },
+			head: { ref: "fix/trim" },
+			base: { ref: "main" },
+		},
+	};
+	const prTrigger = { ...triggerBase, event: "pull_request" as const, action: "synchronize", branch: "fix/trim" };
+	assert.equal(triggerMatches(prTrigger, { ...options, event: "pull_request", payload: prPayload }), true);
+	assert.equal(
+		triggerMatches({ ...prTrigger, branch: "main" }, { ...options, event: "pull_request", payload: prPayload }),
+		false,
+	);
+	assert.equal(
+		triggerMatches({ ...triggerBase, branch: "main" }, { ...options, event: "issues", payload }),
+		false,
+		"branch filters only match PRs",
+	);
+});
+
+it("detects bots, including the App's own bot login, unless a trigger allows them", () => {
+	const facts = (sender: { login: string; type: string }) => webhookFacts("issues", issuePayload({ sender }), "d1");
+	assert.equal(isBotSender(facts({ login: "dependabot[bot]", type: "User" })), true);
+	assert.equal(isBotSender(facts({ login: "someone", type: "Bot" })), true);
+	assert.equal(isBotSender(facts({ login: "rocket-app[bot]", type: "User" }), "rocket-app"), true);
+	assert.equal(isBotSender(facts({ login: "rocket-app", type: "User" }), "rocket-app"), false);
+	assert.equal(isBotSender(facts({ login: "octocat", type: "User" }), "rocket-app"), false);
+	const options = { installedRepositories: ["acme/shop"], appSlug: "rocket-app" };
+	const botPayload = issuePayload({ sender: { login: "rocket-app[bot]", type: "Bot" } });
+	assert.equal(triggerMatches(triggerBase, { ...options, event: "issues", payload: botPayload }), false);
+	assert.equal(
+		triggerMatches({ ...triggerBase, ignoreBots: false }, { ...options, event: "issues", payload: botPayload }),
+		true,
+	);
+	const botLoginPayload = issuePayload({ sender: { login: "dependabot[bot]", type: "User" } });
+	assert.equal(triggerMatches(triggerBase, { ...options, event: "issues", payload: botLoginPayload }), false);
+});
+
+it("renders only whitelisted placeholders, bounded, and builds default titles", () => {
+	const issueFacts = webhookFacts("issues", issuePayload(), "del-1");
+	const values = renderTemplate(
+		"{{event}}/{{action}} {{repo.full_name}} {{repo.url}} {{sender.login}} {{delivery}} #{{issue.number}} {{issue.title}} {{issue.url}} {{issue.labels}} by {{issue.author}} {{issue.body}}",
+		issueFacts,
+	);
+	assert.equal(
+		values,
+		"issues/opened Acme/Shop https://github.com/Acme/Shop octocat del-1 #12 Broken login https://github.com/Acme/Shop/issues/12 bug, Urgent by Alice Steps to reproduce",
+	);
+	assert.equal(
+		renderTemplate("{{unknown}} {{__proto__}} {{constructor}} {{process.exit()}} ok", issueFacts),
+		"    ok",
+	);
+	const prFacts = webhookFacts("pull_request", {
+		action: "opened",
+		repository: { full_name: "acme/shop", html_url: "https://github.com/acme/shop" },
+		sender: { login: "octocat", type: "User" },
+		pull_request: {
+			number: 45,
+			title: "Trim names",
+			body: "PR body",
+			html_url: "https://github.com/acme/shop/pull/45",
+			draft: true,
+			user: { login: "Alice" },
+			head: { ref: "fix/trim" },
+			base: { ref: "main" },
+		},
+	});
+	assert.equal(
+		renderTemplate(
+			"{{pr.number}} {{pr.title}} {{pr.body}} {{pr.url}} {{pr.branch}} {{pr.base}} {{pr.author}} {{pr.draft}}",
+			prFacts,
+		),
+		"45 Trim names PR body https://github.com/acme/shop/pull/45 fix/trim main Alice true",
+	);
+	const commentFacts = webhookFacts("pull_request_review", {
+		action: "submitted",
+		repository: { full_name: "acme/shop" },
+		sender: { login: "rev", type: "User" },
+		pull_request: {
+			number: 45,
+			title: "Trim names",
+			html_url: "https://github.com/acme/shop/pull/45",
+			head: { ref: "fix/trim" },
+		},
+		issue: payloadIssue(),
+		comment: { body: "Note", html_url: "https://github.com/acme/shop/pull/45#c", user: { login: "rev" } },
+		review: { state: "approved", user: { login: "rev" } },
+	});
+	assert.equal(
+		renderTemplate("{{comment.body}} {{comment.url}} {{comment.author}} {{review.state}}", commentFacts),
+		"Note https://github.com/acme/shop/pull/45#c rev approved",
+	);
+	assert.equal(defaultTitle(issueFacts), "Issue #12: Broken login");
+	assert.equal(defaultTitle(prFacts), "PR #45: Trim names");
+	assert.equal(
+		defaultTitle(webhookFacts("issues", { repository: { full_name: "acme/shop" } })),
+		"issues on acme/shop",
+	);
+	assert.equal(renderTriggerTitle("", issueFacts), "Issue #12: Broken login");
+	assert.equal(renderTriggerTitle("  {{ issue.title }}\n now  ", issueFacts), "Broken login now");
+	assert.equal(clipText("1234567890", 5), "1234…");
+	assert.equal(clipText("short", 10), "short");
+	const brief = renderTriggerBrief("Do {{issue.title}}", issueFacts, "start-thread");
+	assert.match(
+		brief,
+		/^Do Broken login\n\nFrom GitHub: issues\.opened · Issue #12 · Acme\/Shop · https:\/\/github\.com\/Acme\/Shop\/issues\/12$/,
+	);
+	const already = renderTriggerBrief("See {{issue.url}}", issueFacts, "start-thread");
+	assert.equal(already, "See https://github.com/Acme/Shop/issues/12");
+	assert.equal(renderTriggerBrief("Tell {{issue.title}}", issueFacts, "tell-coordinator"), "Tell Broken login");
+	assert.match(sourceLine(prFacts), /PR #45/);
+	// Templates bound long rendered output.
+	const huge = renderTemplate(
+		"{{issue.body}}",
+		webhookFacts("issues", issuePayload({ issue: { number: 1, title: "T", body: "x".repeat(500) } })),
+		100,
+	);
+	assert.equal(huge.length, 100);
+});
+
+it("keeps trigger runs newest first and bounded, and samples every event", () => {
+	const runs = pushTriggerRun([{ n: 1 }, { n: 2 }], { n: 3 }, 2);
+	assert.deepEqual(runs, [{ n: 3 }, { n: 1 }]);
+	for (const event of ["issues", "issue_comment", "pull_request", "pull_request_review"] as const) {
+		const sample = sampleWebhook(event, "acme/shop");
+		const facts = webhookFacts(sample.event, sample.payload, sample.delivery);
+		assert.equal(facts.event, event);
+		assert.equal(facts.repo.fullName, "acme/shop");
+		assert.ok(facts.sender.login.length > 0);
+		assert.ok(facts.issue !== undefined || facts.pr !== undefined);
+	}
+});
+
+function payloadIssue() {
+	return {
+		number: 12,
+		title: "Broken login",
+		body: "Steps",
+		html_url: "https://github.com/Acme/Shop/issues/12",
+		labels: [{ name: "bug" }],
+		user: { login: "Alice" },
+	};
+}

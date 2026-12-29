@@ -136,9 +136,33 @@ it("opens what the last release stored, and its threads go on", { skip: !there &
 			const read = withTicks(ref, "read")!;
 			assert.deepEqual([read.instructions.value, read.repositories.value], ["KEEP ME", ["acme/shop"]]);
 			assert.equal(read.workflow.value.pullRequest, false, "a project from before workflows is direct");
+			assert.deepEqual(read.triggers.value, [], "a project from before triggers starts with none");
+			assert.deepEqual(read.triggerRuns.value, []);
+			const saved = await withTicks(ref, "ops")!.putTrigger(
+				{ name: "After upgrade", event: "issues", do: "start-thread", brief: "Handle {{issue.title}}" },
+				ctx,
+			);
+			assert.ok(saved.id.length > 0);
 			ref.release();
 			await listed.stop();
 			list.release();
+		}, context);
+		await server.host.root(async (ctx) => {
+			const list = await ctx.get(ThingsList, { workspace: space, kind: now.ProjectKind.name, from: "" });
+			const listed = await list.list.watch(ctx);
+			const ref = await ctx.get(now.ProjectKind.contract, {
+				workspace: space,
+				thing: listed.value.rows[0]!.thing as never,
+			});
+			try {
+				const read = withTicks(ref, "read")!;
+				assert.equal(read.triggers.value.length, 1);
+				assert.equal(read.triggers.value[0]?.name, "After upgrade");
+			} finally {
+				ref.release();
+				await listed.stop();
+				list.release();
+			}
 		}, context);
 		await until(server, now, space, second, (said) => /^(done|needs):./.test(said));
 		await server.host.root(async (ctx) => {

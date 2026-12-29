@@ -88,11 +88,15 @@ const DeliveriesTable = rocketPlugin.table("github-deliveries", {
 
 /** The GitHub App server store (rocket.github-store): app record, installations, deliveries and flows. */
 export const RocketGithubStore = rocketPlugin.local("github-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		/** Safe view for the owner: metadata, installations and recent deliveries, never a secret or token. */
 		github: GitHubStatus,
+		/** Safe copy of the current state for server-side dispatch, never a secret or token. */
+		snapshot: method(obj({}), GitHubStatus),
+		/** Rewrites one recent delivery's status and note (the trigger dispatcher's outcome). */
+		updateDelivery: method(obj({ delivery: str(), status: str(), note: str() }), nul()),
 		/** The stored app with its Secrets tokens; server code only. */
 		getApp: method(obj({}), union([StoredGithubApp, nul()])),
 		putApp: method(StoredGithubApp, nul()),
@@ -178,19 +182,36 @@ export function serveGithubStore(host: FacetHost<PiRoamPrincipal>): void {
 			);
 		};
 
+		const safeStatus = (): GitHubStatus => ({
+			app: app.value === null ? null : safeApp(app.value),
+			installations: installations.value.map((installation) => ({
+				...installation,
+				repositories: installation.repositories.map((repository) => ({ ...repository })),
+			})),
+			deliveries: deliveries.value.map((delivery) => ({ ...delivery })),
+			refreshedAt: refreshedAt.value,
+		});
+
 		return {
-			github: self.derive(
-				[app, installations, refreshedAt, deliveries],
-				([nowApp, nowInstalls, at, nowDeliveries]) => ({
-					app: nowApp === null ? null : safeApp(nowApp),
-					installations: nowInstalls.map((installation) => ({
-						...installation,
-						repositories: installation.repositories.map((repository) => ({ ...repository })),
-					})),
-					deliveries: nowDeliveries.map((delivery) => ({ ...delivery })),
-					refreshedAt: at,
-				}),
-			),
+			github: self.derive([app, installations, refreshedAt, deliveries], () => safeStatus()),
+			snapshot: async () => safeStatus(),
+			updateDelivery: async ({ delivery, status, note }, ctx) => {
+				if (delivery === "") return null;
+				const current = deliveries.value.find((one) => one.delivery === delivery);
+				if (current === undefined) return null;
+				if (current.status === status && current.note === note) return null;
+				const next = deliveries.value.map((one) => (one.delivery === delivery ? { ...one, status, note } : one));
+				deliveries.set(next);
+				await self.tx(
+					(tx) =>
+						tx.put(deliveriesTable, {
+							id: "deliveries",
+							data: { items: next.map((one) => ({ ...one })) },
+						}),
+					ctx,
+				);
+				return null;
+			},
 			getApp: async () => app.value,
 			putApp: async (record, ctx) => {
 				await self.tx((tx) => tx.put(appTable, { id: "app", data: record }), ctx);

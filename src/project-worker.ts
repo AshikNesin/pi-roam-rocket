@@ -61,6 +61,8 @@ import {
 	TELL_THREAD,
 	ThreadRow,
 	ThreadType,
+	Trigger,
+	TriggerInput,
 } from "./project-contract.ts";
 import { coordinatorRole, REVIEWER_ROLE, THREAD_ROLE } from "./server/project-prompts.ts";
 
@@ -400,6 +402,33 @@ const COORDINATOR_TOOLS: readonly HarnessTool[] = [
 		structuredOutputSchema: ToolAnswer,
 		execute: async (input, _api, context) =>
 			answered(await call(context, (remote, ctx) => remote.unschedule(input, ctx))),
+	}),
+	defineTool({
+		name: tool("trigger"),
+		description:
+			"Creates or updates a GitHub trigger that starts a thread or tells you when a matching webhook arrives. `event`: issues, issue_comment, pull_request or pull_request_review. `do`: start-thread or tell-coordinator. `repository` is owner/name from the App's installed repositories or empty for any installed repository. Pass `id` to update an existing trigger.",
+		parameters: TriggerInput,
+		structuredOutputSchema: obj({ ok: bool(), message: str(), id: str() }),
+		subject: takenOf,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.trigger(input, ctx))),
+	}),
+	defineTool({
+		name: tool("triggers"),
+		description: "Lists this project's GitHub triggers.",
+		parameters: obj({}),
+		structuredOutputSchema: obj({ triggers: arr(Trigger) }),
+		replay: "safe",
+		execute: async (_input, _api, context) =>
+			answered({ triggers: await call(context, (remote, ctx) => remote.triggers({}, ctx)) }),
+	}),
+	defineTool({
+		name: tool("untrigger"),
+		description: "Removes a GitHub trigger on this project by its id.",
+		parameters: obj({ id: str({ min: 1, max: 64 }) }),
+		structuredOutputSchema: ToolAnswer,
+		execute: async (input, _api, context) =>
+			answered(await call(context, (remote, ctx) => remote.untrigger(input, ctx))),
 	}),
 ];
 
