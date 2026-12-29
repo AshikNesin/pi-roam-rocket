@@ -4,6 +4,24 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { it } from "node:test";
 import { doingOf } from "../src/domain/doing.ts";
+import {
+	activityForEvent,
+	applyInstallationEvent,
+	applyInstallationRepositoriesEvent,
+	appName,
+	checkGithubOrigin,
+	installationIdOf,
+	installationsFromApi,
+	installUrlOf,
+	manifestFor,
+	manifestPageOf,
+	originOf,
+	pushDelivery,
+	repositoriesOf,
+	urlsOf,
+	verifyWebhookSignature,
+	webhookSignature,
+} from "../src/domain/github.ts";
 import { cpuPercentBetween, formatFreeBytes, hostStatusText, memoryUse } from "../src/domain/host.ts";
 import { rank } from "../src/domain/rank.ts";
 import { repositoryOf } from "../src/domain/readable.ts";
@@ -372,4 +390,167 @@ it("sends old task and /p/<owner>/<name> links to Home, and keeps a project's th
 		"thread-2",
 		"diff",
 	]);
+});
+
+it("builds a GitHub App manifest for an origin, with unique names and exact URLs", () => {
+	assert.equal(appName("a1b2c3d4ff"), "Rocket-a1b2c3d4");
+	const origin = "https://pi.example.test";
+	const manifest = manifestFor(origin, "Rocket-a1b2c3d4");
+	assert.deepEqual(manifest, {
+		name: "Rocket-a1b2c3d4",
+		url: origin,
+		description: "Rocket connects GitHub repositories to this Pi.",
+		hook_attributes: { url: "https://pi.example.test/x/rocket/github/webhook", active: true },
+		redirect_url: "https://pi.example.test/x/rocket/github/callback",
+		setup_url: "https://pi.example.test/x/rocket/github/installed",
+		public: false,
+		default_permissions: { contents: "read", issues: "write", pull_requests: "write" },
+		default_events: ["issues", "issue_comment", "pull_request", "pull_request_review"],
+	});
+	assert.deepEqual(urlsOf(origin), {
+		callback: "https://pi.example.test/x/rocket/github/callback",
+		installed: "https://pi.example.test/x/rocket/github/installed",
+		webhook: "https://pi.example.test/x/rocket/github/webhook",
+	});
+	assert.equal(manifestPageOf("https://github.com/", "s 1"), "https://github.com/settings/apps/new?state=s%201");
+	assert.equal(
+		installUrlOf("https://github.com", "rocket-test", "s 1"),
+		"https://github.com/apps/rocket-test/installations/new?state=s%201",
+	);
+});
+
+it("checks a GitHub public origin: public HTTPS hosts, dev loopback, and the test override", () => {
+	assert.equal(originOf("https://pi.example.test"), "https://pi.example.test");
+	assert.equal(originOf("not a url"), undefined);
+	assert.equal(originOf("ftp://pi.example.test"), undefined);
+	assert.equal(originOf("https://pi.example.test/path"), undefined);
+	const rules = {
+		hosts: new Set(["pi.example.test"]),
+		hostedOrigins: ["https://pi.example.test"],
+		allowLoopback: false,
+	};
+	const good = checkGithubOrigin("https://pi.example.test", rules);
+	assert.deepEqual(
+		[good.usable, good.reason, good.webhookUrl],
+		[true, "", "https://pi.example.test/x/rocket/github/webhook"],
+	);
+	assert.equal(checkGithubOrigin("http://pi.example.test", rules).usable, false);
+	assert.equal(checkGithubOrigin("https://other.example.test", rules).usable, false);
+	assert.match(checkGithubOrigin("http://127.0.0.1:8799", rules).reason, /pi\.example\.test/);
+	assert.equal(checkGithubOrigin("http://127.0.0.1:8799", { ...rules, allowLoopback: true }).usable, true);
+	assert.equal(
+		checkGithubOrigin("http://127.0.0.1:8799", { ...rules, override: "https://pi.example.test" }).usable,
+		false,
+	);
+	assert.equal(
+		checkGithubOrigin("https://pi.example.test/", { ...rules, override: "https://pi.example.test" }).usable,
+		true,
+	);
+});
+
+it("verifies GitHub webhook signatures over the exact bytes", () => {
+	const secret = "whsec_test";
+	const body = new TextEncoder().encode('{"zen":"Keep it logically awesome."}');
+	const header = webhookSignature(secret, body);
+	assert.equal(verifyWebhookSignature(secret, body, header), true);
+	assert.equal(verifyWebhookSignature(secret, body, header.replace("sha256=", "sha1=")), false);
+	assert.equal(verifyWebhookSignature(secret, body, null), false);
+	assert.equal(verifyWebhookSignature("wrong", body, header), false);
+	assert.equal(verifyWebhookSignature(secret, new TextEncoder().encode("{}"), header), false);
+	// Uppercase hex is the same bytes.
+	assert.equal(verifyWebhookSignature(secret, body, header.toUpperCase().replace("SHA256=", "sha256=")), true);
+});
+
+it("summarises webhook deliveries and applies installation events to the cache", () => {
+	const at = 1_700_000_000_000;
+	const ping = activityForEvent("ping", "d1", { zen: "hi" }, at);
+	assert.deepEqual([ping.event, ping.status, ping.note, ping.at], ["ping", "ok", "Webhook connected.", at]);
+	const issue = activityForEvent("issues", "d2", { action: "opened", repository: { full_name: "acme/shop" } }, at);
+	assert.deepEqual([issue.status, issue.repo, issue.action], ["ignored", "acme/shop", "opened"]);
+	assert.match(issue.note, /Ignored issues/);
+	const install = activityForEvent(
+		"installation",
+		"d3",
+		{ action: "created", installation: { id: 7, account: { login: "ashik" } } },
+		at,
+	);
+	assert.deepEqual([install.status, install.note], ["ok", "Installation created for ashik."]);
+
+	let installations = installationsFromApi([
+		{ id: 7, account: { login: "ashik", type: "User" }, created_at: "2026-01-01T00:00:00Z" },
+	]);
+	assert.equal(installations.length, 1);
+	assert.deepEqual(
+		installations.map((one) => [one.id, one.account, one.accountType]),
+		[[7, "ashik", "User"]],
+	);
+	assert.deepEqual(
+		repositoriesOf([
+			{ full_name: "acme/shop", private: true, description: "Shop" },
+			{ full_name: "acme/shop", private: false },
+			{ name: "docs", private: false },
+			{ nope: true },
+		]),
+		[
+			{ name: "acme/shop", private: true, about: "Shop" },
+			{ name: "docs", private: false, about: "" },
+		],
+	);
+	installations = applyInstallationEvent(installations, {
+		action: "created",
+		installation: { id: 7, account: { login: "ashik", type: "User" } },
+		repositories: [{ full_name: "acme/shop", private: false, description: "Shop" }],
+	});
+	assert.deepEqual(
+		installations[0]?.repositories.map((one) => one.name),
+		["acme/shop"],
+	);
+	installations = applyInstallationRepositoriesEvent(installations, {
+		action: "added",
+		installation: { id: 7, account: { login: "ashik", type: "User" } },
+		repositories_added: [{ full_name: "acme/docs", private: false }],
+		repositories_removed: [],
+	});
+	assert.deepEqual(
+		installations[0]?.repositories.map((one) => one.name),
+		["acme/shop", "acme/docs"],
+	);
+	installations = applyInstallationRepositoriesEvent(installations, {
+		action: "removed",
+		installation: { id: 7 },
+		repositories_added: [],
+		repositories_removed: [{ full_name: "acme/shop" }],
+	});
+	assert.deepEqual(
+		installations[0]?.repositories.map((one) => one.name),
+		["acme/docs"],
+	);
+	installations = applyInstallationEvent(installations, { action: "deleted", installation: { id: 7 } });
+	assert.deepEqual(installations, []);
+	assert.equal(installationIdOf("42"), 42);
+	assert.equal(installationIdOf("0"), undefined);
+});
+
+it("bounds the delivery activity log and dedupes by delivery id", () => {
+	const base = {
+		event: "ping",
+		repo: "",
+		action: "",
+		status: "ok",
+		note: "",
+		at: 1,
+	};
+	let items: ReturnType<typeof pushDelivery>["items"] = [];
+	const first = pushDelivery(items, { ...base, delivery: "a" }, 2);
+	assert.equal(first.added, true);
+	items = first.items;
+	const dup = pushDelivery(items, { ...base, delivery: "a" }, 2);
+	assert.equal(dup.added, false);
+	items = pushDelivery(items, { ...base, delivery: "b" }, 2).items;
+	const over = pushDelivery(items, { ...base, delivery: "c" }, 2);
+	assert.deepEqual(
+		over.items.map((one) => one.delivery),
+		["c", "b"],
+	);
+	assert.equal(over.added, true);
 });

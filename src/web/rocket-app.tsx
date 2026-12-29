@@ -16,6 +16,7 @@ import { useSwitchableApps } from "./hooks/use-apps.ts";
 import { RepositoriesProvider } from "./hooks/use-repositories.tsx";
 import { UpdatesProvider } from "./hooks/use-updates.tsx";
 import { ApiPage } from "./pages/api.tsx";
+import { GitHubPage } from "./pages/github.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { InboxPage } from "./pages/inbox.tsx";
 import { SchedulesPage } from "./pages/schedules.tsx";
@@ -47,6 +48,7 @@ const PAGE_TITLES: Record<View, string> = {
 	schedules: "Schedules",
 	stats: "Stats",
 	api: "API",
+	github: "GitHub",
 	settings: "Settings",
 	notifications: "Notifications",
 	login: "Login",
@@ -208,6 +210,8 @@ export function RocketAppView({ root, path, focus, route }: AppProps<Screen>) {
 								<StatsPage rows={rows} />
 							) : screen.view === "api" ? (
 								<ApiPage place={place} />
+							) : screen.view === "github" ? (
+								<GitHubPage />
 							) : screen.view === "settings" ? (
 								<GeneralSettingsPage />
 							) : screen.view === "notifications" ? (

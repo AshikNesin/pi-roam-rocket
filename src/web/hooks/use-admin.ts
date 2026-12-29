@@ -5,6 +5,8 @@ import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useMemo } from "react";
 import {
 	type ApiKey,
+	type GitHubOrigin,
+	type GitHubStatus,
 	type HostStatus,
 	type Repository,
 	RocketAdmin,
@@ -13,13 +15,14 @@ import {
 } from "../../contract.ts";
 
 const NONE = {} as const;
-const ADMIN_READ = ["keys", "base", "pushover", "globalInstructions"] as const;
+const ADMIN_READ = ["keys", "base", "pushover", "globalInstructions", "github"] as const;
 
 export type AdminData = {
 	readonly keys: readonly ApiKey[];
 	readonly base: string;
 	readonly pushover: boolean;
 	readonly globalInstructions: string;
+	readonly github: GitHubStatus;
 };
 
 export type AdminPlain = {
@@ -39,6 +42,12 @@ export type AdminPlain = {
 		ctx: Context,
 	) => Promise<{ readonly key: ApiKey; readonly token: string }>;
 	readonly removeKey: (args: { readonly id: string }, ctx: Context) => Promise<null>;
+	/** Checks whether an origin can be Rocket's public GitHub origin and returns its exact URLs. */
+	readonly githubOrigin: (args: { readonly origin: string }, ctx: Context) => Promise<GitHubOrigin>;
+	/** Refreshes the connected GitHub App's installations and repositories from GitHub. */
+	readonly refreshGitHub: (args: Record<string, never>, ctx: Context) => Promise<null>;
+	/** Disconnects the connected GitHub App (removing its secrets, records and delivery log). */
+	readonly disconnectGitHub: (args: Record<string, never>, ctx: Context) => Promise<null>;
 	/** Starts a thread in the quick project (or the project named), as Home's quick start does. */
 	readonly startThread: (
 		args: {

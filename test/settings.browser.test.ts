@@ -864,7 +864,7 @@ it(
 				);
 				assert.deepEqual(readBack.order, [
 					["You", "General", "Notifications", "Login"],
-					["Rocket", "Schedules", "Stats", "API"],
+					["Rocket", "Schedules", "Stats", "API", "GitHub"],
 				]);
 				assert.deepEqual(readBack.navIds, [
 					"settings-general",
@@ -873,6 +873,7 @@ it(
 					"schedules",
 					"stats",
 					"api",
+					"github",
 				]);
 				for (const heading of readBack.headings) {
 					const name = `${label} "${heading.text}"`;

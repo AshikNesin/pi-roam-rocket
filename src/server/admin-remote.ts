@@ -14,11 +14,13 @@ import {
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
-import { callerKey, OwnerAccess, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, Http, OwnerAccess, PublicAddresses, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { RocketAdmin } from "../contract.ts";
 import { quickTitle } from "../domain/readable.ts";
 import { RELEASE, versionIn } from "../domain/update.ts";
 import { repositories } from "./github.ts";
+import { checkOriginFor, disconnectGithubApp, hostedOriginsOf, refreshStoredInstallations } from "./github-app.ts";
+import { RocketGithubStore } from "./github-store.ts";
 import { createHostStatusReader } from "./host-status.ts";
 import { startThreadAnywhere } from "./projects.ts";
 import { placeOf, RocketStore } from "./store.ts";
@@ -51,11 +53,25 @@ export function serveAdminRemote(host: FacetHost<PiRoamPrincipal>, apiBase: stri
 		RocketAdmin,
 		(_params, _principal, { person }, self) => {
 			const store = self.get(RocketStore, {});
+			const githubStore = self.get(RocketGithubStore, {});
 			const runtime = self.registry(ServerRuntime);
+			const http = self.registry(Http);
+			const addresses = self.registry(PublicAddresses);
 			return {
 				keys: store.keys,
 				base: constant(apiBase),
 				pushover: store.pushover,
+				github: githubStore.github,
+				githubOrigin: async ({ origin }) =>
+					checkOriginFor(origin, http.value.hosts, hostedOriginsOf(addresses.value)),
+				refreshGitHub: async (_args, ctx) => {
+					await refreshStoredInstallations(ctx);
+					return null;
+				},
+				disconnectGitHub: async (_args, ctx) => {
+					await disconnectGithubApp(ctx);
+					return null;
+				},
 				setPushover: (given, ctx) => store.setPushover(given, ctx),
 				removePushover: (_args, ctx) => store.removePushover({}, ctx),
 				globalInstructions: store.globalInstructions,

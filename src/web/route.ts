@@ -10,6 +10,7 @@ export const VIEWS = [
 	"schedules",
 	"stats",
 	"api",
+	"github",
 	"settings",
 	"notifications",
 	"login",
@@ -91,11 +92,12 @@ export const UNDER_SETTINGS = [
 	["schedules", "Schedules"],
 	["stats", "Stats"],
 	["api", "API"],
+	["github", "GitHub"],
 ] as const satisfies readonly (readonly [View, string])[];
 
 export const SETTINGS_GROUPS: readonly { readonly label: string; readonly views: readonly View[] }[] = [
 	{ label: "You", views: ["settings", "notifications", "login"] },
-	{ label: "Rocket", views: ["schedules", "stats", "api"] },
+	{ label: "Rocket", views: ["schedules", "stats", "api", "github"] },
 ];
 
 export const settingsLabel = (view: View): string => UNDER_SETTINGS.find(([one]) => one === view)?.[1] ?? view;

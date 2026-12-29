@@ -25,6 +25,19 @@ import { rocketPlugin } from "./plugin.ts";
 /** The Rocket app (`rocket.app`). */
 export const RocketApp = rocketPlugin.app("app");
 
+/**
+ * Rocket's GitHub App record thing, seeded in Pi: Secrets binds the App's private key and webhook secret to it, so
+ * both live and go with this owner-level record. Only the server holds it; no page reads it.
+ */
+export const GithubAppThing = rocketPlugin.thing("github-app", {
+	version: 1,
+	seed: { name: "GitHub App", input: {} },
+	input: obj({}),
+	state: {},
+	methods: {},
+	ticks: {},
+});
+
 /** The longest instructions a project or Rocket's global instructions keep. */
 export const INSTRUCTIONS_MAX = 16_000;
 
@@ -117,6 +130,73 @@ export const Repository = obj({ name: str(), private: bool(), about: str() });
 /** A repository to pick (see `Repository`). */
 export type Repository = Static<typeof Repository>;
 
+/** A repository installed under the connected GitHub App. */
+export const GitHubRepository = obj({ name: str(), private: bool(), about: str() });
+/** A repository installed under the connected GitHub App (see `GitHubRepository`). */
+export type GitHubRepository = Static<typeof GitHubRepository>;
+
+/** One installation of Rocket's GitHub App and the repositories it can reach. */
+export const GitHubInstallation = obj({
+	id: int({ min: 1 }),
+	account: str(),
+	accountType: str(),
+	createdAt: int(),
+	repositories: arr(GitHubRepository),
+});
+/** One installation of Rocket's GitHub App (see `GitHubInstallation`). */
+export type GitHubInstallation = Static<typeof GitHubInstallation>;
+
+/** What the owner sees of the connected GitHub App: metadata and URLs only, never its key or webhook secret. */
+export const GitHubAppInfo = obj({
+	id: int({ min: 1 }),
+	slug: str(),
+	name: str(),
+	htmlUrl: str(),
+	origin: str(),
+	callbackUrl: str(),
+	setupUrl: str(),
+	webhookUrl: str(),
+	installUrl: str(),
+	createdAt: int(),
+});
+/** What the owner sees of the connected GitHub App (see `GitHubAppInfo`). */
+export type GitHubAppInfo = Static<typeof GitHubAppInfo>;
+
+/** One recent webhook delivery, as the compositor's activity log shows it. */
+export const GitHubDelivery = obj({
+	delivery: str(),
+	event: str(),
+	repo: str(),
+	action: str(),
+	status: str(),
+	note: str(),
+	at: int(),
+});
+/** One recent webhook delivery (see `GitHubDelivery`). */
+export type GitHubDelivery = Static<typeof GitHubDelivery>;
+
+/** The owner's GitHub App connection: app metadata, installations and recent deliveries (never a secret). */
+export const GitHubStatus = obj({
+	app: union([GitHubAppInfo, nul()]),
+	installations: arr(GitHubInstallation),
+	deliveries: arr(GitHubDelivery),
+	refreshedAt: int(),
+});
+/** The owner's GitHub App connection (see `GitHubStatus`). */
+export type GitHubStatus = Static<typeof GitHubStatus>;
+
+/** Whether a page's origin can be Rocket's public GitHub origin, with the exact URLs GitHub will call. */
+export const GitHubOrigin = obj({
+	origin: str(),
+	usable: bool(),
+	reason: str(),
+	callbackUrl: str(),
+	setupUrl: str(),
+	webhookUrl: str(),
+});
+/** The GitHub origin check (see `GitHubOrigin`). */
+export type GitHubOrigin = Static<typeof GitHubOrigin>;
+
 /** The host machine's live load: CPU use, RAM use, free memory in bytes and when it was sampled. */
 export const HostStatus = obj({
 	/** CPU use between this reading and the previous one; null until a tick delta exists. */
@@ -130,12 +210,12 @@ export const HostStatus = obj({
 export type HostStatus = Static<typeof HostStatus>;
 
 /**
- * The owner's side of Rocket: API keys, Pushover, GitHub's repositories, release checks, host metrics and the
- * instructions every project's sessions get. Only a signed-in owner of the Pi is let in; agents and API keys never
- * are.
+ * The owner's side of Rocket: API keys, Pushover, GitHub's repositories and connected GitHub App, release checks, host
+ * metrics and the instructions every project's sessions get. Only a signed-in owner of the Pi is let in; agents and
+ * API keys never are.
  */
 export const RocketAdmin = rocketPlugin.remote("admin", {
-	version: 12,
+	version: 13,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
@@ -147,8 +227,16 @@ export const RocketAdmin = rocketPlugin.remote("admin", {
 		pushover: bool(),
 		/** The owner's standing instructions for every project's sessions; "" for none. */
 		globalInstructions: str(),
+		/** The connected GitHub App's safe status, its installations and recent webhook deliveries. */
+		github: GitHubStatus,
 	},
 	methods: {
+		/** Checks whether `origin` can be Rocket's public GitHub origin, with the callback/setup/webhook URLs. */
+		githubOrigin: method(obj({ origin: str({ max: 500 }) }), GitHubOrigin),
+		/** Refreshes the App's installations and their repositories from GitHub. */
+		refreshGitHub: method(obj({}), nul()),
+		/** Disconnects the GitHub App: removes its stored secrets, app record, cached installations and deliveries. */
+		disconnectGitHub: method(obj({}), nul()),
 		/**
 		 * Sets Pushover up: the owner's user key and an application's API token (pushover.net), and the address this
 		 * Pi is open at, which a notification links to.
