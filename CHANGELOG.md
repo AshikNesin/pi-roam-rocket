@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+- **Rocket clears the macOS and Windows apps' window controls.** Rocket hides Pi Roam's own title bar, so in the
+  desktop apps the traffic lights, Back/Forward and the machine switcher lay over the Rocket logo and the top of the
+  sidebar. The shell now starts below the titlebar area the app reports (`--titlebar-area-height`), and the band above
+  it drags the window. In a browser nothing changes.
+- Tests: browser coverage checks the sidebar and stage start at the top in a browser and below a 44 px titlebar area
+  in an app, and that the sidebar does not drag the window.
 - **The README, its pictures and the demo film show Rocket as it is now:** projects, threads, workflows, memory and the
   Threads page, in dark mode. `scripts/demo` stages both the film and the README's pictures from the running app.
 - **Rocket's original logo is back:** the climbing rocket with a square of thrust behind it, as drawn when
