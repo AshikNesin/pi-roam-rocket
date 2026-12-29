@@ -1,7 +1,13 @@
 // Rocket's GitHub App HTTP routes: owner start/install (cookie-bound flows), public callback/installed callbacks, and
 // the public signature-verified webhook ingress. Secrets never appear in a response, page, log or plain row.
 
-import { type Ctx, contribute, type FacetHost, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT,
+	type Ctx,
+	contribute,
+	type FacetHost,
+	type PiRoamPrincipal,
+} from "@earendil-works/pi-roam/v1";
 import {
 	callerKey,
 	Http,
@@ -9,6 +15,7 @@ import {
 	type HttpResponse,
 	OwnerAccess,
 	PublicAddresses,
+	ServerRuntime,
 } from "@earendil-works/pi-roam/v1/server";
 import { activityForEvent, GITHUB_FLOW_COOKIE, urlsOf } from "../domain/github.ts";
 import { rocketPlugin } from "../plugin.ts";
@@ -30,6 +37,7 @@ import {
 	verifyAppWebhook,
 } from "./github-app.ts";
 import { RocketGithubStore, type StoredGithubApp } from "./github-store.ts";
+import { dispatchGithubTriggers } from "./github-triggers.ts";
 
 const BODY_LIMIT = 1024 * 1024;
 
@@ -142,6 +150,7 @@ export function serveGithubHttp(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, rocketPlugin.id("github-http"), (self) => {
 		const router = self.registry(Http);
 		const addresses = self.registry(PublicAddresses);
+		const runtime = self.registry(ServerRuntime);
 		const base = rocketPlugin.route("github");
 
 		const originCheck = (origin: string) =>
@@ -359,6 +368,13 @@ export function serveGithubHttp(host: FacetHost<PiRoamPrincipal>): void {
 					await store.applyInstallationEvent({ payload }, ctx as Ctx<PiRoamPrincipal>);
 				} else if (event === "installation_repositories") {
 					await store.applyInstallationRepositoriesEvent({ payload }, ctx as Ctx<PiRoamPrincipal>);
+				} else if (event !== "ping") {
+					void runtime.value.host
+						.root(
+							(root) => dispatchGithubTriggers(root, { event, delivery, payload, at: activity.at }),
+							BACKGROUND_CONTEXT,
+						)
+						.catch(() => {});
 				}
 			}
 			if (event === "ping") return jsonAnswer(200, { ok: true, event });

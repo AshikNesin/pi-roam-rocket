@@ -270,3 +270,190 @@
 	outline-offset: 1px;
 	opacity: 1;
 }
+
+/* GitHub triggers (Context tab): list rows, form grid, preview and recent runs. */
+.triggerList {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.triggerList > li {
+	padding: 0.5rem 0;
+	border-block-end: 1px solid var(--line);
+	font-size: 0.8125rem;
+}
+
+.triggerList > li:last-child {
+	border-block-end: 0;
+}
+
+.triggerHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 0.375rem;
+}
+
+.triggerBody {
+	display: flex;
+	flex: 1 1 12rem;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-inline-size: 0;
+}
+
+.triggerName {
+	overflow-wrap: anywhere;
+	font-weight: 500;
+}
+
+.triggerMeta {
+	color: var(--muted);
+	font-size: 0.78rem;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+
+.triggerRemove {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--faint);
+}
+
+.triggerRemove:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.triggerForm {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding: 0.5rem 0 0.25rem;
+}
+
+.triggerGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+	gap: 0.5rem;
+}
+
+.triggerField {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-inline-size: 0;
+	color: var(--muted);
+	font-size: 0.78rem;
+}
+
+.triggerForm .field {
+	inline-size: 100%;
+	min-inline-size: 0;
+	padding: 0.375rem 0.5rem;
+	border: 1px solid var(--input);
+	border-radius: 8px;
+	background: var(--card);
+	color: var(--fg);
+	outline: none;
+	font-size: 0.8125rem;
+}
+
+.triggerForm .field:focus {
+	border-color: var(--ring);
+}
+
+.triggerToggles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+}
+
+.triggerToggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	color: var(--muted);
+	font-size: 0.78rem;
+}
+
+.triggerPreview {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	padding: 0.5rem 0.625rem;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--card);
+	font-size: 0.78rem;
+	line-height: 1.45;
+}
+
+.triggerPreview small {
+	color: var(--muted);
+}
+
+.triggerPreviewText {
+	max-block-size: 10rem;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.triggerRuns {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.triggerRuns h4 {
+	margin: 0.25rem 0 0;
+	color: var(--muted);
+	font-size: 0.78rem;
+	font-weight: 500;
+}
+
+.triggerRuns ul {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.triggerRuns li {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	padding: 0.25rem 0;
+	font-size: 0.78rem;
+}
+
+.triggerRunTop {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.375rem;
+}
+
+.triggerRunTop small {
+	margin-inline-start: auto;
+	color: var(--faint);
+}
+
+.triggerRuns button {
+	color: var(--link, var(--fg));
+	font-size: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}

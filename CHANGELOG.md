@@ -1,3 +1,26 @@
+## [2.45.0]
+
+- **GitHub App support, Phase 2: per-project GitHub triggers.** Each project's **Context** tab has a **GitHub triggers**
+  section: add, edit, enable/pause, delete (with confirm) and preview triggers with a sample event. A trigger matches an
+  installed repository (or any installed repository), an event (`issues`, `issue_comment`, `pull_request`,
+  `pull_request_review`), an optional action, labels (all named labels must be present), author and PR branch, and either
+  starts a work/research thread (with an optional workflow override) or tells the project coordinator. Templates use a
+  safe whitelist of `{{...}}` placeholders (`event`, `action`, `repo.*`, `sender.login`, `delivery`, `issue.*`, `pr.*`,
+  `comment.*`, `review.state`); unknown placeholders render empty and output is bounded. Bots (Bot sender type, `[bot]`
+  logins and the App's own bot) are ignored by default. Triggers only act on repositories in the App's installation
+  cache, never fire twice for the same delivery+trigger, keep the webhook 202 fast by dispatching in the background,
+  respect the eight-working-thread limit (recording skipped when full), and keep a bounded per-project run log (last 50,
+  with thread id or skipped/error reason). **Settings → GitHub** deliveries are enriched with the trigger outcomes and
+  keep working as before; coordinator tools `trigger`, `triggers` and `untrigger` mirror schedules. Project kind v4 adds
+  the triggers value and older projects open with no triggers.
+- Tests: domain coverage of payload facts, repository/event/action/label/author/branch matching, bot detection,
+  placeholder-only bounded templates, default titles, source lines and sample events; server coverage of trigger CRUD,
+  validation and bounds, coordinator trigger tools, signed webhook dispatch (issues work thread with rendered title/brief,
+  tell-coordinator message, multiple triggers per delivery, skipped template and working-thread-limit outcomes, delivery
+  notes, filters, disabled/other repo/other event/bot/duplicate ignoring) and the upgrade test opening the previous
+  project and adding a trigger; browser coverage of the no-app/no-trigger empty states, add/preview/edit/validation/
+  toggle/delete, seeded activity with reasons, light/dark, phone layout and Settings → GitHub linking.
+
 ## [Unreleased]
 
 - **Rocket clears the macOS and Windows apps' window controls.** Rocket hides Pi Roam's own title bar, so in the

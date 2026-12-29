@@ -18,10 +18,12 @@ import {
 	type ProjectReach,
 	type ProjectScheduleInput,
 	ProjectSpace,
+	type ProjectTriggers,
 	type ThreadFields,
 	type ThreadHow,
 	type ThreadId,
 	ThreadKind,
+	type TriggerInput,
 } from "../../project-contract.ts";
 
 const CHILDREN = ["children"] as const;
@@ -63,7 +65,15 @@ const PROJECT_READ = [
 	"notes",
 	"connections",
 	"schedules",
-] as const satisfies readonly (keyof ProjectFields | keyof ProjectHow | keyof ProjectMemory | keyof ProjectReach)[];
+	"triggers",
+	"triggerRuns",
+] as const satisfies readonly (
+	| keyof ProjectFields
+	| keyof ProjectHow
+	| keyof ProjectMemory
+	| keyof ProjectReach
+	| keyof ProjectTriggers
+)[];
 
 type ProjectEdit = {
 	configure(
@@ -85,12 +95,15 @@ type ProjectEdit = {
 	putSchedule(input: ProjectScheduleInput, ctx: Context): Promise<{ readonly id: string }>;
 	dropSchedule(args: { readonly id: string }, ctx: Context): Promise<null>;
 	runSchedule(args: { readonly id: string }, ctx: Context): Promise<{ readonly thread: string }>;
+	putTrigger(input: TriggerInput, ctx: Context): Promise<{ readonly id: string }>;
+	dropTrigger(args: { readonly id: string }, ctx: Context): Promise<null>;
 };
 
 export type Project = ProjectFields &
 	Pick<ProjectHow, "workflow" | "reviewerModel" | "autoMemory"> &
 	ProjectMemory &
-	ProjectReach & {
+	ProjectReach &
+	ProjectTriggers & {
 		readonly space: WorkspaceId;
 		/** What the reader may do; undefined for one who may only read. */
 		readonly edit: ProjectEdit | undefined;

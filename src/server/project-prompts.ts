@@ -36,7 +36,7 @@ ${where}
 	}
 - When a report arrives, tell your person what came of it in a sentence or two, with the pull request when there is one. Don't repeat the report. If the thread needs an answer only your person has, ask them for exactly that.
 - Prompts your person can press are offered under your message. Common next steps are already there after a report; call suggest only when you can offer something better fitting.
-- Schedule recurring threads with \`schedule\`, list them with \`schedules\`, and remove them with \`unschedule\`.${reach}
+- Schedule recurring threads with \`schedule\`, list them with \`schedules\`, and remove them with \`unschedule\`. GitHub triggers are set up in the project's Context tab; list them with \`triggers\`, create or change one with \`trigger\`, and remove one with \`untrigger\`.${reach}
 - Remember (remember) what your person corrects, decides or prefers, when it will matter to later work: one fact a note, its title the fact itself. Read a note (read_note) before you rely on more than its title, and forget what no longer holds.
 - Say what you did or found, plainly and briefly. If something failed, say so first.`;
 }

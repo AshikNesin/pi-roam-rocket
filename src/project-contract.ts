@@ -80,6 +80,9 @@ export const NOTE_TITLE = 160;
 export const NOTE_BODY = 8_000;
 /** The most schedules a project keeps. */
 export const SCHEDULES_MAX = 40;
+/** The most GitHub triggers a project keeps, and how many recent trigger runs it remembers. */
+export const TRIGGERS_MAX = 20;
+export const TRIGGER_RUNS_MAX = 50;
 /** How many times a reviewer sends a thread back before its person decides. */
 export const THREAD_REVIEW_ROUNDS = 3;
 
@@ -125,6 +128,93 @@ export type ProjectScheduleInput = Static<typeof ProjectScheduleInput>;
 /** Cross-project connections and schedules; what v2 did not keep. */
 export const ProjectReach = obj({ connections: Connections, schedules: arr(ProjectSchedule) });
 export type ProjectReach = Static<typeof ProjectReach>;
+/** The GitHub events a project trigger may act on. */
+export const TriggerEvent = oneOf("issues", "issue_comment", "pull_request", "pull_request_review");
+/** A GitHub event a trigger may act on (see `TriggerEvent`). */
+export type TriggerEvent = Static<typeof TriggerEvent>;
+
+/** What a matching trigger does: start a thread, or tell the project's coordinator. */
+export const TriggerAction = oneOf("start-thread", "tell-coordinator");
+/** What a matching trigger does (see `TriggerAction`). */
+export type TriggerAction = Static<typeof TriggerAction>;
+
+/** A trigger's optional workflow override; "" follows the project's workflow. */
+export const TriggerWorkflow = oneOf("", "direct", "pull-request", "reviewed", "yolo");
+/** A trigger's optional workflow override (see `TriggerWorkflow`). */
+export type TriggerWorkflow = Static<typeof TriggerWorkflow>;
+
+/** One per-project GitHub trigger: a matching webhook starts a thread or tells the coordinator. */
+export const Trigger = obj({
+	id: str({ max: 64 }),
+	name: str({ min: 1, max: 120 }),
+	enabled: bool(),
+	/** `owner/name` from the App's installed repositories, or "" for any installed repository. */
+	repository: str({ max: 300 }),
+	event: TriggerEvent,
+	/** An action filter such as "opened", "labeled" or "created"; "" for any. */
+	action: str({ max: 64 }),
+	/** Every label named here must be on the issue or pull request. */
+	labels: arr(str({ max: 50 }), { max: 10 }),
+	/** The issue/PR/comment/review author login to match; "" for any. */
+	author: str({ max: 100 }),
+	/** The pull request's head branch to match; "" for any. */
+	branch: str({ max: 200 }),
+	do: TriggerAction,
+	type: oneOf("work", "research"),
+	workflow: TriggerWorkflow,
+	/** Optional title template; empty uses the default title. */
+	title: str({ max: 200 }),
+	/** Template for the thread brief (start-thread) or coordinator message (tell-coordinator). */
+	brief: str({ max: 40_000 }),
+	ignoreBots: bool(),
+});
+/** One per-project GitHub trigger (see `Trigger`). */
+export type Trigger = Static<typeof Trigger>;
+
+/** What creates or edits a project trigger. */
+export const TriggerInput = obj({
+	id: opt(str({ max: 64 })),
+	name: str({ min: 1, max: 120 }),
+	enabled: opt(bool()),
+	repository: opt(str({ max: 300 })),
+	event: TriggerEvent,
+	action: opt(str({ max: 64 })),
+	labels: opt(arr(str({ max: 50 }), { max: 10 })),
+	author: opt(str({ max: 100 })),
+	branch: opt(str({ max: 200 })),
+	do: TriggerAction,
+	type: opt(oneOf("work", "research")),
+	workflow: opt(TriggerWorkflow),
+	title: opt(str({ max: 200 })),
+	brief: str({ min: 1, max: 40_000 }),
+	ignoreBots: opt(bool()),
+});
+/** What creates or edits a project trigger (see `TriggerInput`). */
+export type TriggerInput = Static<typeof TriggerInput>;
+
+/** One recent trigger run: what fired, and what came of it. */
+export const TriggerRun = obj({
+	trigger: str({ max: 64 }),
+	name: str({ max: 120 }),
+	event: str({ max: 64 }),
+	action: str({ max: 64 }),
+	delivery: str({ max: 128 }),
+	repo: str({ max: 300 }),
+	outcome: oneOf("started", "told", "skipped", "error"),
+	thread: str({ max: 128 }),
+	reason: str({ max: 500 }),
+	at: int({ min: 0 }),
+});
+/** One recent trigger run (see `TriggerRun`). */
+export type TriggerRun = Static<typeof TriggerRun>;
+
+/** What a project's triggers and their recent runs hold. */
+export const ProjectTriggers = obj({
+	triggers: arr(Trigger, { max: TRIGGERS_MAX }),
+	triggerRuns: arr(TriggerRun, { max: TRIGGER_RUNS_MAX }),
+});
+/** A project's triggers and recent runs (see `ProjectTriggers`). */
+export type ProjectTriggers = Static<typeof ProjectTriggers>;
 
 /** Another project as the coordinator's `projects` tool lists it. */
 export const ProjectSummary = obj({
@@ -327,7 +417,7 @@ const ProjectKindV2 = ProjectKindV1.evolve((e) =>
 /**
  * Version 3 adds cross-project messaging switches (`connections`) and scheduled threads (`schedules`).
  */
-export const ProjectKind = ProjectKindV2.evolve((e) =>
+const ProjectKindV3 = ProjectKindV2.evolve((e) =>
 	e
 		.addState("connections", Connections)
 		.addState("schedules", arr(ProjectSchedule))
@@ -367,6 +457,64 @@ export const ProjectKind = ProjectKindV2.evolve((e) =>
 			],
 		})
 		.changeTick("ops", { gives: ["set", "track", "forget", "putSchedule", "dropSchedule", "runSchedule"] }),
+);
+/**
+ * Version 4 adds per-project GitHub triggers and their bounded recent run log (`triggers`, `triggerRuns`).
+ */
+export const ProjectKind = ProjectKindV3.evolve((e) =>
+	e
+		.addState("triggers", arr(Trigger, { max: TRIGGERS_MAX }))
+		.addState("triggerRuns", arr(TriggerRun, { max: TRIGGER_RUNS_MAX }))
+		/** Adds or updates a project GitHub trigger. */
+		.addMethod("putTrigger", TriggerInput, obj({ id: str() }))
+		/** Removes a project GitHub trigger by id. */
+		.addMethod("dropTrigger", obj({ id: str({ max: 64 }) }), nul())
+		/** Records one trigger run in the bounded recent activity log. */
+		.addMethod("recordTrigger", TriggerRun, nul())
+		.changeTick("read", {
+			gives: [
+				...PROJECT_READ_V1,
+				"workflow",
+				"reviewerModel",
+				"autoMemory",
+				"reviewers",
+				"notes",
+				"connections",
+				"schedules",
+				"triggers",
+				"triggerRuns",
+			],
+		})
+		.changeTick("edit", {
+			gives: [
+				"read",
+				"configure",
+				"say",
+				"dismiss",
+				"tune",
+				"remember",
+				"forget",
+				"connect",
+				"putSchedule",
+				"dropSchedule",
+				"runSchedule",
+				"putTrigger",
+				"dropTrigger",
+			],
+		})
+		.changeTick("ops", {
+			gives: [
+				"set",
+				"track",
+				"forget",
+				"putSchedule",
+				"dropSchedule",
+				"runSchedule",
+				"putTrigger",
+				"dropTrigger",
+				"recordTrigger",
+			],
+		}),
 );
 /** A project's settings thing. */
 export type ProjectId = IdOf<typeof ProjectKind>;
@@ -590,7 +738,7 @@ export type ThreadRow = Static<typeof ThreadRow>;
 
 /** What a project's sessions say to the server, each call checked against the calling session's role. */
 export const ProjectRemote = rocketPlugin.remote("project-dispatch", {
-	version: 3,
+	version: 4,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -620,6 +768,12 @@ export const ProjectRemote = rocketPlugin.remote("project-dispatch", {
 		schedules: method(obj({}), arr(ProjectSchedule)),
 		/** Coordinator: removes a schedule on this project. */
 		unschedule: method(obj({ id: str({ min: 1, max: 64 }) }), ToolAnswer),
+		/** Coordinator: creates or updates a GitHub trigger on this project. */
+		trigger: method(TriggerInput, obj({ ok: bool(), message: str(), id: str() })),
+		/** Coordinator: lists this project's GitHub triggers. */
+		triggers: method(obj({}), arr(Trigger)),
+		/** Coordinator: removes a GitHub trigger on this project. */
+		untrigger: method(obj({ id: str({ min: 1, max: 64 }) }), ToolAnswer),
 		/** Any, while the project's agents may write notes: keeps one, or drops one. */
 		remember: method(
 			obj({ title: str({ min: 1, max: NOTE_TITLE }), body: str({ max: NOTE_BODY }) }),
