@@ -101,7 +101,7 @@ You find out from:
 | **Board** | A project's threads in columns by where each stands. Switch between **List** and **Board** above them. |
 | **Search** | `/`, ⌘K or Ctrl+K jumps to any page or project. |
 | **Status bar** | How many threads work and need you, and the CPU, memory and disk of the Pi's machine. |
-| **Settings** | The gear in the sidebar: appearance, global instructions, notifications, a sign-in link for another device, every project's schedules, stats and API keys. |
+| **Settings** | The gear in the sidebar: appearance, global instructions, notifications, a sign-in link for another device, every project's schedules, stats, API keys and the GitHub App connection. |
 
 <table>
   <tr>
@@ -125,6 +125,24 @@ Roam's automatic update-check setting. If the update fails or is blocked, **Upda
 with **Try again** (and it will not retry the same release by itself). Folder and pinned installs are not updated
 automatically: **Settings** shows the version you run, with **Check for updates** and the command to run.
 
+## GitHub App
+
+**Settings → GitHub** connects a GitHub App to this Pi through GitHub's App Manifest flow (personal GitHub accounts only
+for now). Rocket asks for `contents: read`, `issues: write` and `pull_requests: write`, and subscribes to `issues`,
+`issue_comment`, `pull_request` and `pull_request_review`.
+
+- The connect flow needs this Pi's public HTTPS address (set under Pi Roam's public address settings, or open Rocket at
+  its public host). On a local/development address Rocket explains why Connect is disabled.
+- The App's private key and webhook secret are kept in Pi Roam's Secrets vault, never in Rocket's rows, state or pages.
+- Install the App on the repositories you choose from **Settings → GitHub** (or the App's install link). Only installed
+  repositories are cached; **Refresh** re-reads installations and repositories from GitHub.
+- GitHub delivers signed webhooks to `/x/rocket/github/webhook`. Rocket verifies `X-Hub-Signature-256` over the raw
+  body, accepts `ping`, updates its installation/repository cache on installation events, logs other events as ignored,
+  and shows the latest deliveries in **Settings → GitHub**. Phase 1 records deliveries only; starting threads from
+  webhooks comes later.
+- **Disconnect** removes the App's key and webhook secret from this Pi and clears its app record, cached installations
+  and delivery log; webhooks are rejected until another App is connected.
+
 ## API and MCP
 
 Rocket has an HTTP API and an MCP server, so scripts and other agents can make projects, start threads (in one, or
@@ -132,7 +150,7 @@ without a project), write to coordinators and follow the work. Make a key under 
 
 ## Limits
 
-- GitHub only, through `gh`.
+- GitHub only, through `gh`; the GitHub App connection is for personal GitHub accounts only for now.
 - A thread never sees the coordinator's conversation: it gets a brief, and the project's instructions and notes.
 - Only the Pi's owner can edit API keys and Pushover, and install updates.
 

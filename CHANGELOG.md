@@ -17,6 +17,22 @@ Pi Roam's app switcher. The bolt remains for quick tasks.
   the server merges the exact reviewed commit by itself. A failed check, failed review, or reviewer with no verdict
   never auto-merges. Presets now include their merge rule, so Reviewed asks and YOLO merges by itself.
 
+## [2.44.0]
+
+- **GitHub App support, Phase 1:** **Settings → GitHub** connects a GitHub App to this Pi through GitHub's App Manifest
+  flow (personal accounts only), stores its private key and webhook secret in Pi Roam's Secrets vault, and shows its
+  installations, repositories and recent webhook deliveries. A new public `/x/rocket/github/webhook` route verifies
+  `X-Hub-Signature-256` over the raw body, handles `ping`, updates its installation/repository cache on installation
+  events, dedupes deliveries and keeps the latest 100 in a bounded activity log; other events are logged as ignored.
+  Disconnect removes the App's secrets, record, cached installations and deliveries. **Refresh** re-reads installations
+  and repositories using a short-lived App JWT and installation tokens cached in memory. Settings shows the exact
+  callback/setup/webhook URLs and disables Connect with the reason when this Pi has no usable public HTTPS origin.
+- Tests: domain coverage of manifests, origin validation, signatures, event activity and cache updates; server
+  coverage of manifest start/callback/install security, Secrets storage without leaks in RocketAdmin state, repository
+  refresh and token reuse, webhook verification/ping/dedupe/size cap/installation events/bounded activity, disconnect
+  cleanup and unaffected API auth; browser coverage of Settings → GitHub connect, connected status, live activity,
+  Refresh, Disconnect confirmation and the no-public-host state.
+
 ## [2.43.0]
 
 - **The primary sidebar no longer lists Threads.** The nav is Home, Inbox and Projects again. The Threads page stays at
