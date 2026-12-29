@@ -378,6 +378,16 @@
 	--semantic-number-scale-rest: 1;
 	--semantic-shadow-popup: var(--shadow-float);
 	--semantic-shadow-sticky: var(--shadow-xs);
+	/*
+	 * Rocket hides Pi Roam's chrome (`useChrome(false)`), so in the macOS and Windows apps nothing keeps it clear of the
+	 * host's window controls (traffic lights, Back/Forward, the machine switcher), which lie over the window's top
+	 * row. The host bridge gives that row's height as `--titlebar-area-height` (absent in a browser: no band there);
+	 * the shell starts below it, and the band it leaves drags the window (`--app-region`, the bridge's stand-in for CSS
+	 * `app-region`). The sidebar and the stage take themselves out of the drag again.
+	 */
+	--app-region: drag;
+	box-sizing: border-box;
+	padding-block-start: var(--titlebar-area-height, 0px);
 	display: flex;
 	flex: 1;
 	inline-size: 100%;
@@ -550,6 +560,7 @@
 /* The sidebar */
 
 .side {
+	--app-region: no-drag;
 	display: flex;
 	flex: none;
 	flex-direction: column;
@@ -995,6 +1006,7 @@ button.section:hover,
 /* The stage: one screen and the status line under it */
 
 .stage {
+	--app-region: no-drag;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
