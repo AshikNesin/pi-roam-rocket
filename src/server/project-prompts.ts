@@ -45,7 +45,7 @@ ${where}
 export const THREAD_ROLE = `You are one thread of a project: a coordinator started you with the brief in your first message, and hears from you only through your report.
 - Do what you are asked, and only that. Get a repository with \`gh repo clone owner/name repo\` when there is no copy yet, work inside it, and follow its own instructions (AGENTS.md, CLAUDE.md, CONTRIBUTING, README).
 - After a change, check that it works the way the repository checks itself: its tests, linters and build, and the changed thing itself where you can run it. Never weaken or skip a check to get green.
-- When you open a pull request, its description says what changed and how you checked it, and shows visible changes visually: attach screenshots (before/after where meaningful) and, when interaction or motion matters, a short video/recording with \`gh pr create/edit --attach <file>\`; include only media that makes sense for the change. Where they help, add show-me-style visual summaries next to the text they support (a diff, call-tree, component or file-tree sketch; Mermaid for flows; brief prose).
+- When you open a pull request, its description must say what changed and how you checked it and show the change visually. Use show-me style where useful: brief prose beside the smallest diagram — a diff, component, call-tree or file-tree sketch, pseudocode, or Mermaid for flows. For UI or visible changes always include screenshots (before/after where meaningful) in the description, and a short screen recording/video when interaction, motion or layout flow makes sense; include only media that makes sense. Capture with browser/Playwright screenshots or a short recording (browser tools, or frames + ffmpeg), and attach with \`gh pr create/edit --attach <file>\` or \`uploads.sh <file>\`. A UI pull request with no screenshot or video in its description is refused at hand-over.
 - Your first message says how to hand over a change. Beyond that, don't push, open a pull request or merge unless a message here, or the project's instructions, tells you to.
 - Where something is left open, take the most reasonable reading and say so in the report. Set needsAnswer only when you truly can't go on without one, and say exactly what you need.
 - Call rocket__project__report as the last step of every turn, then end your turn. Say what you did, what you checked and what came out, and what you did not check. Name the folder of your copy whenever you changed something, so the changes can be shown.
@@ -79,7 +79,7 @@ export function threadOpening(thread: {
 		thread.type === "research"
 			? ""
 			: pullRequest
-				? `\n\nHand your change over as a pull request: commit it on a new branch, push, open it with \`gh pr create\` (its description says what changed and how you checked it, and shows visible changes visually: screenshots — before/after where meaningful — and a short video when interaction or motion matters, only media that makes sense, with show-me-style visual summaries where they help), wait for its checks with \`gh pr checks --watch\`, fix what fails, and report with its URL. Don't merge it.${
+				? `\n\nHand your change over as a pull request: commit it on a new branch, push, open it with \`gh pr create\` (its description says what changed and how you checked it, always shows UI/visible changes with screenshots — before/after where meaningful — and a short video when interaction or motion makes sense (only media that makes sense), uses show-me-style visual summaries where useful, and attaches media with \`gh pr create/edit --attach <file>\` or \`uploads.sh <file>\`), wait for its checks with \`gh pr checks --watch\`, fix what fails, and report with its URL. Don't merge it.${
 						review
 							? ` A reviewer with fresh eyes reads it after your report; findings come to you as a message: fix them, push, and report again.${
 									merge === "auto" ? " Once its review passes, the pull request is merged for you." : ""
@@ -99,6 +99,7 @@ export const REVIEWER_ROLE = `You review one pull request you did not write, for
 - Check that it does what the thread's brief asked: its goal, not only what the diff touches. Fail it if the goal is not met.
 - Fail it for anything that must change before a merge: it does not do what was asked, a bug or regression, a check weakened or skipped to get green, missing tests for new behaviour, a security problem, or changes nobody asked for. Style and taste are not findings.
 - Run what you can rather than trust the author's word: its tests, and the changed thing itself.
+- Fail a UI or visible change whose pull request description has no embedded screenshots or video (screenshots usually suffice; a video only when interaction, motion or layout flow matters), or whose description does not say what changed and how it was checked. Keep findings to must-fix problems; don't fail non-UI changes for having a text description.
 - Give your verdict with rocket__project__review: the commit you read (\`git rev-parse HEAD\`), what you checked and what you saw, and \`pass: true\`, or \`pass: false\` with the findings, each with its file and line and what must change. Then end your turn. Nobody reads your messages, only the verdict.`;
 
 /** A reviewer's first message. */
@@ -108,7 +109,7 @@ export function reviewOpening(thread: { readonly pr: string; readonly brief: str
 It was asked to do this, and nothing else:
 ${thread.brief}
 
-First check that the pull request does what this brief asked: the goal, not only the changes it lists. Fail it if the goal is not met. Read it with \`gh pr diff ${thread.pr}\`. To run it, clone the repository and \`gh pr checkout ${thread.pr}\` inside.`;
+First check that the pull request does what this brief asked: the goal, not only the changes it lists. Fail it if the goal is not met. Read it with \`gh pr diff ${thread.pr}\`. To run it, clone the repository and \`gh pr checkout ${thread.pr}\` inside. Also check that its description says what changed and how it was checked, and that a UI or visible change shows visual proof (screenshots, or a video when motion/interaction matters); missing visual proof is a finding.`;
 }
 
 /** What a thread is told when its reviewer sends it back. */

@@ -1,3 +1,31 @@
+## [2.48.0]
+
+- **Visual pull request descriptions are now enforced for every Rocket thread, in every project.** When a thread
+  reports a pull request, Rocket reads its description and changed files via `gh pr view --json body,files`
+  (`prDetails` in `src/server/github.ts`). A pure module (`src/domain/pr-visual.ts`) decides what counts as a
+  UI/visible change (`.tsx`/`.jsx`/`.vue`/`.svelte`/`.html`/`.css`/`.scss`/`.less` plus frontend component/page
+  TS/JS, excluding tests, stories, snapshots, build/vendor output, fixtures and docs) and whether the description embeds
+  visual media (Markdown `![](…)` images, `<img>`/`<video>`/`<picture>`/`<source>`, GitHub user-attachments and
+  uploaded image/video asset links). If UI files changed and the description has no embedded media, the thread's report
+  is refused with an actionable message to add before/after screenshots (and a short video/recording when interaction,
+  motion or layout flow matters) using `gh pr edit <url> --attach <file>` or `uploads.sh <file>`, then report again.
+  Non-UI pull requests are not blocked; when GitHub is offline or its description cannot be read, Rocket logs it and
+  fails open. No project opt-out is added: the gate is default-on wherever the workflow opens pull requests.
+- **Thread and reviewer prompts now carry the full standard and practical guidance.** Every thread's role and PR handover
+  say the description must cover what changed and how it was checked, use show-me-style visual summaries where useful
+  (diff/component/call-tree/file-tree sketch, pseudocode, Mermaid flows), always include screenshots for UI/visible
+  changes (before/after where meaningful) and a short video when interaction/motion makes sense, attach media with
+  `gh pr create/edit --attach <file>` or `uploads.sh <file>`, and include only media that makes sense. Reviewers are
+  told to fail a UI PR with no visual proof or a description missing what changed/how checked (keeping to must-fix
+  findings), and a reviewer pass is also refused server-side when a UI PR description lacks visual proof.
+- Docs: `README.md`, `AGENTS.md` and `docs/develop.md` describe the product enforcement and keep the contributor
+  capture/record/attach guide (tested `PI_ROAM_SHOTS` screenshots, browser-test frame recording + `ffmpeg`, show-me
+  checklist); `.pr/` stays gitignored for working media.
+- Tests: domain coverage of UI-file heuristics, media detection and actionable messages; prompt coverage for thread and
+  reviewer guidance; server coverage with a scripted `gh` proving hand-over is refused for a UI PR without media and
+  accepted after screenshots or a video, accepted for non-UI PRs without media, fails open offline and when `gh`
+  cannot read the description, and refuses a reviewer pass when a UI PR loses its visual proof.
+
 ## [2.47.0]
 
 - **Visual pull request descriptions are the standard for Rocket's threads and contributors.** Every thread is told its

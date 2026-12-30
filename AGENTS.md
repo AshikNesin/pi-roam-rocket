@@ -35,6 +35,8 @@ Every pull request here (a person's or a Rocket thread's) makes its change under
 - For UI or any visible change, include **screenshots in the description** — before/after where meaningful — and, **when interaction, motion or layout flow matters, a short video/recording**. Include only media that makes sense for the change; not every PR needs a video.
 - Use show-me style for the description where useful: brief prose, with the smallest visual next to the text it supports — a `diff` sketch of a changed component, call tree or file tree, pseudocode for logic, Mermaid for flows, before/after for UI. Keep real labels and paths; don't overwhelm.
 
+Rocket enforces this for every thread's pull request in every project (default-on for all projects): at hand-over it reads the pull request body and changed files; if UI/visible files changed (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`, `.scss`, `.less`, and frontend component/page TS/JS — heuristics in `src/domain/pr-visual.ts`) and the description embeds no screenshot or video, the report is refused with an actionable message to add before/after screenshots (and a short video if interaction or motion matters) with `gh pr edit <url> --attach <file>` or `uploads.sh <file>`, then report again. Non-UI PRs aren't blocked; when GitHub is offline or unreadable Rocket logs it and fails open. Reviewers also fail a UI PR with no visual proof or a description missing what changed/how it was checked.
+
 Capture screenshots from the browser tests (the reliable headless way) with `PI_ROAM_SHOTS`:
 
 ```sh

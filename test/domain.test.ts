@@ -32,6 +32,13 @@ import {
 	webhookSignature,
 } from "../src/domain/github.ts";
 import { cpuPercentBetween, formatFreeBytes, hostStatusText, memoryUse } from "../src/domain/host.ts";
+import {
+	hasVisualMedia,
+	isUiFile,
+	missingVisualProof,
+	missingVisualProofMessage,
+	uiFilesIn,
+} from "../src/domain/pr-visual.ts";
 import { rank } from "../src/domain/rank.ts";
 import { repositoryOf } from "../src/domain/readable.ts";
 import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/schedule.ts";
@@ -62,7 +69,7 @@ import {
 } from "../src/domain/update.ts";
 import { plain } from "../src/domain/words.ts";
 import { checksOf, parsePr, sameCommit } from "../src/server/github.ts";
-import { THREAD_ROLE, threadOpening } from "../src/server/project-prompts.ts";
+import { REVIEWER_ROLE, reviewOpening, THREAD_ROLE, threadOpening } from "../src/server/project-prompts.ts";
 import { rocketRoute } from "../src/web/route.ts";
 
 const PR = "https://github.com/acme/shop/pull/7";
@@ -1028,16 +1035,21 @@ it("tells every thread to make its pull request visual and concise", () => {
 	const workflow = { pullRequest: true, review: false, proof: false, merge: "ask" } as const;
 	const opening = threadOpening({ type: "work", repository: "acme/shop", brief: "Do it.", workflow });
 	for (const prompt of [THREAD_ROLE, opening]) {
-		assert.match(prompt, /description says what changed and how you checked it/);
+		assert.match(prompt, /description (?:must say|says) what changed and how you checked it/);
 		assert.match(prompt, /screenshots/);
 		assert.match(prompt, /before\/after/);
-		assert.match(prompt, /short video/);
-		assert.match(prompt, /interaction or motion matters/);
+		assert.match(prompt, /short (?:screen recording\/)?video/);
+		assert.match(prompt, /interaction.*motion.*makes sense/);
 		assert.match(prompt, /only media that makes sense/);
-		assert.match(prompt, /show-me-style/);
+		assert.match(prompt, /show-me[- ]style/);
+		assert.match(prompt, /gh pr create\/edit --attach <file>/);
+		assert.match(prompt, /uploads\.sh <file>/);
 	}
-	assert.match(THREAD_ROLE, /gh pr create\/edit --attach <file>/);
+	assert.match(THREAD_ROLE, /browser\/Playwright screenshots|short recording/);
 	assert.match(THREAD_ROLE, /Mermaid for flows/);
+	assert.match(THREAD_ROLE, /diff, component, call-tree or file-tree sketch/);
+	assert.match(THREAD_ROLE, /refused at hand-over/);
+	assert.match(opening, /always shows UI\/visible changes/);
 	const direct = threadOpening({
 		type: "work",
 		repository: "acme/shop",
@@ -1047,4 +1059,98 @@ it("tells every thread to make its pull request visual and concise", () => {
 	assert.doesNotMatch(direct, /screenshots|short video|show-me-style/);
 	const research = threadOpening({ type: "research", repository: "acme/shop", brief: "Find out.", workflow });
 	assert.doesNotMatch(research, /screenshots|short video|show-me-style/);
+	const reviewer = reviewOpening({ pr: PR, brief: "Do it.", repository: "acme/shop" });
+	assert.match(
+		REVIEWER_ROLE,
+		/Fail a UI or visible change whose pull request description has no embedded screenshots or video/,
+	);
+	assert.match(REVIEWER_ROLE, /does not say what changed and how it was checked/);
+	assert.match(REVIEWER_ROLE, /Keep findings to must-fix problems/);
+	assert.match(reviewer, /description says what changed and how it was checked/);
+	assert.match(reviewer, /missing visual proof is a finding/);
+});
+
+it("decides which changed files are UI or visible and need visual proof", () => {
+	const ui = [
+		"src/web/App.tsx",
+		"src/web/components/Button.jsx",
+		"app/pages/index.vue",
+		"src/Widget.svelte",
+		"public/index.html",
+		"styles/app.css",
+		"src/theme.scss",
+		"src/theme.less",
+		"src/web/components/panel.ts",
+		"frontend/app.js",
+		"srcwebApp.tsx",
+	];
+	for (const file of ui) assert.equal(isUiFile(file), true, file);
+	const notUi = [
+		"src/server/github.ts",
+		"src/domain/project.ts",
+		"src/web/App.test.tsx",
+		"test/App.tsx",
+		"src/web/Button.stories.tsx",
+		"src/web/__snapshots__/App.tsx.snap",
+		"src/web/types.d.ts",
+		"node_modules/pkg/styles.css",
+		"dist/app.css",
+		"build/index.html",
+		"vendor/widget.js",
+		"docs/example.html",
+		"README.md",
+		"package.json",
+		"scripts/build.ts",
+	];
+	for (const file of notUi) assert.equal(isUiFile(file), false, file);
+	assert.deepEqual(uiFilesIn(["src/web/App.tsx", "src/server/github.ts", "./src/web/App.tsx", "styles/app.css"]), [
+		"src/web/App.tsx",
+		"styles/app.css",
+	]);
+});
+
+it("finds embedded visual media in pull request descriptions", () => {
+	const media = [
+		"![before](./before.png)",
+		"![](https://github.com/user-attachments/assets/abc)",
+		'<img src="https://example.com/shot.png" alt="after">',
+		'<video src="https://example.com/clip.mp4" controls></video>',
+		'<picture><source srcset="https://example.com/a.webp"></picture>',
+		"See https://github.com/user-attachments/assets/abc",
+		"https://user-images.githubusercontent.com/1/2.png",
+		"https://private-user-images.githubusercontent.com/1/2.png",
+		"https://github.com/acme/shop/assets/123",
+		"[clip](https://example.com/demo.webm)",
+	];
+	for (const body of media) assert.equal(hasVisualMedia(body), true, body);
+	const none = [
+		"",
+		"Adds a button and fixes the copy.",
+		"I will add screenshots later.",
+		"![]()",
+		"[diff](https://example.com/page)",
+		"https://github.com/acme/shop/pull/7",
+		'<a href="https://example.com/page">docs</a>',
+	];
+	for (const body of none) assert.equal(hasVisualMedia(body), false, body);
+});
+
+it("reports missing visual proof only for UI changes without media, with an actionable message", () => {
+	assert.deepEqual(missingVisualProof(["src/web/App.tsx"], "Adds a button."), ["src/web/App.tsx"]);
+	assert.deepEqual(
+		missingVisualProof(["src/web/App.tsx"], "![before](https://github.com/user-attachments/assets/abc)"),
+		[],
+	);
+	assert.deepEqual(missingVisualProof(["src/web/App.tsx"], "<video src='clip.mp4'></video>"), []);
+	assert.deepEqual(missingVisualProof(["src/server/github.ts"], "No media here."), []);
+	const message = missingVisualProofMessage(
+		["src/web/App.tsx", "src/web/app.css"],
+		"https://github.com/acme/shop/pull/7",
+	);
+	assert.match(message, /UI files \(src\/web\/App\.tsx, src\/web\/app\.css\)/);
+	assert.match(message, /before\/after screenshots/);
+	assert.match(message, /short screen recording/);
+	assert.match(message, /gh pr edit https:\/\/github\.com\/acme\/shop\/pull\/7 --attach <file>/);
+	assert.match(message, /uploads\.sh <file>/);
+	assert.match(message, /then report again/);
 });

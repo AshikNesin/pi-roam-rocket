@@ -448,6 +448,34 @@ it("finds a turn's end nobody heard, also after a restart, and tells the coordin
 
 const CHECKED = [{ what: "The tests pass.", how: "npm test", saw: "48 passed" }];
 const PULL = "https://github.com/acme/shop/pull/7";
+
+/** A stand-in gh in a folder of its own: prChecks passes and pr view --json body,files answers from config.json. */
+const FAKE_GH =
+	'#!/usr/bin/env node\nimport { readFileSync, writeFileSync } from "node:fs";\nimport { dirname, join } from "node:path";\nimport { fileURLToPath } from "node:url";\nconst dir = dirname(fileURLToPath(import.meta.url));\nconst args = process.argv.slice(2);\nconst config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));\nfunction main() {\n\tif (args[0] === "pr" && args[1] === "view") {\n\t\tconst fields = args[args.indexOf("--json") + 1] ?? "";\n\t\tif (fields.includes("body") || fields.includes("files")) {\n\t\t\tif (config.failDetails) {\n\t\t\t\tprocess.stderr.write("fake gh: unreadable description\\n");\n\t\t\t\tprocess.exitCode = 1;\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tconst countFile = join(dir, "count");\n\t\t\tlet count = 0;\n\t\t\ttry {\n\t\t\t\tcount = Number(readFileSync(countFile, "utf8")) || 0;\n\t\t\t} catch {}\n\t\t\twriteFileSync(countFile, String(count + 1));\n\t\t\tconst list = Array.isArray(config.details) ? config.details : [config.details];\n\t\t\tconst details = list[Math.min(count, list.length - 1)];\n\t\t\tprocess.stdout.write(\n\t\t\t\tJSON.stringify({\n\t\t\t\t\tnumber: 7,\n\t\t\t\t\ttitle: "Change",\n\t\t\t\t\turl: config.url ?? "https://github.com/acme/shop/pull/7",\n\t\t\t\t\tstate: "OPEN",\n\t\t\t\t\t...details,\n\t\t\t\t}),\n\t\t\t);\n\t\t\treturn;\n\t\t}\n\t\tprocess.stdout.write(\n\t\t\tJSON.stringify({\n\t\t\t\tstate: "OPEN",\n\t\t\t\theadRefOid: "0123456789abcdef0123456789abcdef01234567",\n\t\t\t\tstatusCheckRollup: [],\n\t\t\t}),\n\t\t);\n\t\treturn;\n\t}\n\tprocess.stderr.write("fake gh: unsupported " + args.join(" ") + "\\n");\n\tprocess.exitCode = 1;\n}\nmain();\n';
+
+async function fakeGh(details: object | readonly object[], extra: { failDetails?: boolean } = {}) {
+	const dir = await mkdtemp(join(work, "gh-"));
+	await writeFile(join(dir, "gh"), FAKE_GH, { mode: 0o755 });
+	await writeFile(join(dir, "config.json"), JSON.stringify({ details, ...extra }));
+	return dir;
+}
+
+/** Runs `fn` with the fake gh first on PATH and Rocket online (not ROCKET_OFFLINE). */
+async function withOnlineGh(dir: string, fn: () => Promise<void>) {
+	const paths = process.env.PATH ?? "";
+	const offline = process.env.ROCKET_OFFLINE;
+	process.env.PATH = `${dir}:${paths}`;
+	delete process.env.ROCKET_OFFLINE;
+	try {
+		await fn();
+	} finally {
+		process.env.PATH = paths;
+		if (offline === undefined) delete process.env.ROCKET_OFFLINE;
+		else process.env.ROCKET_OFFLINE = offline;
+	}
+}
+
+const files = (...paths: string[]) => paths.map((path) => ({ path }));
 const verdict = (args: object) =>
 	callAnswer("codemode", {
 		code: `return await tools.rocket__project__review(${JSON.stringify({ commit: "0123456789", checked: CHECKED, findings: "", ...args })});`,
@@ -640,6 +668,168 @@ it("asks a person when a reviewer gives no verdict", async () => {
 	);
 	assert.match(one!.report, /^Opened it\.\n\nThe reviewer stopped without a verdict:\nLooks fine to me\.$/);
 	assert.equal(one!.stage, "");
+});
+
+it("refuses a UI pull request without visual proof, then accepts it with screenshots", async () => {
+	const ui = files("src/web/project-settings.tsx", "src/web/project-settings.module.css");
+	const without = { body: "Adds a settings dialog.\n\nChecked: npm test.", files: ui };
+	const withShots = {
+		body: "Adds a settings dialog.\n\n![before](./before.png)\n![after](./after.png)\n\nChecked: npm test.",
+		files: ui,
+	};
+	const fake = await fakeGh([without, withShots]);
+	await withOnlineGh(fake, async () => {
+		const space = await make({
+			repositories: ["acme/shop"],
+			coordinatorModel: await model("Boss", ["Noted."]),
+			threadModel: await model("Hand", [
+				report({ summary: "Opened it.", pr: PULL, checked: CHECKED }),
+				report({ summary: "Added screenshots.", pr: PULL, checked: CHECKED }),
+				"Reported.",
+			]),
+		});
+		await ready(space);
+		const id = await thread(space, {
+			title: "Settings dialog",
+			brief: "Change the settings UI.",
+			workflow: "pull-request",
+		});
+		const [done] = await until(
+			"the thread accepted with screenshots",
+			() => threads(space),
+			([one]) => one?.id === id && one?.status === "done" && one?.pr === PULL,
+		);
+		assert.equal(done?.report, "Added screenshots.");
+		assert.equal(await readFile(join(fake, "count"), "utf8"), "2");
+		assert.ok(await kept("This pull request changes UI files"), "the first report was refused");
+	});
+});
+
+it("accepts UI pull requests with a video and non-UI pull requests without media", async () => {
+	const video = await fakeGh({
+		body: "Adds a settings dialog.\n\n![demo](./clip.mp4)\n\nChecked: npm test.",
+		files: files("src/web/App.tsx"),
+	});
+	await withOnlineGh(video, async () => {
+		const space = await make({
+			repositories: ["acme/shop"],
+			coordinatorModel: await model("Boss", ["Noted."]),
+			threadModel: await model("Hand", [
+				report({ summary: "Added a video.", pr: PULL, checked: CHECKED }),
+				"Reported.",
+			]),
+		});
+		await ready(space);
+		const id = await thread(space, { title: "Video UI", brief: "Change the UI.", workflow: "pull-request" });
+		const [done] = await until(
+			"the thread with a video",
+			() => threads(space),
+			([one]) => one?.id === id && one?.status === "done" && one?.pr === PULL,
+		);
+		assert.equal(done?.report, "Added a video.");
+	});
+	const backend = await fakeGh({
+		body: "Changes the server.\n\nChecked: npm test.",
+		files: files("src/server/github.ts", "README.md"),
+	});
+	await withOnlineGh(backend, async () => {
+		const space = await make({
+			repositories: ["acme/shop"],
+			coordinatorModel: await model("Boss", ["Noted."]),
+			threadModel: await model("Hand", [
+				report({ summary: "Changed the server.", pr: PULL, checked: CHECKED }),
+				"Reported.",
+			]),
+		});
+		await ready(space);
+		const id = await thread(space, { title: "Backend", brief: "Change the server.", workflow: "pull-request" });
+		const [done] = await until(
+			"the non-UI thread",
+			() => threads(space),
+			([one]) => one?.id === id && one?.status === "done" && one?.pr === PULL,
+		);
+		assert.equal(done?.report, "Changed the server.");
+		assert.equal(await readFile(join(backend, "count"), "utf8"), "1");
+	});
+});
+
+it("fails open for UI pull requests when GitHub is offline or the description is unreadable", async () => {
+	const offline = await fakeGh({
+		body: "No media.\n\nChecked: npm test.",
+		files: files("src/web/App.tsx"),
+	});
+	const paths = process.env.PATH ?? "";
+	process.env.PATH = offline + ":" + paths;
+	try {
+		const space = await make({
+			repositories: ["acme/shop"],
+			coordinatorModel: await model("Boss", ["Noted."]),
+			threadModel: await model("Hand", [
+				report({ summary: "Offline UI.", pr: PULL, checked: CHECKED }),
+				"Reported.",
+			]),
+		});
+		await ready(space);
+		const id = await thread(space, { title: "Offline UI", brief: "Change the UI.", workflow: "pull-request" });
+		const [done] = await until(
+			"the offline UI thread",
+			() => threads(space),
+			([one]) => one?.id === id && one?.status === "done" && one?.pr === PULL,
+		);
+		assert.equal(done?.report, "Offline UI.");
+	} finally {
+		process.env.PATH = paths;
+	}
+	const broken = await fakeGh({}, { failDetails: true });
+	await withOnlineGh(broken, async () => {
+		const space = await make({
+			repositories: ["acme/shop"],
+			coordinatorModel: await model("Boss", ["Noted."]),
+			threadModel: await model("Hand", [
+				report({ summary: "Unreadable UI.", pr: PULL, checked: CHECKED }),
+				"Reported.",
+			]),
+		});
+		await ready(space);
+		const id = await thread(space, { title: "Unreadable UI", brief: "Change the UI.", workflow: "pull-request" });
+		const [done] = await until(
+			"the UI thread with unreadable gh",
+			() => threads(space),
+			([one]) => one?.id === id && one?.status === "done" && one?.pr === PULL,
+		);
+		assert.equal(done?.report, "Unreadable UI.");
+	});
+});
+
+it("refuses a reviewer pass when a UI pull request has no visual proof in its description", async () => {
+	const ui = files("src/web/App.tsx");
+	const withShots = {
+		body: "Adds a button.\n\n![before](./before.png)\n\nChecked: npm test.",
+		files: ui,
+	};
+	const noShots = { body: "Adds a button.\n\nChecked: npm test.", files: ui };
+	const fake = await fakeGh([withShots, noShots, noShots]);
+	await withOnlineGh(fake, async () => {
+		const space = await make({
+			repositories: ["acme/shop"],
+			coordinatorModel: await model("Boss", ["Noted."]),
+			threadModel: await model("Hand", [report({ summary: "Opened it.", pr: PULL, checked: CHECKED }), "Reported."]),
+		});
+		const { id } = await ready(space);
+		const reviewer = await model("Trying", [verdict({ pass: true }), verdict({ pass: true }), "Tried to pass."]);
+		await edit(space, ProjectKind, id, (now, _read, ctx) =>
+			now.tune({ workflow: WORKFLOWS.reviewed, reviewerModel: reviewer }, ctx),
+		);
+		await thread(space, { title: "Button", brief: "Add a button." });
+		const [one] = await until(
+			"a person's turn",
+			() => threads(space),
+			([now]) => now?.status === "needs",
+		);
+		assert.match(one!.report, /reviewer stopped without a verdict/);
+		assert.deepEqual([one?.merged, one?.status], [false, "needs"]);
+		assert.ok(await kept("That is a finding, not a pass"), "the pass was refused for missing visual proof");
+	});
 });
 
 it("lets the coordinator merge only in a turn its person started, unless the project merges by itself", async () => {

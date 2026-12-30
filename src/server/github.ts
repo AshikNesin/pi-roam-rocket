@@ -111,6 +111,25 @@ export async function prView(repository: string, number: number): Promise<PullVi
 	return read;
 }
 
+/** Reads a pull request's body and changed file paths; `undefined` offline. Throws when GitHub is unreadable. */
+export async function prDetails(
+	repository: string,
+	number: number,
+): Promise<{ readonly body: string; readonly files: readonly string[] } | undefined> {
+	if (offline()) return undefined;
+	const out = await gh(["pr", "view", String(number), "--repo", repository, "--json", "body,files"]);
+	const data = JSON.parse(out) as { body?: unknown; files?: unknown };
+	const body = typeof data.body === "string" ? data.body : "";
+	const files = Array.isArray(data.files)
+		? data.files.flatMap((one) => {
+				if (typeof one !== "object" || one === null || !("path" in one)) return [];
+				const path = (one as { path?: unknown }).path;
+				return typeof path === "string" ? [path] : [];
+			})
+		: [];
+	return { body, files };
+}
+
 /** Whether `given` (full SHA or >=7 char prefix) matches `commit`. */
 export function sameCommit(given: string, commit: string): boolean {
 	const short = given.trim().toLowerCase();

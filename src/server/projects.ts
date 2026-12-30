@@ -57,6 +57,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { PullRead, ToolAnswer } from "../contract.ts";
+import { missingVisualProof, missingVisualProofMessage } from "../domain/pr-visual.ts";
 import {
 	mergedText,
 	mergeSuggestions,
@@ -107,7 +108,7 @@ import {
 	type TriggerRun,
 } from "../project-contract.ts";
 import { drawDiff } from "./draw-diff.ts";
-import { mergePr, parsePr, prChecks, prDiff, prView, sameCommit } from "./github.ts";
+import { mergePr, parsePr, prChecks, prDetails, prDiff, prView, sameCommit } from "./github.ts";
 import { findingsText, reviewOpening, threadOpening } from "./project-prompts.ts";
 import { Owed, ProjectThreads } from "./project-threads.ts";
 import { halt, type Root } from "./sessions.ts";
@@ -1787,7 +1788,27 @@ async function startReview(root: Root, space: WorkspaceId, project: string, id: 
 	});
 }
 
-/** Why a pull request can't be handed over yet; undefined when it is open with its checks green. */
+/** Why a UI pull request has no visual proof in its description; undefined when it passes or GitHub can't be read. */
+async function visualProofGap(
+	pull: { readonly repository: string; readonly number: number },
+	url: string,
+): Promise<string | undefined> {
+	let details: Awaited<ReturnType<typeof prDetails>>;
+	try {
+		details = await prDetails(pull.repository, pull.number);
+	} catch (error) {
+		// Fail open: an unreadable description must not block every hand-over.
+		console.warn(
+			`rocket: could not read the pull request description of ${url}: ${String((error as Error).message)}`,
+		);
+		return undefined;
+	}
+	if (details === undefined) return undefined;
+	const missing = missingVisualProof(details.files, details.body);
+	return missing.length === 0 ? undefined : missingVisualProofMessage(missing, url);
+}
+
+/** Why a pull request can't be handed over yet; undefined when it is open, green and visually explained if UI. */
 async function handable(pull: { readonly repository: string; readonly number: number }, url: string) {
 	let seen: Awaited<ReturnType<typeof prChecks>>;
 	try {
@@ -1800,7 +1821,7 @@ async function handable(pull: { readonly repository: string; readonly number: nu
 		return "Its checks are failing. Read them with `gh pr checks`, fix, push, then report again.";
 	if (seen.checks === "pending")
 		return `Its checks are still running. Wait with \`gh pr checks ${url} --watch\`, then report again.`;
-	return undefined;
+	return visualProofGap(pull, url);
 }
 
 const refused = (message: string): ToolAnswer => ({ ok: false, message });
@@ -2123,6 +2144,11 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 										? "Its checks are failing on GitHub: that is a finding, not a pass."
 										: `Its checks are still running. Wait with \`gh pr checks ${now.pr} --watch\`, then report again.`,
 								);
+							if (pass) {
+								const gap = await visualProofGap(pr, now.pr);
+								if (gap !== undefined)
+									return refused(`${gap} That is a finding, not a pass: fail it with that finding.`);
+							}
 							await held.ops.track(
 								{
 									stage: "",
