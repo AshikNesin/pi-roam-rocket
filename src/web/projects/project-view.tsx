@@ -12,7 +12,19 @@ import {
 	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionParts, StepsPane } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type KeyboardEvent as ReactKeyboardEvent,
+	type MouseEvent as ReactMouseEvent,
+	type PointerEvent as ReactPointerEvent,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import styles from "../app.module.css";
 import { LoadingStatus } from "../components/loading-status.tsx";
 import type { Go, Screen, ThreadTab } from "../route.ts";
@@ -31,6 +43,16 @@ import { type Project, useActionOn, useProject, useThreads } from "./use-project
 
 /** A page narrower than this has no room for the chat and the pane side by side. */
 const SIDE_BY_SIDE = 720;
+
+/** The pane's width limits and default in rem; the chat keeps at least its minimum and the pane grows to 65% at most. */
+const DEFAULT_PANE_REM = 26;
+const MIN_PANE_REM = 18;
+const CHAT_MIN_REM = 20;
+const MAX_PANE_FRACTION = 0.65;
+const KEY_STEP_REM = 1;
+const KEY_STEP_LARGE_REM = 4;
+/** The splitter's hairline, counted in the width budget so the chat keeps its minimum. */
+const SPLITTER_WIDTH = 1;
 
 const TABS = { threads: "Threads", context: "Context", settings: "Settings" } as const;
 type Tab = keyof typeof TABS;
@@ -52,18 +74,75 @@ const keepPane = (shown: boolean) => {
 	}
 };
 
-function useNarrow(page: RefObject<HTMLElement | null>): boolean {
-	const [narrow, setNarrow] = useState(false);
+/** The pane's chosen width in px, kept on this device; absent means the default 26rem. */
+const PANE_WIDTH_KEY = "rocket.project-pane-width";
+const paneWidthKept = (): number | undefined => {
+	try {
+		const raw = localStorage.getItem(PANE_WIDTH_KEY);
+		if (raw === null) return undefined;
+		const width = Number(raw);
+		return Number.isFinite(width) && width > 0 ? width : undefined;
+	} catch {
+		return undefined;
+	}
+};
+const keepPaneWidth = (width: number | undefined) => {
+	try {
+		if (width === undefined) localStorage.removeItem(PANE_WIDTH_KEY);
+		else localStorage.setItem(PANE_WIDTH_KEY, String(Math.round(width)));
+	} catch {
+		// Storage is off: it is remembered for this visit only.
+	}
+};
+
+const clampWidth = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
+
+const rootRem = (): number => {
+	if (typeof document === "undefined") return 16;
+	const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+	return Number.isFinite(rem) && rem > 0 ? rem : 16;
+};
+
+/** The pane width bounds for a page: the pane keeps 18rem, the chat 20rem, and the pane takes at most 65% of the page. */
+const paneBounds = (pageWidth: number, rem: number): { readonly min: number; readonly max: number } => {
+	const min = MIN_PANE_REM * rem;
+	if (pageWidth <= 0) return { min, max: Math.max(min, DEFAULT_PANE_REM * rem) };
+	const max = Math.min(pageWidth * MAX_PANE_FRACTION, pageWidth - CHAT_MIN_REM * rem - SPLITTER_WIDTH);
+	return { min, max: Math.max(min, max) };
+};
+
+type PaneDrag = {
+	readonly pointerId: number;
+	readonly startX: number;
+	readonly startWidth: number;
+	readonly previousWidth: number | undefined;
+	currentWidth: number;
+	moved: boolean;
+};
+
+function usePageLayout(page: RefObject<HTMLElement | null>): {
+	readonly narrow: boolean;
+	readonly width: number;
+	readonly rem: number;
+} {
+	const [layout, setLayout] = useState({ narrow: false, width: 0, rem: 16 });
 	useLayoutEffect(() => {
 		const element = page.current;
 		if (element === null) return;
-		const read = () => setNarrow(element.clientWidth < SIDE_BY_SIDE);
+		const read = () => {
+			const width = element.clientWidth;
+			const narrow = width < SIDE_BY_SIDE;
+			const rem = rootRem();
+			setLayout((was) =>
+				was.narrow === narrow && was.width === width && was.rem === rem ? was : { narrow, width, rem },
+			);
+		};
 		read();
 		const watch = new ResizeObserver(read);
 		watch.observe(element);
 		return () => watch.disconnect();
 	}, [page]);
-	return narrow;
+	return layout;
 }
 
 /** `OpenInFullIcon` turned inward: Pi Roam has none. */
@@ -158,8 +237,10 @@ function Opened({
 	const page = useRef<HTMLDivElement>(null);
 	const under = useRef<HTMLDivElement>(null);
 	const savedScroll = useRef<readonly { readonly el: HTMLElement; readonly top: number; readonly left: number }[]>([]);
-	const narrow = useNarrow(page);
+	const layout = usePageLayout(page);
+	const { narrow } = layout;
 	const area = useId();
+	const paneId = useId();
 	const registeredParts = useRegistry(SessionParts);
 	const sideParts = useMemo(
 		() => (registeredParts ?? []).filter((part): part is SidePart => part.slot === "side"),
@@ -175,6 +256,14 @@ function Opened({
 	const [over, setOver] = useState(false);
 	const [wide, setWide] = useState(false);
 	const [sideView, setSideView] = useState<OpenSide | undefined>(undefined);
+	const [paneWidth, setPaneWidth] = useState<number | undefined>(paneWidthKept);
+	const bounds = paneBounds(layout.width, layout.rem);
+	const boundsRef = useRef(bounds);
+	boundsRef.current = bounds;
+	const effectiveWidth = clampWidth(paneWidth ?? DEFAULT_PANE_REM * layout.rem, bounds.min, bounds.max);
+	const [dragging, setDragging] = useState(false);
+	const drag = useRef<PaneDrag | null>(null);
+	const stopDrag = useRef<(() => void) | null>(null);
 	const shown = threadId !== undefined || sideView !== undefined || (narrow ? over : beside);
 
 	const at = useCallback(
@@ -278,6 +367,118 @@ function Opened({
 	const openFromThread = useCallback((request: SideRequest) => openSideFrom(request, "thread"), [openSideFrom]);
 	const openFromSide = useCallback((request: SideRequest) => openSideFrom(request, "side"), [openSideFrom]);
 	const closeSide = useCallback(() => setSideView(undefined), []);
+
+	useEffect(() => () => stopDrag.current?.(), []);
+
+	const beginPaneDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+		if (event.button !== 0 || !event.isPrimary || drag.current !== null) return;
+		const element = event.currentTarget;
+		const pointerId = event.pointerId;
+		const startX = event.clientX;
+		const startWidth = effectiveWidth;
+		const dragState: PaneDrag = {
+			pointerId,
+			startX,
+			startWidth,
+			previousWidth: paneWidth,
+			currentWidth: startWidth,
+			moved: false,
+		};
+		const body = document.body;
+		const previousCursor = body.style.cursor;
+		const previousUserSelect = body.style.userSelect;
+		drag.current = dragState;
+		body.style.cursor = "col-resize";
+		body.style.userSelect = "none";
+		try {
+			element.setPointerCapture(pointerId);
+		} catch {
+			// The pointer may already be gone; window listeners still carry the drag.
+		}
+		setDragging(true);
+
+		const move = (next: globalThis.PointerEvent) => {
+			if (drag.current !== dragState || next.pointerId !== pointerId) return;
+			if (next.cancelable) next.preventDefault();
+			const width = clampWidth(startX - next.clientX + startWidth, boundsRef.current.min, boundsRef.current.max);
+			if (width === dragState.currentWidth) return;
+			dragState.currentWidth = width;
+			dragState.moved = true;
+			setPaneWidth(width);
+		};
+		const stop = () => {
+			if (drag.current === dragState) drag.current = null;
+			window.removeEventListener("pointermove", move);
+			window.removeEventListener("pointerup", up);
+			window.removeEventListener("pointercancel", cancel);
+			window.removeEventListener("keydown", key, true);
+			window.removeEventListener("blur", blur);
+			if (element.hasPointerCapture(pointerId)) {
+				try {
+					element.releasePointerCapture(pointerId);
+				} catch {
+					// It was already released.
+				}
+			}
+			body.style.cursor = previousCursor;
+			body.style.userSelect = previousUserSelect;
+			setDragging(false);
+			if (stopDrag.current === stop) stopDrag.current = null;
+		};
+		const finish = (keep: boolean) => {
+			if (drag.current !== dragState) return;
+			stop();
+			if (!keep) setPaneWidth(dragState.previousWidth);
+			else if (dragState.moved) keepPaneWidth(dragState.currentWidth);
+		};
+		const up = (next: globalThis.PointerEvent) => {
+			if (next.pointerId === pointerId) finish(true);
+		};
+		const cancel = (next: globalThis.PointerEvent) => {
+			if (next.pointerId === pointerId) finish(false);
+		};
+		const key = (next: globalThis.KeyboardEvent) => {
+			if (next.key !== "Escape") return;
+			next.preventDefault();
+			finish(false);
+		};
+		const blur = () => finish(true);
+		stopDrag.current = stop;
+		window.addEventListener("pointermove", move);
+		window.addEventListener("pointerup", up);
+		window.addEventListener("pointercancel", cancel);
+		window.addEventListener("keydown", key, true);
+		window.addEventListener("blur", blur);
+	};
+	const movePaneByKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		const step = (event.shiftKey ? KEY_STEP_LARGE_REM : KEY_STEP_REM) * layout.rem;
+		let next: number;
+		switch (event.key) {
+			case "ArrowLeft":
+				next = effectiveWidth + step;
+				break;
+			case "ArrowRight":
+				next = effectiveWidth - step;
+				break;
+			case "Home":
+				next = bounds.min;
+				break;
+			case "End":
+				next = bounds.max;
+				break;
+			default:
+				return;
+		}
+		event.preventDefault();
+		const width = clampWidth(next, bounds.min, bounds.max);
+		setPaneWidth(width);
+		keepPaneWidth(width);
+	};
+	const resetPaneWidth = (event: ReactMouseEvent<HTMLDivElement>) => {
+		event.preventDefault();
+		setPaneWidth(undefined);
+		keepPaneWidth(undefined);
+	};
 	const updateSidePiece = useCallback<OnPiece>((piece) => {
 		setSideView((current) => (current === undefined ? undefined : { ...current, piece }));
 	}, []);
@@ -324,6 +525,10 @@ function Opened({
 	);
 	const thread = threads?.find((one) => one.id === threadId);
 	const covered = shown && (narrow || (wide && (threadId !== undefined || sideView !== undefined)));
+	const splitterShown = shown && !covered;
+	useEffect(() => {
+		if (!splitterShown) stopDrag.current?.();
+	}, [splitterShown]);
 	const left = () => go({ view: "projects" });
 	const needs = threads?.filter((one) => one.status === "needs").length ?? 0;
 	const sideEntry = sideView?.kind === "part" ? sideParts.find((one) => one.part === sideView.part) : undefined;
@@ -365,11 +570,34 @@ function Opened({
 						</div>
 					) : null}
 				</section>
+				{splitterShown ? (
+					// biome-ignore lint/a11y/useSemanticElements: an <hr> cannot take the separator's value ARIA attributes and stay focusable
+					<div
+						aria-controls={paneId}
+						aria-label="Resize threads and context pane"
+						aria-orientation="vertical"
+						aria-valuemax={Math.round(bounds.max)}
+						aria-valuemin={Math.round(bounds.min)}
+						aria-valuenow={Math.round(effectiveWidth)}
+						aria-valuetext={`${Math.round(effectiveWidth / layout.rem)} rem (${Math.round(effectiveWidth)} px)`}
+						className={css.splitter}
+						data-dragging={dragging ? "" : undefined}
+						data-rocket-pane-splitter=""
+						onDoubleClick={resetPaneWidth}
+						onKeyDown={movePaneByKey}
+						onPointerDown={beginPaneDrag}
+						role="separator"
+						tabIndex={0}
+						title="Drag to resize. Double-click to reset."
+					/>
+				) : null}
 				{shown ? (
 					<aside
 						aria-label="Threads and context"
 						className={css.pane}
 						data-rocket-project-pane={sideView !== undefined ? "side" : tab}
+						id={paneId}
+						style={covered ? undefined : { inlineSize: `${effectiveWidth}px` }}
 					>
 						{sideView !== undefined ? (
 							<SidePane
@@ -474,6 +702,7 @@ function Opened({
 						</div>
 					</aside>
 				) : null}
+				{dragging ? <div aria-hidden="true" className={css.resizeShield} data-rocket-pane-resizing="" /> : null}
 			</div>
 		</ProjectChatContext.Provider>
 	);

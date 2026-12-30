@@ -796,6 +796,313 @@ const note = (space: WorkspaceId, thing: ProjectId, given: Note) =>
 
 const OPTIONS = { skip: BROWSER_SKIP, timeout: 60_000 } as const;
 
+it(
+	"resizes the threads pane by dragging, keyboard and remembers the width",
+	{ skip: BROWSER_SKIP, timeout: 120_000 },
+	async () => {
+		const { browser } = rocket;
+		const space = await rocket.project("Resizable", { color: "blue" });
+		const thread = await rocket.thread(
+			space,
+			{ title: "Resize thread", brief: "Resize." },
+			{ status: "done", report: "Done." },
+		);
+		await browser.evaluate(
+			`localStorage.removeItem("rocket.project-pane-width"); localStorage.removeItem("rocket.project-pane")`,
+		);
+		await rocket.open(`space/${space}`);
+		const SPLITTER = "[data-rocket-pane-splitter]";
+		const PAGE = "[data-rocket-project-view]";
+		await shows(SPLITTER);
+		await shows(PANE);
+		await browser.settled(PANE);
+
+		const box = (selector: string) =>
+			browser.evaluate<{ x: number; y: number; width: number; height: number }>(
+				`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
+			);
+		const paneBox = () => box(PANE);
+		const chatBox = () => box(CHAT);
+		const pageBox = () => box(PAGE);
+		const remPx = await browser.evaluate<number>(`parseFloat(getComputedStyle(document.documentElement).fontSize)`);
+		const splitterInfo = () =>
+			browser.evaluate<{
+				role: string | null;
+				orientation: string | null;
+				label: string | null;
+				controls: string | null;
+				paneId: string | null;
+				now: number;
+				min: number;
+				max: number;
+				text: string;
+				tabIndex: number;
+				cursor: string;
+				hitWidth: number;
+			}>(`(() => {
+			const s = document.querySelector(${JSON.stringify(SPLITTER)});
+			const p = document.querySelector(${JSON.stringify(PANE)});
+			const style = getComputedStyle(s);
+			const before = getComputedStyle(s, "::before");
+			return {
+				role: s.getAttribute("role"),
+				orientation: s.getAttribute("aria-orientation"),
+				label: s.getAttribute("aria-label"),
+				controls: s.getAttribute("aria-controls"),
+				paneId: p.id,
+				now: Number(s.getAttribute("aria-valuenow")),
+				min: Number(s.getAttribute("aria-valuemin")),
+				max: Number(s.getAttribute("aria-valuemax")),
+				text: s.getAttribute("aria-valuetext") ?? "",
+				tabIndex: s.tabIndex,
+				cursor: style.cursor,
+				hitWidth: parseFloat(before.width),
+			};
+		})()`);
+		const fits = () => browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth");
+		const stored = () => browser.evaluate<string | null>(`localStorage.getItem("rocket.project-pane-width")`);
+		const paneInline = () =>
+			browser.evaluate<string>(`document.querySelector(${JSON.stringify(PANE)}).style.inlineSize`);
+		const waitNow = (value: number) =>
+			browser.wait(
+				`Number(document.querySelector(${JSON.stringify(SPLITTER)}).getAttribute("aria-valuenow")) === ${value}`,
+			);
+		const press = async (key: string, code: string, virtualKey: number, modifiers = 0) => {
+			await browser.call("Input.dispatchKeyEvent", {
+				type: "keyDown",
+				key,
+				code,
+				windowsVirtualKeyCode: virtualKey,
+				modifiers,
+			});
+			await browser.call("Input.dispatchKeyEvent", {
+				type: "keyUp",
+				key,
+				code,
+				windowsVirtualKeyCode: virtualKey,
+				modifiers,
+			});
+		};
+		const doubleClick = async () => {
+			const s = await box(SPLITTER);
+			const x = s.x + s.width / 2;
+			const y = s.y + s.height / 2;
+			await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+			for (const clickCount of [1, 2]) {
+				await browser.call("Input.dispatchMouseEvent", {
+					type: "mousePressed",
+					x,
+					y,
+					button: "left",
+					buttons: 1,
+					clickCount,
+				});
+				await browser.call("Input.dispatchMouseEvent", {
+					type: "mouseReleased",
+					x,
+					y,
+					button: "left",
+					buttons: 0,
+					clickCount,
+				});
+			}
+		};
+		const dragTo = async (x: number, held?: () => Promise<void>) => {
+			const s = await box(SPLITTER);
+			await browser.drag(SPLITTER, x, s.y + s.height / 2, held);
+		};
+
+		// Default: 26rem, accessible separator, wide hit area and a col-resize cursor.
+		const initial = await paneBox();
+		assert.ok(Math.abs(initial.width - 26 * remPx) <= 1, "the pane starts at 26rem");
+		const before = await splitterInfo();
+		assert.equal(before.role, "separator");
+		assert.equal(before.orientation, "vertical");
+		assert.match(before.label ?? "", /Resize threads and context pane/);
+		assert.equal(before.tabIndex, 0);
+		assert.equal(before.controls, before.paneId);
+		assert.equal(before.min, 18 * remPx);
+		assert.ok(Math.abs(before.now - 26 * remPx) <= 1);
+		assert.ok(before.max > before.min && before.max <= Math.ceil((await pageBox()).width * 0.65) + 1);
+		assert.match(before.text, /26 rem/);
+		assert.equal(before.cursor, "col-resize");
+		assert.ok(before.hitWidth >= 8 && before.hitWidth <= 10, `the invisible hit area is ${before.hitWidth}px`);
+		assert.equal(await fits(), true);
+		await shot("30-resize-before-dark");
+
+		// Dragging the splitter resizes live: the pane narrows and the chat grows, with an overlay and no selection.
+		const s = await box(SPLITTER);
+		const beforeChat = (await chatBox()).width;
+		await browser.drag(SPLITTER, s.x + s.width / 2 + 80, s.y + s.height / 2, async () => {
+			await browser.wait(`document.querySelector("[data-rocket-pane-resizing]") !== null`);
+			assert.equal(await browser.evaluate("getComputedStyle(document.body).userSelect"), "none");
+			assert.equal(await browser.evaluate("getComputedStyle(document.body).cursor"), "col-resize");
+			assert.equal(await browser.evaluate("String(getSelection())"), "");
+			await shot("30-resize-dragging");
+		});
+		await browser.wait(`document.querySelector("[data-rocket-pane-resizing]") === null`);
+		assert.equal(await browser.evaluate("document.body.style.userSelect"), "");
+		const shrunk = await paneBox();
+		assert.ok(Math.abs(shrunk.width - (initial.width - 80)) <= 3, "dragging right narrows the pane");
+		await waitNow(Math.round(shrunk.width));
+		assert.ok((await chatBox()).width > beforeChat + 70, "the chat grew as the pane shrank");
+		const saved = await stored();
+		assert.ok(saved !== null, "the width is kept on this device");
+		assert.ok(Math.abs(Number(saved) - shrunk.width) <= 2);
+		assert.equal((await splitterInfo()).now, Math.round(shrunk.width), "ARIA follows the drag");
+		assert.equal(await fits(), true);
+		await shot("30-resize-after-dark");
+		await theme("light");
+		assert.equal(await fits(), true);
+		await shot("30-resize-light");
+		await theme("dark");
+
+		// Clamps at the minimum pane / chat minimum, then at the maximum.
+		const page = await pageBox();
+		await dragTo(page.x + page.width - 2);
+		await waitNow(before.min);
+		const atMin = await splitterInfo();
+		assert.equal(atMin.now, 18 * remPx);
+		assert.ok(Math.abs((await paneBox()).width - 18 * remPx) <= 1.5);
+		assert.ok((await chatBox()).width >= 20 * remPx - 1.5, "the chat keeps its minimum");
+		assert.equal(await fits(), true);
+		await dragTo(page.x + 2);
+		await waitNow(before.max);
+		const atMax = await splitterInfo();
+		assert.ok(atMax.max > atMax.min);
+		assert.ok(atMax.now <= Math.ceil(page.width * 0.65));
+		assert.ok(Math.abs((await paneBox()).width - atMax.now) <= 1.5);
+		assert.ok((await chatBox()).width >= 20 * remPx - 1.5, "neither pane collapses at the maximum");
+		assert.equal(await fits(), true);
+
+		// Keyboard: arrows move the splitter (Shift larger), Home/End go to min/max, focus ring shows.
+		await browser.evaluate(`document.querySelector(${JSON.stringify(SPLITTER)}).focus()`);
+		await press("Home", "Home", 36);
+		await waitNow(before.min);
+		assert.ok(Math.abs((await paneBox()).width - before.min) <= 1.5);
+		const outline = await browser.evaluate<{ style: string; width: number }>(
+			`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(SPLITTER)})); return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) }; })()`,
+		);
+		assert.notEqual(outline.style, "none", "the focused separator shows a ring");
+		assert.ok(outline.width > 0);
+		await press("ArrowLeft", "ArrowLeft", 37);
+		await waitNow(before.min + remPx);
+		await press("ArrowRight", "ArrowRight", 39);
+		await waitNow(before.min);
+		await press("ArrowLeft", "ArrowLeft", 37, 8);
+		await waitNow(before.min + 4 * remPx);
+		await press("ArrowRight", "ArrowRight", 39);
+		await waitNow(before.min + 3 * remPx);
+		await press("End", "End", 35);
+		await waitNow(before.max);
+
+		// Double-click resets to the 26rem default and forgets the stored width.
+		await doubleClick();
+		await waitNow(Math.round(26 * remPx));
+		assert.ok(Math.abs((await paneBox()).width - 26 * remPx) <= 1.5);
+		assert.equal(await stored(), null);
+
+		// A chosen width survives a reload.
+		await browser.evaluate(`document.querySelector(${JSON.stringify(SPLITTER)}).focus()`);
+		await press("ArrowRight", "ArrowRight", 39, 8);
+		await waitNow(Math.round(22 * remPx));
+		const chosen = (await splitterInfo()).now;
+		await browser.reload();
+		await shows(SPLITTER);
+		await browser.settled(PANE);
+		assert.equal((await splitterInfo()).now, chosen, "the width is restored after a reload");
+		assert.ok(Math.abs((await paneBox()).width - chosen) <= 1.5);
+		assert.equal(await fits(), true);
+
+		// A stored width outside the bounds is clamped on restore, never overflowing.
+		await browser.evaluate(`localStorage.setItem("rocket.project-pane-width", "99999")`);
+		await browser.reload();
+		await shows(SPLITTER);
+		await browser.settled(PANE);
+		const huge = await splitterInfo();
+		assert.equal(huge.now, huge.max);
+		assert.equal(await fits(), true);
+		await browser.evaluate(`localStorage.setItem("rocket.project-pane-width", "10")`);
+		await browser.reload();
+		await shows(SPLITTER);
+		await browser.settled(PANE);
+		const tiny = await splitterInfo();
+		assert.equal(tiny.now, tiny.min);
+		assert.equal(await fits(), true);
+
+		// Reset, then hide/show keeps the splitter with the pane; covered views do not apply the stored width.
+		await doubleClick();
+		await waitNow(Math.round(26 * remPx));
+		await browser.click("[data-rocket-pane-hide]");
+		await gone(PANE);
+		await gone(SPLITTER);
+		await browser.click("[data-rocket-pane-show]");
+		await shows(PANE);
+		await shows(SPLITTER);
+		await browser.evaluate(`document.querySelector(${JSON.stringify(SPLITTER)}).focus()`);
+		await press("ArrowLeft", "ArrowLeft", 37, 8);
+		await waitNow(Math.round(30 * remPx));
+
+		// Narrowing the window clamps the pane, and the chosen width returns when there is room again.
+		await browser.size({ width: 1020, height: 900, phone: false });
+		await browser.wait(
+			`Number(document.querySelector(${JSON.stringify(SPLITTER)}).getAttribute("aria-valuemax")) < ${Math.round(30 * remPx)}`,
+		);
+		await browser.wait(
+			`(() => { const s = document.querySelector(${JSON.stringify(SPLITTER)}); return Number(s.getAttribute("aria-valuenow")) === Number(s.getAttribute("aria-valuemax")); })()`,
+		);
+		const clampedOnResize = await splitterInfo();
+		assert.ok(clampedOnResize.now < Math.round(30 * remPx), "the pane clamps when the window narrows");
+		assert.equal(clampedOnResize.now, clampedOnResize.max);
+		assert.ok(Math.abs((await paneBox()).width - clampedOnResize.now) <= 1.5);
+		assert.ok((await chatBox()).width >= 20 * remPx - 1.5);
+		assert.equal(await fits(), true);
+		await browser.size(DESKTOP);
+		await shows(SPLITTER);
+		await waitNow(Math.round(30 * remPx));
+		assert.ok(Math.abs((await paneBox()).width - 30 * remPx) <= 1.5, "the chosen width returns when there is room");
+
+		// A thread opens beside the chat; expanded wide it covers the page and has no splitter.
+		await browser.click(`[data-rocket-thread="${thread}"]`);
+		await shows(`${PANE} [data-rocket-thread-open]`);
+		await shows(SPLITTER);
+		await browser.click("[data-rocket-thread-expand]");
+		await browser.wait(`document.querySelector(${JSON.stringify(CHAT)}).getClientRects().length === 0`);
+		await gone(SPLITTER);
+		assert.equal(await paneInline(), "", "a wide thread does not take the stored width");
+		assert.ok((await paneBox()).width > 30 * remPx, "the wide thread takes the page");
+		assert.equal(await fits(), true);
+		await browser.click("[data-rocket-thread-expand]");
+		await shows(SPLITTER);
+		await shows(CHAT);
+		assert.ok(Math.abs((await paneBox()).width - 30 * remPx) <= 1.5, "the beside width returns");
+		await browser.click("[data-rocket-thread-back]");
+
+		// On a phone the pane covers the chat: no splitter, no stored width and no horizontal overflow.
+		await browser.size(PHONE);
+		await gone(SPLITTER);
+		if (await browser.evaluate(`document.querySelector(${JSON.stringify(PANE)}) === null`)) {
+			await browser.click("[data-rocket-pane-show]");
+		}
+		await shows(PANE);
+		await gone(SPLITTER);
+		assert.equal(await paneInline(), "", "a covered pane does not take the stored width");
+		assert.ok(Math.abs((await paneBox()).width - (await pageBox()).width) <= 1.5);
+		assert.equal(await fits(), true);
+		await shot("30-resize-phone");
+		await browser.size(DESKTOP);
+		await shows(SPLITTER);
+		await waitNow(Math.round(30 * remPx));
+		assert.ok(Math.abs((await paneBox()).width - 30 * remPx) <= 1.5, "the stored width returns on desktop");
+
+		// Leave the default and a shown pane for the tests after this one.
+		await doubleClick();
+		await waitNow(Math.round(26 * remPx));
+		assert.equal(await stored(), null);
+		assert.equal(browser.errors.join("\n"), "");
+	},
+);
+
 it("renders Markdown emphasis in a thread's verification note", OPTIONS, async () => {
 	const { browser } = rocket;
 	const space = await rocket.project("Emphasis", { color: "teal" });

@@ -20,14 +20,65 @@
 	display: none;
 }
 
+.splitter {
+	position: relative;
+	z-index: 2;
+	flex: none;
+	inline-size: 1px;
+	background: var(--line);
+	cursor: col-resize;
+	outline: none;
+	touch-action: none;
+}
+
+/* A wider invisible hit area, so grabbing the hairline is forgiving. */
+.splitter::before {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	inset-inline: -4px;
+	cursor: col-resize;
+}
+
+/* A quiet band over the hairline while hovered, focused or dragged. */
+.splitter::after {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	inset-inline: -1px;
+	background: transparent;
+	pointer-events: none;
+	transition: background-color 0.12s ease;
+}
+
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.splitter[data-dragging]::after {
+	background: color-mix(in oklab, var(--ring) 70%, transparent);
+}
+
+.splitter:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 0;
+	border-radius: 1px;
+}
+
+/* Covers the page while dragging, so a diff's iframe or shadow root cannot take the pointer. */
+.resizeShield {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	cursor: col-resize;
+	touch-action: none;
+}
+
 .pane {
 	display: flex;
 	flex: none;
 	flex-direction: column;
 	inline-size: 26rem;
-	max-inline-size: 48%;
+	max-inline-size: 65%;
 	min-block-size: 0;
-	border-inline-start: 1px solid var(--line);
 	background: var(--bg);
 }
 
@@ -287,5 +338,9 @@
 	.greeting,
 	.pane {
 		animation: none;
+	}
+
+	.splitter::after {
+		transition: none;
 	}
 }
