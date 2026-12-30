@@ -290,6 +290,78 @@ async function findBytes(dir: string, needles: readonly string[]): Promise<strin
 	return undefined;
 }
 
+function cspDirectives(header: string): Map<string, string[]> {
+	const directives = new Map<string, string[]>();
+	for (const part of header.split(";")) {
+		const trimmed = part.trim();
+		if (trimmed === "") continue;
+		const [name, ...sources] = trimmed.split(/\s+/);
+		if (name !== undefined) directives.set(name, sources);
+	}
+	return directives;
+}
+
+it("allows the GitHub manifest form submission in the page CSP without widening other directives", async () => {
+	for (const path of ["/-/github?app=rocket.app", "/"]) {
+		const response = await fetch(baseUrl() + path);
+		assert.equal(response.status, 200, path);
+		const header = response.headers.get("content-security-policy");
+		assert.ok(header !== null, "Pi page responses carry a CSP header");
+		const directives = cspDirectives(header);
+		assert.deepEqual(directives.get("form-action"), ["'self'", "https://github.com"], path);
+
+		// Every other directive keeps Pi Roam's baseline values; only form-action gains github.com.
+		const baseline: Record<string, readonly (string | RegExp)[]> = {
+			"default-src": ["'none'"],
+			"connect-src": ["'self'", baseUrl().replace(/^http/, "ws")],
+			"base-uri": ["'none'"],
+			"frame-ancestors": ["'none'"],
+			"style-src": ["'self'", /^'sha256-[^']+'$/],
+			"img-src": ["'self'", "data:", "blob:"],
+			"font-src": ["'self'"],
+			"media-src": ["'self'"],
+			"frame-src": ["'self'", "blob:"],
+			"manifest-src": ["'self'"],
+			"worker-src": ["'self'"],
+		};
+		for (const [name, expected] of Object.entries(baseline)) {
+			const actual = directives.get(name) ?? [];
+			assert.equal(actual.length, expected.length, name);
+			for (const [index, source] of expected.entries()) {
+				const value = actual[index] ?? "";
+				if (source instanceof RegExp) assert.match(value, source, name);
+				else assert.equal(value, source, name);
+			}
+		}
+		const script = directives.get("script-src") ?? [];
+		assert.equal(script.length, 2, "script-src");
+		assert.equal(script[0], baseUrl() + "/_chord/web/");
+		assert.match(script[1] ?? "", /^'nonce-[^']+'$/);
+		assert.deepEqual(
+			[...directives.keys()],
+			[
+				"default-src",
+				"script-src",
+				"connect-src",
+				"base-uri",
+				"form-action",
+				"frame-ancestors",
+				"style-src",
+				"img-src",
+				"font-src",
+				"media-src",
+				"frame-src",
+				"manifest-src",
+				"worker-src",
+			],
+		);
+		for (const [name, sources] of directives) {
+			if (name === "form-action") continue;
+			assert.ok(!sources.some((source) => source.includes("github.com")), `${name} must not gain github.com`);
+		}
+	}
+});
+
 it("connects an App through the manifest flow, seals its secrets, installs and refreshes repositories", async () => {
 	const before = await adminGithub();
 	assert.equal(before.app, null);
