@@ -213,6 +213,46 @@ const ready = (space: WorkspaceId) =>
 		(now) => now.coordinator !== "" || now.problem !== "",
 	);
 
+type PullDetails = { readonly body: string; readonly files: readonly string[] };
+
+/** Runs `fn` with a scripted `gh` on PATH; offline leaves `ROCKET_OFFLINE=1` so the stub must not be called. */
+async function withFakeGh<T>(
+	options: { details?: readonly PullDetails[]; failAll?: boolean; failDetails?: boolean; offline?: boolean },
+	fn: () => Promise<T>,
+): Promise<T> {
+	const dir = await mkdtemp(join(work, "gh-"));
+	const script = join(dir, "gh");
+	const details = options.details ?? [];
+	for (let at = 0; at < details.length; at++) {
+		const value = details[at]!;
+		await writeFile(
+			join(dir, `details-${at + 1}.json`),
+			JSON.stringify({ body: value.body, files: value.files.map((path) => ({ path })), url: PULL }),
+		);
+	}
+	if (details.length === 0)
+		await writeFile(join(dir, "details-1.json"), JSON.stringify({ body: "", files: [], url: PULL }));
+	if (options.failAll === true) await writeFile(join(dir, "fail-all"), "1");
+	if (options.failDetails === true) await writeFile(join(dir, "fail-details"), "1");
+	await writeFile(
+		script,
+		`#!/bin/sh\nset -eu\ndir=$(dirname "$0")\nif [ -f "$dir/fail-all" ]; then echo "gh: unavailable" >&2; exit 1; fi\ncase "$*" in\n  *body,files,url*)\n    if [ -f "$dir/fail-details" ]; then echo "gh: unavailable" >&2; exit 1; fi\n    count=1\n    if [ -f "$dir/details.count" ]; then count=$(( $(cat "$dir/details.count") + 1 )); fi\n    printf '%s' "$count" > "$dir/details.count"\n    file="$dir/details-$count.json"\n    if [ ! -f "$file" ]; then file="$dir/details-1.json"; fi\n    cat "$file"\n    ;;\n  *state,headRefOid,statusCheckRollup*)\n    printf '{"state":"OPEN","headRefOid":"","statusCheckRollup":[]}'\n    ;;\n  *) echo "unexpected gh call: $*" >&2; exit 1 ;;\nesac\n`,
+	);
+	await chmod(script, 0o755);
+	const oldPath = process.env.PATH;
+	const oldOffline = process.env.ROCKET_OFFLINE;
+	if (options.offline !== true) delete process.env.ROCKET_OFFLINE;
+	process.env.PATH = `${dir}:${oldPath ?? ""}`;
+	try {
+		return await fn();
+	} finally {
+		if (oldOffline === undefined) delete process.env.ROCKET_OFFLINE;
+		else process.env.ROCKET_OFFLINE = oldOffline;
+		if (oldPath === undefined) delete process.env.PATH;
+		else process.env.PATH = oldPath;
+	}
+}
+
 it("makes a project with its coordinator, and changes its settings", async () => {
 	const space = await make({
 		color: "orange",
@@ -550,6 +590,115 @@ it("holds a thread to its workflow: a pull request, proof, a review that sends i
 		(all) => all.length === 2,
 	);
 	assert.deepEqual((await project(space)).suggestions, [], "a merged pull request asks for nothing");
+});
+
+it("refuses a UI pull request report until its description has visual proof, then accepts it", async () => {
+	const uiFiles = ["src/web/projects/project-settings.tsx", "src/web/projects/project-settings.module.css"];
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [
+			report({ summary: "Changed the settings panel.", pr: PULL }),
+			report({ summary: "Added before/after screenshots.", pr: PULL }),
+			"Reported.",
+		]),
+	});
+	await ready(space);
+	await withFakeGh(
+		{
+			details: [
+				{ body: "Changes the settings panel. Checked with npm test.", files: uiFiles },
+				{
+					body: "What changed: the settings panel. How checked: npm test.\n\n![before](https://github.com/user-attachments/assets/1111)",
+					files: uiFiles,
+				},
+			],
+		},
+		async () => {
+			await thread(space, { title: "Polish settings", brief: "Make it pretty.", workflow: "pull-request" });
+			const [done] = await until(
+				"the visual report to pass",
+				() => threads(space),
+				([one]) => one?.status === "done" && one?.report === "Added before/after screenshots.",
+			);
+			assert.equal(done?.pr, PULL);
+			assert.equal(done?.proof.filter((one) => one.by === "thread").length, 1, "the refused report kept nothing");
+		},
+	);
+	assert.ok(await kept("changes visible UI (src/web/projects/project-settings.tsx"), "names the UI files");
+	assert.ok(await kept("has no screenshots or video"), "explains what is missing");
+	assert.ok(await kept("before/after screenshots"), "asks for before/after screenshots");
+	assert.ok(await kept("short video/recording"), "asks for a video when motion matters");
+	assert.ok(await kept("what changed and how you checked it"), "asks for the description prose");
+	assert.ok(await kept("gh pr edit https://github.com/acme/shop/pull/7 --body-file"), "gives the gh command");
+	assert.ok(await kept("uploads.sh"), "gives the upload fallback");
+	assert.ok(await kept("then report again"), "says to report again");
+});
+
+it("accepts a non-UI pull request with a plain description", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Changed the server.", pr: PULL }), "Reported."]),
+	});
+	await ready(space);
+	await withFakeGh(
+		{ details: [{ body: "Backend change. npm test passes.", files: ["src/server/github.ts", "docs/develop.md"] }] },
+		async () => {
+			await thread(space, { title: "Server change", brief: "Change the server.", workflow: "pull-request" });
+			const [done] = await until(
+				"the non-UI report to pass",
+				() => threads(space),
+				([one]) => one?.status === "done" && one?.report === "Changed the server.",
+			);
+			assert.equal(done?.pr, PULL);
+		},
+	);
+});
+
+it("fails open for UI pull requests when offline or gh is unavailable", async () => {
+	for (const offline of [true, false]) {
+		const space = await make({
+			repositories: ["acme/shop"],
+			coordinatorModel: await model("Boss", ["Noted."]),
+			threadModel: await model("Hand", [
+				report({ summary: offline ? "Offline change." : "Outage change.", pr: PULL }),
+				"Reported.",
+			]),
+		});
+		await ready(space);
+		await withFakeGh({ failAll: true, offline }, async () => {
+			await thread(space, {
+				title: offline ? "Offline" : "Outage",
+				brief: "Ship it.",
+				workflow: "pull-request",
+			});
+			const [done] = await until(
+				offline ? "the offline report to pass" : "the outage report to pass",
+				() => threads(space),
+				([one]) => one?.status === "done" && one?.pr === PULL,
+			);
+			assert.equal(done?.report, offline ? "Offline change." : "Outage change.");
+		});
+	}
+});
+
+it("fails open when only the pull request details cannot be read", async () => {
+	const space = await make({
+		repositories: ["acme/shop"],
+		coordinatorModel: await model("Boss", ["Noted."]),
+		threadModel: await model("Hand", [report({ summary: "Details unavailable.", pr: PULL }), "Reported."]),
+	});
+	await ready(space);
+	await withFakeGh({ failDetails: true }, async () => {
+		await thread(space, { title: "Details", brief: "Ship it.", workflow: "pull-request" });
+		const [done] = await until(
+			"the report to pass without details",
+			() => threads(space),
+			([one]) => one?.status === "done" && one?.pr === PULL,
+		);
+		assert.equal(done?.report, "Details unavailable.");
+	});
 });
 
 it("YOLO workflow: reviews the change against its brief and merges by itself once it passes", async () => {

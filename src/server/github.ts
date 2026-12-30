@@ -111,6 +111,50 @@ export async function prView(repository: string, number: number): Promise<PullVi
 	return read;
 }
 
+/** A pull request's description and changed file paths, for the visual-proof hand-over check. */
+export type PrDetails = {
+	readonly body: string;
+	readonly files: readonly string[];
+	readonly url: string;
+};
+
+/** In-flight deduplication for concurrent `prDetails` reads on the same pull request. */
+const detailing = new Map<string, Promise<PrDetails | undefined>>();
+
+/**
+ * Reads a pull request's body, changed file paths and URL. Returns `undefined` when offline; throws when `gh` cannot
+ * read the pull request. Never cached across calls, so a thread that edits the body and reports again is seen fresh.
+ */
+export async function prDetails(repository: string, number: number): Promise<PrDetails | undefined> {
+	const key = `${repository.toLowerCase()}#${number}`;
+	const had = detailing.get(key);
+	if (had !== undefined) return had;
+	const read = (async () => {
+		if (offline()) return undefined;
+		const out = await gh(["pr", "view", String(number), "--repo", repository, "--json", "body,files,url"]);
+		const data = JSON.parse(out) as { body?: unknown; files?: unknown; url?: unknown };
+		const files = Array.isArray(data.files)
+			? data.files
+					.map((one) =>
+						typeof one === "object" && one !== null && typeof (one as { path?: unknown }).path === "string"
+							? (one as { path: string }).path
+							: "",
+					)
+					.filter((path) => path !== "")
+			: [];
+		return {
+			body: typeof data.body === "string" ? data.body : "",
+			files,
+			url:
+				typeof data.url === "string" && data.url !== ""
+					? data.url
+					: `https://github.com/${repository}/pull/${number}`,
+		};
+	})().finally(() => detailing.delete(key));
+	detailing.set(key, read);
+	return read;
+}
+
 /** Whether `given` (full SHA or >=7 char prefix) matches `commit`. */
 export function sameCommit(given: string, commit: string): boolean {
 	const short = given.trim().toLowerCase();
