@@ -1,3 +1,14 @@
+## [2.45.1]
+
+- **Settings → GitHub: Connect GitHub App now opens GitHub's Create GitHub App page.** Pi Roam's page CSP sets
+  `form-action 'self'`, so the hidden manifest POST to `github.com` was silently blocked in the live app. Rocket's
+  GitHub HTTP contribution now adds `https://github.com` to `form-action` (and nothing else) so the Connect button
+  reaches GitHub; the install link, callback, refresh, webhook and disconnect flows are unchanged.
+- Tests: server coverage fetches Pi pages and checks the CSP header's `form-action` is exactly
+  `'self' https://github.com` with every other directive unchanged and no `github.com` added elsewhere; browser
+  coverage checks the Settings → GitHub page's real CSP allows the manifest form's target origin, while keeping the
+  Connect, callback, install link, refresh, webhook, disconnect and no-public-host flows.
+
 ## [2.45.0]
 
 - **GitHub App support, Phase 2: per-project GitHub triggers.** Each project's **Context** tab has a **GitHub triggers**

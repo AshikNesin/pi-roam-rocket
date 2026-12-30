@@ -112,6 +112,17 @@ it(
 			);
 			await browser.screenshot(join(SHOTS, "settings-github-off.png"));
 
+			// The page's real CSP allows submitting the manifest form to github.com (without widening anything else).
+			const contentSecurityPolicy = await browser.evaluate<string>(
+				'fetch(location.href).then((response) => response.headers.get("content-security-policy") ?? "")',
+			);
+			const formAction = contentSecurityPolicy
+				.split(";")
+				.map((part) => part.trim())
+				.find((part) => part.startsWith("form-action "));
+			assert.equal(formAction, "form-action 'self' https://github.com");
+			const formActionSources = formAction.slice("form-action ".length).split(/\s+/);
+
 			// Connect captures the manifest form instead of leaving for github.com.
 			await browser.evaluate(`(() => {
 				window.__githubForms = [];
@@ -126,6 +137,10 @@ it(
 				"window.__githubForms[0]",
 			);
 			assert.match(form.action, /^https:\/\/github\.com\/settings\/apps\/new\?state=/);
+			assert.ok(
+				formActionSources.includes(new URL(form.action).origin),
+				"the page CSP's form-action allows the manifest form's target origin",
+			);
 			const manifest = JSON.parse(form.manifest) as {
 				name: string;
 				redirect_url: string;
@@ -150,6 +165,10 @@ it(
 			assert.match(
 				await browser.evaluate<string>("document.querySelector('[data-rocket-github-install]').href"),
 				/^https:\/\/github\.com\/apps\/rocket-browser-app\/installations\/new\?state=/,
+			);
+			assert.equal(
+				await browser.evaluate<string>("document.querySelector('[data-rocket-github-install]').target"),
+				"_blank",
 			);
 			await shows("[data-rocket-github-installations-empty]");
 			const html = await browser.evaluate<string>("document.documentElement.outerHTML");

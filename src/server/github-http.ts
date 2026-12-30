@@ -382,6 +382,9 @@ export function serveGithubHttp(host: FacetHost<PiRoamPrincipal>): void {
 		};
 
 		self.contribute(Http, {
+			// The manifest flow submits a hidden POST form to github.com. Pi Roam's baseline CSP sets
+			// form-action 'self', which silently blocks it; allow only github.com so Connect reaches GitHub.
+			csp: { "form-action": ["https://github.com"] },
 			routes: {
 				[`POST ${base}/start`]: { handler: start },
 				[`POST ${base}/install`]: { handler: install },
