@@ -62,6 +62,7 @@ import {
 } from "../src/domain/update.ts";
 import { plain } from "../src/domain/words.ts";
 import { checksOf, parsePr, sameCommit } from "../src/server/github.ts";
+import { THREAD_ROLE, threadOpening } from "../src/server/project-prompts.ts";
 import { rocketRoute } from "../src/web/route.ts";
 
 const PR = "https://github.com/acme/shop/pull/7";
@@ -1021,4 +1022,29 @@ it("labels every file status", () => {
 		assert.ok(FILE_STATUS_LABEL[status].length > 0);
 		assert.equal(FILE_STATUS_LETTER[status].length, 1);
 	}
+});
+
+it("tells every thread to make its pull request visual and concise", () => {
+	const workflow = { pullRequest: true, review: false, proof: false, merge: "ask" } as const;
+	const opening = threadOpening({ type: "work", repository: "acme/shop", brief: "Do it.", workflow });
+	for (const prompt of [THREAD_ROLE, opening]) {
+		assert.match(prompt, /description says what changed and how you checked it/);
+		assert.match(prompt, /screenshots/);
+		assert.match(prompt, /before\/after/);
+		assert.match(prompt, /short video/);
+		assert.match(prompt, /interaction or motion matters/);
+		assert.match(prompt, /only media that makes sense/);
+		assert.match(prompt, /show-me-style/);
+	}
+	assert.match(THREAD_ROLE, /gh pr create\/edit --attach <file>/);
+	assert.match(THREAD_ROLE, /Mermaid for flows/);
+	const direct = threadOpening({
+		type: "work",
+		repository: "acme/shop",
+		brief: "Do it.",
+		workflow: { ...workflow, pullRequest: false },
+	});
+	assert.doesNotMatch(direct, /screenshots|short video|show-me-style/);
+	const research = threadOpening({ type: "research", repository: "acme/shop", brief: "Find out.", workflow });
+	assert.doesNotMatch(research, /screenshots|short video|show-me-style/);
 });

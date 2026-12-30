@@ -1,3 +1,18 @@
+## [2.47.0]
+
+- **Visual pull request descriptions are the standard for Rocket's threads and contributors.** Every thread is told its
+  pull request description must say what changed and how it was checked, and show visible changes visually: screenshots
+  (before/after where meaningful) attached with `gh pr create/edit --attach`, and a short video/recording when
+  interaction or motion matters — including only media that makes sense for the change. Where a visual summary helps,
+  use show-me-style sketches (diff/component/call-tree/file-tree), pseudocode, Mermaid flows or brief prose next to the
+  text they support. The same standard, with tested screenshot capture via `PI_ROAM_SHOTS`, a short-video method using
+  browser-test frames and `ffmpeg`, attachment with `gh --attach` and a show-me checklist, is in `AGENTS.md` and
+  `docs/develop.md`; `.pr/` is gitignored for working media. Workflow semantics are unchanged (threads still open,
+  check and report pull requests the same way; reviewers are unchanged).
+- Tests: pure prompt coverage checks the thread role and pull-request handover include the description, screenshot,
+  video, media-judgement and show-me guidance while direct and research handovers do not; the workflow test checks the
+  guidance reaches a real thread's transcript.
+
 ## [2.46.0]
 
 - **A thread's Diff tab is now a file-first review.** Changed files are grouped by folder and ranked by importance:
