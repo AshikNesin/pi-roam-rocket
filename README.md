@@ -32,6 +32,14 @@ Open **Rocket** from Pi Roam's app switcher, or go to `/?app=rocket.app`.
 4. When a thread is done, the next steps are one press away above the message field: open a pull request, push to the
    main branch, merge, or have the change explained.
 
+A thread's **Diff** tab is file-first: changed files are grouped by folder and ordered by importance (source code, then
+tests, configuration and docs), and one selected file's diff is shown at a time. Lockfiles, generated or vendored
+files, minified files and maps, snapshots and binary assets wait dimmed under a collapsed **Probably skip (N)** group —
+still there to show and open when you want them. Previous/next buttons (Alt+↑/Alt+↓) skip those files unless
+**Include skipped** is ticked, **Jump to file** (⌘O or Ctrl+O) filters by path with the keyboard, and **Viewed**
+marks and the "N of M viewed" count are kept on this device. On a narrow pane or phone, **Back to files** returns to
+the list.
+
 <table>
   <tr>
     <td width="50%"><b>The chat and its threads</b><br><br><img src="docs/screenshots/project-chat.webp" alt="A project: the chat with its coordinator, and its threads beside it"></td>

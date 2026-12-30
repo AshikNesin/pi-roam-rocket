@@ -40,11 +40,12 @@ function ThreadDiff({ thread }: { readonly thread: Thread }) {
 		[diff],
 	);
 	const unseen = none && pr === "";
+	const viewKey = useMemo(() => `${thread.id}:${asked}`, [thread.id, asked]);
 	return (
 		<>
 			{unseen ? <p className={styles.empty}>These changes are too large to show here.</p> : null}
 			<div className={css.diff} hidden={unseen}>
-				<DiffView asked={asked} diff={read} held={held} />
+				<DiffView asked={asked} diff={read} held={held} viewKey={viewKey} />
 			</div>
 		</>
 	);
@@ -257,7 +258,7 @@ export function ThreadView({
 			) : null}
 			<Refused className={css.refused} text={action.error} />
 			{tab === "diff" ? (
-				<div className={styles.body}>
+				<div className={`${styles.body} ${css.diffBody}`}>
 					<ThreadDiff thread={thread} />
 				</div>
 			) : tab === "proof" ? (

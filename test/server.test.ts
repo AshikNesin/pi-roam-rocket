@@ -3,6 +3,7 @@
 // person), and what a real session's model step spends on its thread.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir, totalmem } from "node:os";
@@ -39,6 +40,19 @@ import {
 	ThreadKind,
 } from "../src/project-contract.ts";
 import { cleanFixtures, type FixtureDirs, prepareFixtures, ROOT, RocketHarness } from "./harness.ts";
+
+/** Runs the diff renderer subprocess directly (server tests cannot call `drawDiff`, which needs facet evaluation). */
+function drawPatch(patch: string): Promise<{ readonly name: string; readonly html: string }[]> {
+	return new Promise((resolve, reject) => {
+		const child = execFile(
+			process.execPath,
+			[join(ROOT, "scripts", "draw-diff.mjs")],
+			{ maxBuffer: 256 * 1024 * 1024 },
+			(error, stdout) => (error === null ? resolve(JSON.parse(stdout)) : reject(error)),
+		);
+		child.stdin?.end(patch);
+	});
+}
 
 process.env.ROCKET_OFFLINE = "1";
 
@@ -581,4 +595,67 @@ it("adds global instructions to a project session's prompt live, and adds none w
 		await server.close(context);
 		await rm(work, { recursive: true, force: true });
 	}
+});
+
+it("draws a patch with triage metadata for every file status, binary files included", async () => {
+	const patch = `diff --git a/src/app.ts b/src/app.ts
+index 1111111..2222222 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -1,2 +1,2 @@
+-one
++two
+ same
+diff --git a/src/new.ts b/src/new.ts
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/src/new.ts
+@@ -0,0 +1,2 @@
++hello
++world
+diff --git a/src/gone.ts b/src/gone.ts
+deleted file mode 100644
+index 4444444..0000000
+--- a/src/gone.ts
++++ /dev/null
+@@ -1,2 +0,0 @@
+-bye
+-now
+diff --git a/src/old.ts b/src/moved.ts
+similarity index 80%
+rename from src/old.ts
+rename to src/moved.ts
+index 5555555..6666666 100644
+--- a/src/old.ts
++++ b/src/moved.ts
+@@ -1,1 +1,1 @@
+-old
++new
+diff --git a/src/base.ts b/src/copy.ts
+similarity index 100%
+copy from src/base.ts
+copy to src/copy.ts
+diff --git a/logo.png b/logo.png
+new file mode 100644
+index 0000000..7777777
+Binary files /dev/null and b/logo.png differ
+`;
+	const files = await drawPatch(patch);
+	assert.deepEqual(
+		files.map(({ html: _html, ...rest }) => rest),
+		[
+			{ name: "src/app.ts", status: "modified", additions: 1, deletions: 1, binary: false },
+			{ name: "src/new.ts", status: "added", additions: 2, deletions: 0, binary: false },
+			{ name: "src/gone.ts", status: "deleted", additions: 0, deletions: 2, binary: false },
+			{ name: "src/moved.ts", status: "renamed", oldName: "src/old.ts", additions: 1, deletions: 1, binary: false },
+			{ name: "src/copy.ts", status: "copied", oldName: "src/base.ts", additions: 0, deletions: 0, binary: false },
+			{ name: "logo.png", status: "added", additions: 0, deletions: 0, binary: true },
+		],
+	);
+	for (const file of files) {
+		assert.ok(file.html.includes("data-diff"), `${file.name} has a rendered diff`);
+		assert.ok(!file.html.includes("<div data-diffs-header"), `${file.name} leaves the header to the Diff tab`);
+	}
+	assert.deepEqual(await drawPatch(""), []);
 });

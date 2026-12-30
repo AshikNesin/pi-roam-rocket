@@ -3,6 +3,15 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { it } from "node:test";
+import {
+	analyzeChangedFiles,
+	FILE_STATUS_LABEL,
+	FILE_STATUS_LETTER,
+	groupByFolder,
+	muteReasonOf,
+	neighborFile,
+	searchChangedFiles,
+} from "../src/domain/changed-files.ts";
 import { doingOf } from "../src/domain/doing.ts";
 import {
 	activityForEvent,
@@ -808,3 +817,208 @@ function payloadIssue() {
 		user: { login: "Alice" },
 	};
 }
+
+type DiffFile = import("../src/contract.ts").FileDiff;
+
+function changed(name: string, extra: Partial<DiffFile> = {}): DiffFile {
+	return {
+		name,
+		html: "",
+		status: "modified",
+		additions: 1,
+		deletions: 0,
+		binary: false,
+		...extra,
+	};
+}
+
+it("groups changed files by folder and counts each folder's changes", () => {
+	const triage = analyzeChangedFiles([
+		changed("src/a.ts", { additions: 3, deletions: 1 }),
+		changed("src/b.ts", { additions: 2, deletions: 4 }),
+		changed("src/nested/c.ts", { additions: 5, deletions: 0 }),
+		changed("README.md", { additions: 1, deletions: 0 }),
+		changed("package.json", { additions: 1, deletions: 1 }),
+		changed("package-lock.json", { additions: 9, deletions: 9 }),
+	]);
+	assert.deepEqual(
+		triage.groups.map((group) => ({
+			folder: group.folder,
+			count: group.count,
+			additions: group.additions,
+			deletions: group.deletions,
+			changed: group.changed,
+			files: group.files.map((entry) => entry.file.name),
+		})),
+		[
+			{
+				folder: "src",
+				count: 2,
+				additions: 5,
+				deletions: 5,
+				changed: 10,
+				files: ["src/b.ts", "src/a.ts"],
+			},
+			{
+				folder: "src/nested",
+				count: 1,
+				additions: 5,
+				deletions: 0,
+				changed: 5,
+				files: ["src/nested/c.ts"],
+			},
+			{
+				folder: "",
+				count: 2,
+				additions: 2,
+				deletions: 1,
+				changed: 3,
+				files: ["package.json", "README.md"],
+			},
+		],
+	);
+	const entries = triage.entries;
+	assert.equal(entries.length, 6);
+	assert.equal(triage.importantCount, 5);
+	assert.equal(triage.skippedCount, 1);
+	assert.equal(triage.additions, 21);
+	assert.equal(triage.deletions, 15);
+	assert.deepEqual(
+		triage.skipped.map((entry) => entry.file.name),
+		["package-lock.json"],
+	);
+	assert.deepEqual(
+		groupByFolder(entries).map((group) => group.folder),
+		["src", "src/nested", ""],
+	);
+});
+
+it("ranks source first, then tests, config and docs, breaking ties by changed lines and path", () => {
+	const triage = analyzeChangedFiles([
+		changed("docs/guide.md", { additions: 20, deletions: 10 }),
+		changed("README.md", { additions: 1, deletions: 0 }),
+		changed("config/tsconfig.json", { additions: 15, deletions: 5 }),
+		changed("tests/app.test.ts", { additions: 8, deletions: 2 }),
+		changed("src/z.ts", { additions: 1, deletions: 1 }),
+		changed("src/a.ts", { additions: 2, deletions: 0 }),
+		changed("src/big.ts", { additions: 4, deletions: 1 }),
+	]);
+	assert.deepEqual(
+		triage.entries.map((entry) => entry.file.name),
+		["src/big.ts", "src/a.ts", "src/z.ts", "tests/app.test.ts", "config/tsconfig.json", "docs/guide.md", "README.md"],
+	);
+	assert.deepEqual(
+		triage.entries.map((entry) => [entry.file.name, entry.kind, entry.rank]),
+		[
+			["src/big.ts", "source", 0],
+			["src/a.ts", "source", 0],
+			["src/z.ts", "source", 0],
+			["tests/app.test.ts", "tests", 1],
+			["config/tsconfig.json", "config", 2],
+			["docs/guide.md", "docs", 3],
+			["README.md", "docs", 3],
+		],
+	);
+	assert.deepEqual(
+		triage.groups.map((group) => [group.folder, group.count]),
+		[
+			["src", 3],
+			["tests", 1],
+			["config", 1],
+			["docs", 1],
+			["", 1],
+		],
+	);
+	assert.equal(triage.skippedCount, 0);
+});
+
+it("mutes lockfiles, generated and vendored files, minified files, maps, snapshots and binary assets last", () => {
+	const mutedNames: readonly [string, string][] = [
+		["package-lock.json", "lockfile"],
+		["pnpm-lock.yaml", "lockfile"],
+		["yarn.lock", "lockfile"],
+		["bun.lockb", "lockfile"],
+		["Cargo.lock", "lockfile"],
+		["go.sum", "lockfile"],
+		["composer.lock", "lockfile"],
+		["dist/app.js", "generated"],
+		["vendor/lib.ts", "vendored"],
+		["node_modules/pkg/index.js", "vendored"],
+		["src/app.min.js", "minified"],
+		["src/app.bundle.js", "minified"],
+		["src/app.js.map", "source map"],
+		["src/__snapshots__/app.test.ts.snap", "snapshot"],
+		["src/thing.snap", "snapshot"],
+		["assets/logo.png", "binary asset"],
+		["src/schema.pb.go", "generated"],
+		["src/thing.generated.ts", "generated"],
+	];
+	for (const [name, reason] of mutedNames) {
+		assert.equal(muteReasonOf(changed(name)), reason, name);
+	}
+	assert.equal(muteReasonOf(changed("src/data.ts", { binary: true })), "binary");
+	for (const name of ["src/app.ts", "src/app.test.ts", "package.json", "go.mod", "docs/guide.md", "Makefile"]) {
+		assert.equal(muteReasonOf(changed(name)), undefined, name);
+	}
+	const files = [
+		...mutedNames.map(([name], index) => changed(name, { additions: index + 1 })),
+		changed("src/app.ts", { additions: 2 }),
+		changed("src/app.test.ts", { additions: 1 }),
+		changed("package.json", { additions: 1 }),
+	];
+	const triage = analyzeChangedFiles(files);
+	assert.equal(triage.entries.length, files.length);
+	assert.equal(triage.importantCount, 3);
+	assert.equal(triage.skippedCount, mutedNames.length);
+	assert.deepEqual(
+		triage.entries.slice(0, 3).map((entry) => entry.file.name),
+		["src/app.ts", "src/app.test.ts", "package.json"],
+	);
+	assert.ok(triage.entries.slice(3).every((entry) => entry.muted));
+	assert.equal(triage.skipped.length, mutedNames.length);
+	assert.ok(triage.groups.every((group) => group.files.every((entry) => !entry.muted)));
+	// Muted files are still there, sorted by changed lines then path.
+	const skipped = triage.skipped.map((entry) => [entry.file.name, entry.changed]);
+	assert.ok(skipped.every(([, changedLines]) => typeof changedLines === "number"));
+	assert.deepEqual(
+		triage.skipped.map((entry) => entry.changed),
+		[...triage.skipped.map((entry) => entry.changed)].sort((a, b) => b - a),
+	);
+});
+
+it("moves between files skipping muted ones unless asked, and finds files by path", () => {
+	const triage = analyzeChangedFiles([
+		changed("src/a.ts", { additions: 3 }),
+		changed("src/b.ts", { additions: 2 }),
+		changed("package-lock.json", { additions: 5 }),
+		changed("src/c.ts", { additions: 1 }),
+	]);
+	const names = triage.entries.map((entry) => entry.file.name);
+	assert.deepEqual(names, ["src/a.ts", "src/b.ts", "src/c.ts", "package-lock.json"]);
+	assert.equal(neighborFile(triage.entries, "src/a.ts", 1, false)?.file.name, "src/b.ts");
+	assert.equal(neighborFile(triage.entries, "src/c.ts", 1, false), undefined);
+	assert.equal(neighborFile(triage.entries, "src/c.ts", 1, true)?.file.name, "package-lock.json");
+	assert.equal(neighborFile(triage.entries, "package-lock.json", -1, false)?.file.name, "src/c.ts");
+	assert.equal(neighborFile(triage.entries, "package-lock.json", -1, true)?.file.name, "src/c.ts");
+	assert.equal(neighborFile(triage.entries, "package-lock.json", 1, true), undefined);
+	assert.equal(neighborFile(triage.entries, "src/a.ts", -1, false), undefined);
+	assert.equal(neighborFile(triage.entries, "missing.ts", 1, true), undefined);
+
+	assert.equal(searchChangedFiles(triage.entries, "").length, 4);
+	assert.deepEqual(
+		searchChangedFiles(triage.entries, "lock").map((entry) => entry.file.name),
+		["package-lock.json"],
+	);
+	assert.deepEqual(
+		searchChangedFiles(triage.entries, "src/b").map((entry) => entry.file.name),
+		["src/b.ts"],
+	);
+	assert.deepEqual(searchChangedFiles(triage.entries, "nothing-like-this"), []);
+});
+
+it("labels every file status", () => {
+	for (const status of ["added", "modified", "deleted", "renamed", "copied"] as const) {
+		assert.ok(FILE_STATUS_LABEL[status].length > 0);
+		assert.equal(FILE_STATUS_LETTER[status].length, 1);
+	}
+});

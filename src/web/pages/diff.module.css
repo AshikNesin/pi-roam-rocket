@@ -1,0 +1,509 @@
+/* A thread's Diff tab: grouped file navigator beside one selected file's diff, or one at a time in a narrow pane. */
+
+.view {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+	container-type: inline-size;
+	background: var(--bg);
+	color: var(--fg);
+}
+
+.layout {
+	display: grid;
+	flex: 1;
+	grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr);
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+/* The navigator */
+
+.nav {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+	overflow: hidden;
+	border-inline-end: 1px solid var(--line);
+	background: color-mix(in oklab, var(--fill) 55%, var(--bg));
+}
+
+.navHead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0.5rem 0.625rem;
+	border-block-end: 1px solid var(--line);
+	color: var(--muted);
+	font-size: 0.75rem;
+}
+
+.viewedCount {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jump {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0.1875rem 0.45rem;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--card);
+	color: var(--muted);
+	font-size: 0.75rem;
+}
+
+.jump:hover {
+	border-color: var(--ring);
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.jump kbd {
+	color: var(--faint);
+	font: inherit;
+	font-size: 0.6875rem;
+}
+
+.navScroll {
+	flex: 1;
+	min-block-size: 0;
+	padding: 0.375rem;
+	overflow-x: hidden;
+	overflow-y: auto;
+}
+
+.group + .group {
+	margin-block-start: 0.375rem;
+}
+
+.groupHead {
+	display: flex;
+	align-items: baseline;
+	gap: 0.375rem;
+	padding: 0.3rem 0.375rem 0.2rem;
+	color: var(--faint);
+	font-size: 0.75rem;
+}
+
+.folder {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--muted);
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.groupCounts,
+.rowCounts {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 0.3rem;
+	font-size: 0.6875rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.added {
+	color: var(--success);
+}
+
+.removed {
+	color: var(--danger);
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	inline-size: 100%;
+	min-inline-size: 0;
+	padding: 0.3rem 0.375rem;
+	border-radius: 6px;
+	color: var(--fg);
+	font-size: 0.8125rem;
+	text-align: start;
+}
+
+.row:hover {
+	background: var(--hover);
+}
+
+.rowSelected,
+.rowSelected:hover {
+	background: var(--active);
+}
+
+.rowMuted {
+	opacity: 0.62;
+}
+
+.rowMuted:hover {
+	opacity: 0.85;
+}
+
+.rowName {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rowViewed .rowName {
+	color: var(--muted);
+}
+
+.rowCheck {
+	flex: none;
+	inline-size: 0.8rem;
+	block-size: 0.8rem;
+	color: var(--success);
+}
+
+.badge {
+	--status: var(--muted);
+
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	inline-size: 1rem;
+	block-size: 1rem;
+	border-radius: 4px;
+	background: color-mix(in oklab, var(--status) 14%, transparent);
+	color: var(--status);
+	font-size: 0.625rem;
+	font-weight: 600;
+	line-height: 1;
+}
+
+.badge[data-status="added"] {
+	--status: var(--success);
+}
+
+.badge[data-status="modified"] {
+	--status: var(--info);
+}
+
+.badge[data-status="deleted"] {
+	--status: var(--danger);
+}
+
+.badge[data-status="renamed"],
+.badge[data-status="copied"] {
+	--status: var(--merged);
+}
+
+.mutedTag {
+	flex: none;
+	padding: 0 0.25rem;
+	border-radius: 4px;
+	background: var(--fill);
+	color: var(--faint);
+	font-size: 0.625rem;
+}
+
+.skip {
+	margin-block-start: 0.5rem;
+	padding-block-start: 0.375rem;
+	border-block-start: 1px solid var(--line);
+}
+
+.skipToggle {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	inline-size: 100%;
+	padding: 0.3rem 0.375rem;
+	border-radius: 6px;
+	color: var(--muted);
+	font-size: 0.75rem;
+	font-weight: 500;
+	text-align: start;
+}
+
+.skipToggle:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.skipChevron {
+	flex: none;
+	inline-size: 0.75rem;
+	block-size: 0.75rem;
+	transition: rotate 0.15s ease;
+}
+
+.skipToggle[aria-expanded="false"] .skipChevron {
+	rotate: -90deg;
+}
+
+.skipList {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin-block-start: 0.125rem;
+}
+
+/* The selected file */
+
+.detail {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+	background: var(--bg);
+}
+
+.detailHead {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 2;
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem 0.5rem;
+	padding: 0.5rem 0.75rem;
+	border-block-end: 1px solid var(--line);
+	background: var(--bg);
+}
+
+.back {
+	display: none;
+	flex: none;
+	place-items: center;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+	border-radius: 6px;
+	color: var(--muted);
+}
+
+.back:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.fileInfo {
+	display: flex;
+	flex: 1 1 12rem;
+	flex-direction: column;
+	gap: 0.1rem;
+	min-inline-size: 0;
+}
+
+.fileLine {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-inline-size: 0;
+}
+
+.filePath {
+	margin: 0;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+.fileMeta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.125rem 0.5rem;
+	color: var(--muted);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.oldName {
+	color: var(--faint);
+	overflow-wrap: anywhere;
+}
+
+.actions {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+.iconBtn {
+	display: grid;
+	place-items: center;
+	inline-size: 1.625rem;
+	block-size: 1.625rem;
+	border-radius: 6px;
+	color: var(--muted);
+}
+
+.iconBtn:hover:not(:disabled) {
+	background: var(--hover);
+	color: var(--fg);
+}
+
+.iconBtn:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+.viewedBtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0.1875rem 0.5rem;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	color: var(--muted);
+	font-size: 0.75rem;
+}
+
+.viewedBtn:hover {
+	border-color: var(--ring);
+	color: var(--fg);
+}
+
+.viewedBtn[aria-pressed="true"] {
+	border-color: color-mix(in oklab, var(--success) 35%, var(--line));
+	background: color-mix(in oklab, var(--success) 10%, transparent);
+	color: var(--fg);
+}
+
+.viewedBtn svg {
+	inline-size: 0.75rem;
+	block-size: 0.75rem;
+	color: var(--success);
+}
+
+.include {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	color: var(--muted);
+	font-size: 0.75rem;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.include input {
+	margin: 0;
+	accent-color: var(--fg);
+}
+
+.scroll {
+	flex: 1;
+	min-block-size: 0;
+	padding: 0.75rem clamp(0.75rem, 2vw, 1.5rem) 1.5rem;
+	overflow-x: hidden;
+	overflow-y: auto;
+}
+
+.reading {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	inline-size: 100%;
+	max-inline-size: 60rem;
+	min-inline-size: 0;
+	margin-inline: auto;
+}
+
+.notice {
+	margin: 0;
+	padding: 0.5rem 0.75rem;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--fill);
+	color: var(--muted);
+	font-size: 0.8125rem;
+	overflow-wrap: anywhere;
+}
+
+.notice code {
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+}
+
+.file {
+	display: block;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	overflow: hidden;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--card);
+}
+
+/* The file finder rides on the command palette's shell, with its own option content. */
+
+.finderOption {
+	min-inline-size: 0;
+}
+
+.finderName {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Focus rings, as quiet as the rest of Rocket. */
+
+.row:focus-visible,
+.jump:focus-visible,
+.skipToggle:focus-visible,
+.back:focus-visible,
+.iconBtn:focus-visible,
+.viewedBtn:focus-visible,
+.include input:focus-visible,
+.finderOption:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+/*
+ * A narrow pane (the side pane, or a phone) shows one of the two: the selected file with a Back to files button, or
+ * the file list. A wide pane shows both side by side.
+ */
+@container (inline-size < 42rem) {
+	.layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.nav {
+		border-inline-end: 0;
+	}
+
+	.view[data-rocket-diff-show="diff"] .nav {
+		display: none;
+	}
+
+	.view[data-rocket-diff-show="list"] .detail {
+		display: none;
+	}
+
+	.back {
+		display: grid;
+	}
+
+	.detailHead {
+		position: static;
+	}
+}
