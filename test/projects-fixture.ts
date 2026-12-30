@@ -115,6 +115,43 @@ export async function openRocket(viewport = DESKTOP) {
 			await writeFile(join(folder, "src/login.test.ts"), 'it("trims", () => login(" a ") === "a");\n');
 			return folder;
 		},
+		/** A git repository with source, tests, config, docs and noisy files changed since its first commit. */
+		async reviewRepository(): Promise<string> {
+			const folder = join(scratch, `review-${Date.now()}`);
+			const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "pipe" });
+			await mkdir(join(folder, "src"), { recursive: true });
+			await mkdir(join(folder, "test"), { recursive: true });
+			await mkdir(join(folder, "docs"), { recursive: true });
+			await mkdir(join(folder, "assets"), { recursive: true });
+			git("init", "-q");
+			await writeFile(join(folder, "src/app.ts"), "a\nb\nc\nd\ne\n");
+			await writeFile(join(folder, "src/old.ts"), "one\ntwo\nthree\nfour\nfive\n");
+			await writeFile(join(folder, "test/app.test.ts"), "it('works', () => 1);\n");
+			await writeFile(join(folder, "tsconfig.json"), '{"strict":false}\n');
+			await writeFile(join(folder, "README.md"), "# Shop\n\nOld words.\n");
+			await writeFile(join(folder, "docs/guide.md"), "# Guide\n\nOld guide.\n");
+			await writeFile(join(folder, "package-lock.json"), '{"lockfileVersion":3}\n');
+			await writeFile(join(folder, "assets/logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 1, 2]));
+			git("add", "-A");
+			git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first");
+			await writeFile(join(folder, "src/app.ts"), "a\nB\nC\nd\ne\nf\ng\n");
+			git("mv", "src/old.ts", "src/moved.ts");
+			await writeFile(join(folder, "src/moved.ts"), "one\nTWO\nthree\nfour\nfive\n");
+			await writeFile(join(folder, "src/feature.ts"), "export const feature = true;\n");
+			await writeFile(join(folder, "test/app.test.ts"), "it('works', () => 2);\nit('adds', () => 2);\n");
+			await writeFile(join(folder, "tsconfig.json"), '{"strict":true}\n');
+			await writeFile(join(folder, "README.md"), "# Shop\n\nNew words.\n");
+			await writeFile(join(folder, "docs/guide.md"), "# Guide\n\nNew guide.\nMore.\n");
+			await writeFile(join(folder, "package-lock.json"), '{"lockfileVersion":3,"packages":{"a":1,"b":2}}\n');
+			await writeFile(join(folder, "assets/logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 9, 8]));
+			await mkdir(join(folder, "src/__snapshots__"), { recursive: true });
+			await writeFile(join(folder, "src/__snapshots__/app.test.ts.snap"), "snapshot\n");
+			await mkdir(join(folder, "dist"), { recursive: true });
+			await writeFile(join(folder, "dist/bundle.js"), "bundle();\nmore();\n");
+			await writeFile(join(folder, "src/app.min.js"), "console.log(1);\n");
+			await writeFile(join(folder, "src/app.js.map"), '{"version":3}\n');
+			return folder;
+		},
 		async close() {
 			await page.close(context);
 			await cleanFixtures(fixtures);

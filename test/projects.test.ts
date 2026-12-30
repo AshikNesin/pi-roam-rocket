@@ -281,8 +281,21 @@ it("runs a thread, keeps its changes in its own copy, wakes the coordinator, and
 	);
 	const drawn = (await edit(space, ThreadKind, thread.id, (_now, read, ctx) => read.diff({}, ctx))) as {
 		name: string;
+		html: string;
+		status: string;
+		additions: number;
+		deletions: number;
+		binary: boolean;
 	}[];
-	assert.deepEqual(drawn.map((file) => file.name).sort(), ["a.txt", "new.txt"]);
+	assert.deepEqual(
+		drawn
+			.map(({ html, ...rest }) => ({ ...rest, rendered: html.includes("data-diff") }))
+			.sort((a, b) => a.name.localeCompare(b.name)),
+		[
+			{ name: "a.txt", status: "modified", additions: 1, deletions: 1, binary: false, rendered: true },
+			{ name: "new.txt", status: "added", additions: 1, deletions: 0, binary: false, rendered: true },
+		],
+	);
 
 	const offered = await until(
 		"suggestions",

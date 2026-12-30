@@ -88,8 +88,26 @@ export const GitHubCheck = obj({ name: str(), state: str(), url: str() });
 /** One of the pull request's checks (see `GitHubCheck`). */
 export type GitHubCheck = Static<typeof GitHubCheck>;
 
-/** One changed file of a pull request, or of a thread's copy: its name and its diff as HTML for a shadow root (styles included, no script). */
-export const FileDiff = obj({ name: str(), html: str() });
+/** How a changed file changed: added, modified, deleted, renamed or copied. */
+export const FileStatus = oneOf("added", "modified", "deleted", "renamed", "copied");
+/** How a changed file changed (see `FileStatus`). */
+export type FileStatus = Static<typeof FileStatus>;
+
+/**
+ * One changed file of a pull request, or of a thread's copy: its name, its diff as HTML for a shadow root (styles
+ * included, no script), and the metadata a reviewer needs to triage it without reading every line.
+ */
+export const FileDiff = obj({
+	name: str(),
+	html: str(),
+	status: FileStatus,
+	/** The path before a rename or copy. */
+	oldName: opt(str()),
+	additions: int({ min: 0 }),
+	deletions: int({ min: 0 }),
+	/** Whether the patch marks the file as binary (its contents are not shown in the diff). */
+	binary: bool(),
+});
 /** One changed file's drawn diff (see `FileDiff`). */
 export type FileDiff = Static<typeof FileDiff>;
 

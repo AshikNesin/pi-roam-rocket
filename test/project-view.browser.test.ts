@@ -418,6 +418,332 @@ it("renames, pins and hides from its head, groups its threads, and fits a phone"
 	assert.equal(browser.errors.join("\n"), "");
 });
 
+it(
+	"reviews a thread's diff file by file: grouped, ranked, muted, searched, viewed and on a phone",
+	{ skip: BROWSER_SKIP, timeout: 60_000 },
+	async () => {
+		const { browser } = rocket;
+		const folder = await rocket.reviewRepository();
+		const space = await rocket.project("Review", {
+			icon: "orbit",
+			color: "blue",
+			repositories: ["acme/shop"],
+			threadModel: await rocket.model("Review hand", [
+				reports({ summary: "Refactored login and refreshed the docs.", folder }),
+				"Reported.",
+			]),
+		});
+		const thread = await rocket.thread(
+			space,
+			{ title: "Refactor login and refresh docs", brief: "Refactor login and refresh docs." },
+			{ status: "done" },
+		);
+		await rocket.open(`space/${space}`);
+		await browser.click(`[data-rocket-thread="${thread}"]`);
+		await browser.click("[data-rocket-thread-diff]");
+		await browser.wait(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiff === "13"`);
+		const selected = () =>
+			browser.evaluate<string>(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffSelected ?? ""`);
+		const rows = () =>
+			browser.evaluate<string>(
+				`[...document.querySelectorAll("[data-rocket-diff-file]")].map((one) => one.dataset.rocketDiffFile).join("|")`,
+			);
+		const press = async (key: string, code: string, virtualKeyCode: number, modifiers = 0) => {
+			await browser.call("Input.dispatchKeyEvent", {
+				type: "keyDown",
+				key,
+				code,
+				modifiers,
+				windowsVirtualKeyCode: virtualKeyCode,
+			});
+			await browser.call("Input.dispatchKeyEvent", {
+				type: "keyUp",
+				key,
+				code,
+				modifiers,
+				windowsVirtualKeyCode: virtualKeyCode,
+			});
+		};
+
+		// The first important file opens by default, and only its shadow root is rendered.
+		assert.equal(await selected(), "src/app.ts");
+		await says("[data-rocket-diff-path]", "src/app.ts");
+		await says("[data-rocket-diff-status-text]", "Modified");
+		assert.equal(
+			await browser.evaluate(
+				`(() => { const hosts = document.querySelectorAll("[data-rocket-diff-file-view]"); return hosts.length === 1 && hosts[0].dataset.rocketDiffFileView === "src/app.ts" && hosts[0].shadowRoot?.querySelector("[data-diff]") !== null; })()`,
+			),
+			true,
+			"one selected file is rendered",
+		);
+		await shot("diff-desktop-dark");
+
+		// The side pane is narrow: the file shows first with a Back to files control, then the list.
+		await shows("[data-rocket-diff-detail]");
+		await shows("[data-rocket-diff-back]");
+		await browser.wait(`document.querySelector("[data-rocket-diff-nav]").getClientRects().length === 0`);
+		await browser.click("[data-rocket-diff-back]");
+		await shows("[data-rocket-diff-nav]");
+		await browser.wait(`document.querySelector("[data-rocket-diff-detail]").getClientRects().length === 0`);
+
+		// Folders group important files, in importance order; the skip group is collapsed and dimmed when shown.
+		assert.deepEqual(
+			await browser.evaluate(
+				`[...document.querySelectorAll("[data-rocket-diff-group]")].map((one) => one.dataset.rocketDiffGroup)`,
+			),
+			["src", "test", "/", "docs"],
+		);
+		assert.equal(
+			await rows(),
+			"src/app.ts|src/moved.ts|src/feature.ts|test/app.test.ts|tsconfig.json|README.md|docs/guide.md",
+		);
+		await says('[data-rocket-diff-group="src"]', "3");
+		await says('[data-rocket-diff-group="src"]', "+6");
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-diff-skip-toggle]')?.getAttribute("aria-expanded")`,
+			),
+			"false",
+		);
+		await says("[data-rocket-diff-skip-toggle]", "Probably skip (6)");
+		assert.equal(await browser.evaluate(`document.querySelectorAll('[data-rocket-diff-muted="true"]').length`), 0);
+
+		// Picking a file on narrow shows it; expanding the pane gives a two-column navigator and reader.
+		await browser.click('[data-rocket-diff-file="src/feature.ts"]');
+		await says("[data-rocket-diff-path]", "src/feature.ts");
+		await browser.click("[data-rocket-thread-expand]");
+		await shows("[data-rocket-diff-nav]");
+		await shows("[data-rocket-diff-detail]");
+		const split = await browser.evaluate<{
+			navRight: number;
+			detailLeft: number;
+			nav: number;
+			detail: number;
+		}>(`(() => {
+		const nav = document.querySelector("[data-rocket-diff-nav]").getBoundingClientRect();
+		const detail = document.querySelector("[data-rocket-diff-detail]").getBoundingClientRect();
+		return { navRight: nav.right, detailLeft: detail.left, nav: nav.width, detail: detail.width };
+	})()`);
+		assert.ok(split.nav > 150 && split.detail > 250, "both columns have room");
+		assert.ok(split.navRight <= split.detailLeft + 1, "the navigator sits beside the diff");
+		assert.equal(await selected(), "src/feature.ts", "selection stays across layout changes");
+
+		await browser.click("[data-rocket-diff-skip-toggle]");
+		await browser.wait(`document.querySelectorAll('[data-rocket-diff-muted="true"]').length === 6`);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-diff-skip-toggle]').getAttribute("aria-expanded")`,
+			),
+			"true",
+		);
+		const muted = await browser.evaluate<string[]>(
+			`[...document.querySelectorAll('[data-rocket-diff-muted="true"]')].map((one) => one.dataset.rocketDiffFile)`,
+		);
+		assert.deepEqual([...muted].sort(), [
+			"assets/logo.png",
+			"dist/bundle.js",
+			"package-lock.json",
+			"src/__snapshots__/app.test.ts.snap",
+			"src/app.js.map",
+			"src/app.min.js",
+		]);
+		assert.ok(
+			await browser.evaluate(
+				`parseFloat(getComputedStyle(document.querySelector('[data-rocket-diff-muted="true"]')).opacity) < 1`,
+			),
+			"muted files are dimmed",
+		);
+		const firstMuted = muted[0]!;
+		// Muted files stay openable, not hidden forever.
+		await browser.click('[data-rocket-diff-file="package-lock.json"]');
+		await says("[data-rocket-diff-path]", "package-lock.json");
+
+		// Previous/next skip muted files by default, and include them when asked.
+		await browser.click('[data-rocket-diff-file="README.md"]');
+		await browser.wait(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffSelected === "README.md"`);
+		assert.equal(await browser.evaluate(`document.querySelector("[data-rocket-diff-next]").disabled`), true);
+		assert.equal(await browser.evaluate(`document.querySelector("[data-rocket-diff-prev]").disabled`), false);
+		await browser.click("[data-rocket-diff-include-skipped]");
+		await browser.wait(`document.querySelector("[data-rocket-diff-include-skipped]").checked === true`);
+		await browser.wait(`document.querySelector("[data-rocket-diff-next]").disabled === false`);
+		await browser.click("[data-rocket-diff-next]");
+		await browser.wait(
+			`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffSelected === ${JSON.stringify(firstMuted)}`,
+		);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-diff-file="' + ${JSON.stringify(firstMuted)} + '"]')?.dataset.rocketDiffMuted`,
+			),
+			"true",
+		);
+		await browser.click("[data-rocket-diff-include-skipped]");
+		await browser.wait(`document.querySelector("[data-rocket-diff-include-skipped]").checked === false`);
+		await browser.click("[data-rocket-diff-prev]");
+		await browser.wait(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffSelected === "README.md"`);
+		await browser.click('[data-rocket-diff-file="src/app.ts"]');
+		await browser.wait(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffSelected === "src/app.ts"`);
+		await browser.click('[data-rocket-diff-file="src/app.ts"]');
+		await press("ArrowDown", "ArrowDown", 40, 1);
+		await browser.wait(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffSelected === "src/moved.ts"`);
+		await press("ArrowUp", "ArrowUp", 38, 1);
+		await browser.wait(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffSelected === "src/app.ts"`);
+
+		// Viewed marks persist on this device and show in the count and navigator.
+		await says("[data-rocket-diff-viewed-count]", "0 of 13 viewed");
+		await browser.click("[data-rocket-diff-viewed-toggle]");
+		await browser.wait(
+			`document.querySelector("[data-rocket-diff-viewed-toggle]")?.getAttribute("aria-pressed") === "true"`,
+		);
+		await says("[data-rocket-diff-viewed-count]", "1 of 13 viewed");
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-diff-file="src/app.ts"]').dataset.rocketDiffViewed`,
+			),
+			"true",
+		);
+		await browser.reload();
+		await browser.wait(`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiff === "13"`);
+		await says("[data-rocket-diff-viewed-count]", "1 of 13 viewed");
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-rocket-diff-file="src/app.ts"]').dataset.rocketDiffViewed`,
+			),
+			"true",
+		);
+
+		// A refresh keeps the selected file while it still exists.
+		await browser.click("[data-rocket-thread-expand]");
+		await shows("[data-rocket-diff-nav]");
+		await shows("[data-rocket-diff-detail]");
+		await browser.click('[data-rocket-diff-file="src/feature.ts"]');
+		await says("[data-rocket-diff-path]", "src/feature.ts");
+		const before = await browser.evaluate<string>(
+			`document.querySelector("[data-rocket-diff]").dataset.rocketDiffAsked`,
+		);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		await rocket.server.host.root(async (ctx) => {
+			const ref = await ctx.get(ThreadKind.contract, { workspace: space, thing: thread as ThreadId });
+			await withTicks(ref, "ops")!.set({ doing: "Refreshing the diff" }, ctx);
+			ref.release();
+		}, context);
+		await browser.wait(
+			`document.querySelector("[data-rocket-diff]")?.dataset.rocketDiffAsked !== ${JSON.stringify(before)}`,
+		);
+		await says("[data-rocket-diff-path]", "src/feature.ts");
+		assert.equal(await selected(), "src/feature.ts");
+
+		// Ctrl/Cmd+O opens the local file finder: filter, arrow keys, Enter, Escape, focus trap and focus return.
+		await browser.click('[data-rocket-diff-file="src/app.ts"]');
+		await press("o", "KeyO", 79, 2);
+		await shows("[data-rocket-diff-finder]");
+		await browser.wait(`document.activeElement?.hasAttribute("data-rocket-diff-finder-input") === true`);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector("[data-rocket-diff-finder]").getAttribute("role") === "dialog" && document.querySelector("[data-rocket-diff-finder]").getAttribute("aria-modal") === "true"`,
+			),
+			true,
+		);
+		await press("Tab", "Tab", 9);
+		assert.equal(
+			await browser.evaluate(`document.querySelector("[data-rocket-diff-finder]").contains(document.activeElement)`),
+			true,
+			"Tab stays inside the finder",
+		);
+		await browser.type("[data-rocket-diff-finder-input]", "src/");
+		await browser.wait(`document.querySelectorAll("[data-rocket-diff-finder-option]").length > 2`);
+		const firstOption = await browser.evaluate<string>(
+			`document.querySelector('[data-rocket-diff-finder-option][aria-selected="true"]')?.dataset.rocketDiffFinderOption ?? ""`,
+		);
+		assert.ok(firstOption.startsWith("src/"), "filtered to src files");
+		await press("ArrowDown", "ArrowDown", 40);
+		await browser.wait(
+			`document.querySelector('[data-rocket-diff-finder-option][aria-selected="true"]')?.dataset.rocketDiffFinderOption !== ${JSON.stringify(firstOption)}`,
+		);
+		await press("ArrowUp", "ArrowUp", 38);
+		await browser.wait(
+			`document.querySelector('[data-rocket-diff-finder-option][aria-selected="true"]')?.dataset.rocketDiffFinderOption === ${JSON.stringify(firstOption)}`,
+		);
+		await browser.escape();
+		await gone("[data-rocket-diff-finder]");
+		assert.equal(
+			await browser.evaluate(`document.activeElement?.dataset.rocketDiffFile`),
+			"src/app.ts",
+			"Escape returns focus to the file row",
+		);
+		// The Jump to file button opens it too; Enter chooses, and muted files are findable.
+		await browser.click("[data-rocket-diff-jump]");
+		await shows("[data-rocket-diff-finder]");
+		await browser.type("[data-rocket-diff-finder-input]", "feature");
+		await browser.wait(`document.querySelectorAll("[data-rocket-diff-finder-option]").length === 1`);
+		await browser.enter();
+		await gone("[data-rocket-diff-finder]");
+		await says("[data-rocket-diff-path]", "src/feature.ts");
+		assert.equal(await browser.evaluate(`document.activeElement?.hasAttribute("data-rocket-diff-jump")`), true);
+		await browser.click("[data-rocket-diff-jump]");
+		await shows("[data-rocket-diff-finder]");
+		await browser.type("[data-rocket-diff-finder-input]", "logo");
+		await browser.wait(
+			`document.querySelector("[data-rocket-diff-finder-option]")?.dataset.rocketDiffFinderOption === "assets/logo.png"`,
+		);
+		await browser.enter();
+		await gone("[data-rocket-diff-finder]");
+		await says("[data-rocket-diff-path]", "assets/logo.png");
+		await says("[data-rocket-diff-binary]", "Binary file");
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector("[data-rocket-diff-skip-toggle]").getAttribute("aria-expanded")`,
+			),
+			"true",
+			"choosing a muted file opens the skip group",
+		);
+
+		// Light and dark, wide and phone, with no horizontal overflow.
+		const fits = () => browser.evaluate("document.documentElement.scrollWidth <= innerWidth");
+		await theme("light");
+		assert.equal(await fits(), true);
+		await shot("diff-wide-light");
+		await theme("dark");
+		assert.equal(await fits(), true);
+		await browser.size(PHONE);
+		await shows("[data-rocket-diff-detail]");
+		await shows("[data-rocket-diff-back]");
+		assert.equal(await fits(), true);
+		await shot("diff-phone-dark");
+		await browser.click("[data-rocket-diff-back]");
+		await shows("[data-rocket-diff-nav]");
+		assert.equal(await fits(), true);
+		await browser.click('[data-rocket-diff-file="src/feature.ts"]');
+		await says("[data-rocket-diff-path]", "src/feature.ts");
+		assert.equal(await fits(), true);
+		await theme("light");
+		await shot("diff-phone-light");
+		await theme("dark");
+		await browser.size(DESKTOP);
+		assert.equal(browser.errors.join("\n"), "");
+	},
+);
+
+it("says when a thread's diff has no files to show", { skip: BROWSER_SKIP, timeout: 60_000 }, async () => {
+	const { browser } = rocket;
+	const space = await rocket.project("No diff", { color: "gray" });
+	const thread = await rocket.thread(
+		space,
+		{ title: "Nothing changed", brief: "Nothing changed." },
+		{
+			status: "done",
+			report: "Nothing.",
+			changes: { files: 1, added: 1, removed: 0 },
+			pr: "https://github.com/acme/shop/pull/7",
+		},
+	);
+	await rocket.open(`space/${space}`);
+	await browser.click(`[data-rocket-thread="${thread}"]`);
+	await browser.click("[data-rocket-thread-diff]");
+	await says("[data-rocket-thread-open]", "The pull request changes nothing yet.");
+	assert.equal(await browser.evaluate(`document.querySelector("[data-rocket-diff]")`), null);
+	assert.equal(browser.errors.join("\n"), "");
+});
+
 const PULL = "https://github.com/acme/shop/pull/7";
 const CHECKED = [{ what: "Names with spaces log in.", how: "npm test -- login", saw: "48 passed" }];
 const handsOver = (args: object) =>

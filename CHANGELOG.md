@@ -1,3 +1,31 @@
+## [2.46.0]
+
+- **A thread's Diff tab is now a file-first review.** Changed files are grouped by folder and ranked by importance:
+  application/source code first, then tests, configuration and docs; within a class, more changed lines come first, with
+  deterministic path tie-breaks. A collapsed, dimmed **Probably skip (N)** group holds lockfiles, generated/vendored/build
+  output, minified files and source maps, snapshots and binary files/assets — they sort last but stay in the navigator,
+  can be shown and opened, and are never hidden for good. One selected file's diff is rendered at a time (the selected
+  file's shadow root only, with the `@pierre/diffs` per-file header suppressed in favour of a clear header with full
+  path, status, +/− and rename/copy origin). A wide pane shows the navigator beside the diff; a narrow pane or phone
+  shows one at a time with **Back to files**. Previous/next buttons and Alt+↑/Alt+↓ skip muted files unless **Include
+  skipped** is ticked; **Jump to file** (⌘O / Ctrl+O, or the button) opens an accessible filterable dialog with arrow
+  keys, Enter, Escape, focus trap and focus return; **Viewed** toggles persist per thread revision in localStorage and
+  show as "N of M viewed". Selection survives diff refreshes while the file exists, and the first important file is
+  selected by default. Quick rename/copy or binary files get a clear note, and empty diffs keep their clear message.
+- **Additive diff metadata:** `FileDiff` (contract, `scripts/draw-diff.mjs`, `src/server/draw-diff.ts`) keeps `name` and
+  `html` and adds `status` (`added`/`modified`/`deleted`/`renamed`/`copied`), optional `oldName`, `additions`,
+  `deletions` and `binary`, with the existing 200-file cap kept. `@pierre/diffs` supplies the status and line counts;
+  copy headers and binary markers are read conservatively from the raw patch sections.
+- **Domain triage module:** `src/domain/changed-files.ts` holds the pure grouping, counts, ranking, muting reasons,
+  search and neighbour logic with documented heuristics.
+- Tests: unit coverage of grouping/counting, importance order and tie-breaks, every muting rule (lockfiles, build/
+  vendored/generated output, minified/map files, snapshots, binary flag/assets), neighbour skipping and search; server
+  coverage of all diff statuses, rename/copy old paths, binary metadata and line counts; browser coverage of the Diff
+  tab's grouped navigator, importance order, collapsed/dimmed skip group, single-file rendering, selection, previous/next
+  skipping muted files (including with **Include skipped**), ⌘O/Ctrl+O file finder (filter, arrows, Enter, Escape, focus
+  trap and return), viewed persistence/count, refresh selection, empty state, light/dark, wide/phone layout and no
+  horizontal overflow.
+
 ## [2.45.1]
 
 - **Settings → GitHub: Connect GitHub App now opens GitHub's Create GitHub App page.** Pi Roam's page CSP sets

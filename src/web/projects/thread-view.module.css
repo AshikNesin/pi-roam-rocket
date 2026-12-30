@@ -123,8 +123,15 @@
 	display: flex;
 	flex: 1;
 	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
 }
 
 .diff[hidden] {
 	display: none;
+}
+
+/* The Diff tab manages its own navigator/detail scrolling; the pane itself does not scroll behind it. */
+.thread .diffBody {
+	overflow: hidden;
 }
