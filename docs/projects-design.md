@@ -201,6 +201,11 @@ Two panes, plus the sidebar:
 └─────────────────────────────────────────────┘└────────────────────────────────┘
 ```
 
+The divider between the chat and the right pane can be dragged (mouse, touch or pen), or moved from the keyboard
+when focused (Left/Right, Shift for a larger step, Home/End for min/max), to resize the pane between 18rem and 65% of
+the page while keeping the chat at least 20rem; the width is kept on the device and double-clicking the divider resets
+it to 26rem. Narrow layouts cover the chat instead and do not show the divider or apply the stored width.
+
 **Middle: the coordinator.** This is the project's conversation (the Pi Roam session, restyled like the task chat
 was). Three extras sit inside it:
 

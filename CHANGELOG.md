@@ -1,3 +1,19 @@
+## [2.49.0]
+
+- **The project page's threads and context pane is resizable.** In side-by-side mode, drag the divider between the
+  chat and the pane (mouse, touch or pen) to give either side more room; a wider invisible hit area and a quiet
+  hover/focus/drag affordance make the hairline easy to grab. The pane starts at 26rem, stays between 18rem and 65%
+  of the page while the chat keeps at least 20rem, clamps when the window resizes, and remembers its chosen width on
+  this device. Double-click the divider to reset it to 26rem; focused, it is an accessible vertical separator
+  (`role="separator"`, labelled, `aria-controls` the pane, live `aria-valuenow/min/max` and `aria-valuetext`)
+  where Left/Right move the divider by 1rem (Shift 4rem) and Home/End jump to the minimum/maximum. Dragging shows an
+  overlay and disables text selection so diffs, shadow roots and iframes cannot steal the pointer. Narrow and
+  full-width thread (wide) views are unchanged and never show the divider or apply the stored width.
+- Tests: browser coverage drags the divider and checks live pane/chat widths, ARIA updates, the drag overlay and
+  restored body cursor/selection, clamping at both bounds, keyboard arrows/Shift/Home/End, double-click reset,
+  persistence and out-of-range clamping after reload, pane hide/show, wide thread mode, phone layout, window resize,
+  light/dark themes and no horizontal overflow.
+
 ## [2.48.0]
 
 - **Rocket enforces visual proof for UI pull requests.** On the pull-request workflow, a thread's report is now refused

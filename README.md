@@ -40,6 +40,11 @@ still there to show and open when you want them. Previous/next buttons (Alt+↑/
 marks and the "N of M viewed" count are kept on this device. On a narrow pane or phone, **Back to files** returns to
 the list.
 
+The divider between the project's chat and its threads pane can be dragged to resize the pane; its width is kept on
+this device and clamps so both sides stay readable (double-click the divider to reset it to 26rem). Focused with the
+keyboard, Left/Right move it (Shift for a larger step) and Home/End jump to the minimum/maximum. On narrow screens the
+pane covers the chat instead and the divider is not shown.
+
 <table>
   <tr>
     <td width="50%"><b>The chat and its threads</b><br><br><img src="docs/screenshots/project-chat.webp" alt="A project: the chat with its coordinator, and its threads beside it"></td>
