@@ -1,3 +1,23 @@
+## [2.48.0]
+
+- **Rocket enforces visual proof for UI pull requests.** On the pull-request workflow, a thread's report is now refused
+  when the pull request touches visible UI (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`, `.scss`, `.sass`, `.less`
+  and Astro outside docs, screenshots, tests, snapshots, generated/vendored/build output and minified files) and its
+  description has no visual media (Markdown images, HTML `<img>`/`<video>`/`<source>`, video links, GitHub user
+  attachments/images or uploaded assets such as `uploads.sh`). The actionable refusal names the UI files, asks for
+  before/after screenshots (and a short video/recording when interaction or motion matters) plus what changed and how
+  it was checked, gives a `gh pr edit <url> --body-file ... --attach ...` command and the `uploads.sh` fallback, and
+  accepts the next report once media is added. Non-UI pull requests are not refused; if GitHub/`gh` cannot be read or
+  `ROCKET_OFFLINE=1`, the check fails open. The reviewer role and server verdict validation also fail a UI pull request
+  whose description lacks visual proof or omits what changed/how checked. The documented UI-file and media-detection
+  heuristics live in the pure domain module `src/domain/pr-visual.ts`; `prDetails` in `src/server/github.ts` reads
+  `body,files,url` with in-flight deduplication and the existing `gh` timeout/privacy settings. Existing `gh` 2.108+
+  `--attach` commands in the prompts and docs were verified working.
+- Tests: unit coverage of the UI-file heuristic (source UI vs backend/docs/tests/generated/lockfiles/screenshots) and
+  media detection (Markdown/HTML images, video, GitHub attachments/uploads vs words, repository URLs and code examples);
+  server coverage of UI refusal then acceptance after adding an attachment URL, non-UI plain-description acceptance,
+  and offline/`gh`-unavailable/details-unreadable fail-open; prompt coverage of reviewer wording.
+
 ## [2.47.0]
 
 - **Visual pull request descriptions are the standard for Rocket's threads and contributors.** Every thread is told its

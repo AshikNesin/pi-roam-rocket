@@ -66,6 +66,11 @@ single thread.
 | **Reviewed** | A second agent also reviews the pull request, for up to three rounds, and the thread shows what it checked. You merge. |
 | **YOLO** | The same as Reviewed, then merged by itself once the checks and the review pass. |
 
+On pull-request workflows, Rocket checks the pull request before accepting a thread's report: a change touching visible
+UI must show visual proof in its description (before/after screenshots, and a short video when interaction or motion
+matters), and a reviewer fails a UI pull request without it. Backend-only changes are not blocked, and the check fails
+open if GitHub cannot be read.
+
 ### What a project knows
 
 - **Instructions:** what every thread of the project is told. **Settings → General** has global instructions too, for

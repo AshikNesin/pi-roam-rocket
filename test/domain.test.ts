@@ -32,6 +32,7 @@ import {
 	webhookSignature,
 } from "../src/domain/github.ts";
 import { cpuPercentBetween, formatFreeBytes, hostStatusText, memoryUse } from "../src/domain/host.ts";
+import { hasVisualMedia, isUiChange, uiChangedFiles, visualMediaIn } from "../src/domain/pr-visual.ts";
 import { rank } from "../src/domain/rank.ts";
 import { repositoryOf } from "../src/domain/readable.ts";
 import { dueAutomations, inWords, nextRun, upcomingOf } from "../src/domain/schedule.ts";
@@ -62,7 +63,7 @@ import {
 } from "../src/domain/update.ts";
 import { plain } from "../src/domain/words.ts";
 import { checksOf, parsePr, sameCommit } from "../src/server/github.ts";
-import { THREAD_ROLE, threadOpening } from "../src/server/project-prompts.ts";
+import { REVIEWER_ROLE, THREAD_ROLE, threadOpening } from "../src/server/project-prompts.ts";
 import { rocketRoute } from "../src/web/route.ts";
 
 const PR = "https://github.com/acme/shop/pull/7";
@@ -1024,6 +1025,96 @@ it("labels every file status", () => {
 	}
 });
 
+it("recognises UI source changes without flagging docs, tests, generated or backend files", () => {
+	const ui = [
+		"src/web/projects/thread-view.tsx",
+		"src/components/Button.jsx",
+		"src/web/app.module.css",
+		"src/styles/theme.scss",
+		"src/styles/print.sass",
+		"src/styles/legacy.less",
+		"public/index.html",
+		"src/App.vue",
+		"src/App.svelte",
+		"src/pages/home.astro",
+	];
+	for (const path of ui) assert.equal(isUiChange([path]), true, path);
+	assert.deepEqual(uiChangedFiles(["README.md", "src/server.ts", ...ui, ui[0]]), ui);
+	assert.equal(isUiChange(ui), true);
+
+	const notUi = [
+		"src/server.ts",
+		"src/domain/project.ts",
+		"src/main.go",
+		"app/models/user.rb",
+		"README.md",
+		"docs/guide.html",
+		"docs/screenshots/app.png",
+		"docs/site/style.css",
+		"test/app.test.tsx",
+		"src/Button.test.tsx",
+		"src/Button.spec.jsx",
+		"src/__tests__/Widget.tsx",
+		"test/fixtures/page.html",
+		"dist/index.html",
+		"dist/bundle.css",
+		"build/index.html",
+		"node_modules/pkg/style.css",
+		"vendor/lib/theme.css",
+		"src/styles/app.min.css",
+		"src/Widget.generated.tsx",
+		"src/Widget.gen.tsx",
+		"src/__snapshots__/view.css",
+		".pr/preview.html",
+		"package-lock.json",
+		"assets/logo.png",
+	];
+	for (const path of notUi) assert.equal(isUiChange([path]), false, path);
+	assert.deepEqual(uiChangedFiles(notUi), []);
+	assert.equal(isUiChange([]), false);
+	assert.deepEqual(uiChangedFiles(["./src\\web\\app.css"]), ["src/web/app.css"]);
+});
+
+it("detects visual proof in a pull request description, not words or repository links", () => {
+	const visual = [
+		"![after](./after.png)",
+		"![before](https://github.com/user-attachments/assets/1111)",
+		"![](https://user-images.githubusercontent.com/1/a.png)",
+		"![x][shot]\n\n[shot]: https://example.com/a.png",
+		'<img src="https://uploads.sh/abc.png" alt="After">',
+		'<video controls src="https://example.com/clip.mp4"></video>',
+		'<video controls><source src="./clip.webm" type="video/webm"></video>',
+		"[clip](https://example.com/clip.mp4)",
+		"See https://github.com/user-attachments/assets/2222 for the recording.",
+		"https://private-user-images.githubusercontent.com/1/2.png",
+		"https://uploads.sh/abc",
+		"https://i.imgur.com/abc.png",
+		"https://youtu.be/abc",
+		"https://github.com/acme/shop/assets/123/uuid",
+	];
+	for (const body of visual) assert.equal(hasVisualMedia(body), true, body);
+	assert.ok(visualMediaIn("![a](x.png)\n![b](y.png)").length === 2);
+	assert.deepEqual(visualMediaIn("![a](x.png)\n![a](x.png)"), ["![a](x.png)"]);
+
+	const notVisual = [
+		"",
+		"Adds before/after screenshots described in words and checked with npm test.",
+		"https://github.com/acme/shop/blob/main/docs/screenshots/app.png",
+		"https://raw.githubusercontent.com/acme/shop/main/screenshot.png",
+		"https://github.com/acme/shop/pull/7",
+		"https://example.com",
+		"[repo file](https://github.com/acme/shop/blob/main/app.css)",
+		"[shot](./after.png)",
+		"![not an image]",
+		'`![example](./x.png)` and `<img src="x.png">`',
+		'```md\n![example](./x.png)\n<img src="https://uploads.sh/abc.png">\nhttps://github.com/user-attachments/assets/1234\n```',
+		"<!-- ![hidden](./x.png) -->",
+		'<img alt="no source">',
+		"<video controls></video>",
+	];
+	for (const body of notVisual) assert.equal(hasVisualMedia(body), false, body);
+});
+
 it("tells every thread to make its pull request visual and concise", () => {
 	const workflow = { pullRequest: true, review: false, proof: false, merge: "ask" } as const;
 	const opening = threadOpening({ type: "work", repository: "acme/shop", brief: "Do it.", workflow });
@@ -1047,4 +1138,13 @@ it("tells every thread to make its pull request visual and concise", () => {
 	assert.doesNotMatch(direct, /screenshots|short video|show-me-style/);
 	const research = threadOpening({ type: "research", repository: "acme/shop", brief: "Find out.", workflow });
 	assert.doesNotMatch(research, /screenshots|short video|show-me-style/);
+});
+
+it("tells reviewers to fail UI pull requests without visual proof or checked description", () => {
+	assert.match(REVIEWER_ROLE, /UI change/);
+	assert.match(REVIEWER_ROLE, /description lacks visual proof/);
+	assert.match(REVIEWER_ROLE, /screenshots/);
+	assert.match(REVIEWER_ROLE, /short video/);
+	assert.match(REVIEWER_ROLE, /what changed and how it was checked/);
+	assert.match(REVIEWER_ROLE, /Style and taste are not findings/);
 });

@@ -304,7 +304,9 @@ merge steps come over from it in phase 2.) Each thread:
 #### Review and merging
 
 Where the workflow says so, the server holds a thread to it rather than trusting the brief: a report of a change is
-refused without a pull request whose checks are green, or without proof. A reviewer, in a session of its own, then
+refused without a pull request whose checks are green, or without proof. A pull request that changes visible UI is also
+refused when its description has no screenshots or video (GitHub outages and offline mode fail open), and reviewers fail
+such a pull request or one that omits what changed and how it was checked. A reviewer, in a session of its own, then
 reads the pull request. What it finds goes back to the thread, at most three times before a person decides. The
 coordinator hears of the thread only when that is over. With "merge by itself" (the **YOLO** preset, or fine-tuned) the server merges exactly the commit the reviewer
 passed, without asking a person; a failed check, a failed review, or a reviewer that stops without a verdict never

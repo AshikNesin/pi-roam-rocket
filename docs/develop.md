@@ -36,12 +36,18 @@ Every PR description here says what changed and how it was checked, and shows vi
 (before/after where meaningful) for UI changes, and a short video/recording when interaction, motion or layout flow
 matters — only media that makes sense for the change. Use show-me style where it helps: brief prose, with a
 diff/component/call-tree/file-tree sketch, pseudocode or a Mermaid flow next to the text it supports. Put the body in
-`.pr/pr.md` and attach media with `gh` 2.108+:
+`.pr/pr.md` and attach media with `gh` 2.108+ (`--attach` is supported by both `gh pr create` and `gh pr edit`; `gh pr
+edit` without a PR argument edits the current branch's pull request):
 
 ```sh
 gh pr create --body-file .pr/pr.md --attach .pr/before.png --attach .pr/after.png --attach .pr/clip.mp4
 gh pr edit --attach .pr/after.png
 ```
+
+Rocket enforces this for pull requests handed over by its threads: on a pull-request workflow, a report is refused if
+the pull request touches UI files and its description has no visual proof, and reviewers fail such a pull request. The
+check reads the PR body and changed files with `gh pr view --json body,files,url`, fails open when offline or GitHub
+cannot be read, and leaves non-UI pull requests alone. The pure heuristics are in `src/domain/pr-visual.ts`.
 
 Reference attachments from the body (`![before](./before.png)`, relative to the body file) so `gh` rewrites them to the
 uploaded URLs; image alt text can be passed as `--attach './after.png#Projects page after'`. Without `--attach`, use
@@ -117,7 +123,7 @@ Rocket uses Pi Roam's `src/` plugin layout (`plugin.json` at the root, facet ent
 | Path | Responsibility |
 | --- | --- |
 | `src/plugin.ts`, `src/contract.ts`, `src/project-contract.ts`, `src/messages.ts` | Plugin name maker; what a project's pieces share (checks, pull request reads, diffs, the owner's remote); a project's place, settings, threads, schedules and its sessions' remote; the message catalog. |
-| `src/domain/` | Pure side-effect-free logic: how a thread's report is worded and grouped, changed-file triage (folder grouping, importance ranking and "probably skip" muting in `changed-files.ts`), PR status polling, scheduling, stats, ranking, what a session is doing, release version checks, GitHub App manifest/origin/signature/webhook and trigger matching/template helpers (`triggers.ts`). |
+| `src/domain/` | Pure side-effect-free logic: how a thread's report is worded and grouped, changed-file triage (folder grouping, importance ranking and "probably skip" muting in `changed-files.ts`), UI/visual-proof heuristics for pull requests (`pr-visual.ts`), PR status polling, scheduling, stats, ranking, what a session is doing, release version checks, GitHub App manifest/origin/signature/webhook and trigger matching/template helpers (`triggers.ts`). |
 | `src/server.ts`, `src/server/` | Server facet: Pi-wide store (keys, Pushover, global instructions), the global read model for sessions, owner admin remote, HTTP v1 + MCP API, GitHub App store/routes/Secrets handling (`github-store.ts`, `github-app.ts`, `github-http.ts`), and projects (`projects.ts`: the place, coordinator, threads, reviews, merges, schedules, triggers, and the remote the sessions report through), GitHub CLI wrapper, webhook trigger dispatch (`github-triggers.ts`), diff renderer. |
 | `src/worker.ts`, `src/project-worker.ts` | Session worker facet: a project's part in every session below it (prompt sections including the live global instructions, memory, the coordinator's tools, `report` and `review`), and what each turn tells the server. |
 | `src/web.tsx`, `src/web/` | Page facet: routing, hooks (`useAdmin`, `useUpdates`, `useRepositories`, `usePull`, and `use-projects.ts` for projects and threads), components, and pages (`pages/diff.tsx` is the file-first Diff tab); `web/projects/` is the projects page, a project's page, its thread pane and its settings. |

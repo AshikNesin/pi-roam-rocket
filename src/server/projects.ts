@@ -57,6 +57,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { PullRead, ToolAnswer } from "../contract.ts";
+import { hasVisualMedia, uiChangedFiles } from "../domain/pr-visual.ts";
 import {
 	mergedText,
 	mergeSuggestions,
@@ -107,7 +108,7 @@ import {
 	type TriggerRun,
 } from "../project-contract.ts";
 import { drawDiff } from "./draw-diff.ts";
-import { mergePr, parsePr, prChecks, prDiff, prView, sameCommit } from "./github.ts";
+import { mergePr, parsePr, prChecks, prDetails, prDiff, prView, sameCommit } from "./github.ts";
 import { findingsText, reviewOpening, threadOpening } from "./project-prompts.ts";
 import { Owed, ProjectThreads } from "./project-threads.ts";
 import { halt, type Root } from "./sessions.ts";
@@ -1787,13 +1788,14 @@ async function startReview(root: Root, space: WorkspaceId, project: string, id: 
 	});
 }
 
-/** Why a pull request can't be handed over yet; undefined when it is open with its checks green. */
+/** Why a pull request can't be handed over yet; undefined when it is open with its checks green or unreadable. */
 async function handable(pull: { readonly repository: string; readonly number: number }, url: string) {
 	let seen: Awaited<ReturnType<typeof prChecks>>;
 	try {
 		seen = await prChecks(pull.repository, pull.number);
-	} catch (error) {
-		return `The pull request could not be read: ${String((error as Error).message)}`;
+	} catch {
+		// GitHub unreachable or `gh` unavailable: fail open so an outage never blocks every hand-over.
+		return undefined;
 	}
 	if (!seen.open) return "That pull request is not open.";
 	if (seen.checks === "failed")
@@ -1801,6 +1803,44 @@ async function handable(pull: { readonly repository: string; readonly number: nu
 	if (seen.checks === "pending")
 		return `Its checks are still running. Wait with \`gh pr checks ${url} --watch\`, then report again.`;
 	return undefined;
+}
+
+type VisualGap = { readonly ui: readonly string[]; readonly url: string };
+
+/**
+ * A UI pull request whose description has no screenshots or video. Undefined when the pull request is not UI, has
+ * visual proof, is offline, or GitHub cannot be read: the visual check fails open.
+ */
+async function visualGap(
+	pull: { readonly repository: string; readonly number: number },
+	fallbackUrl: string,
+): Promise<VisualGap | undefined> {
+	let details: Awaited<ReturnType<typeof prDetails>>;
+	try {
+		details = await prDetails(pull.repository, pull.number);
+	} catch {
+		return undefined;
+	}
+	if (details === undefined) return undefined;
+	const ui = uiChangedFiles(details.files);
+	if (ui.length === 0 || hasVisualMedia(details.body)) return undefined;
+	return { ui, url: details.url === "" ? fallbackUrl : details.url };
+}
+
+function uiList(ui: readonly string[]): string {
+	const shown = ui.slice(0, 3).join(", ");
+	return ui.length > 3 ? `${shown} (+${ui.length - 3} more)` : shown;
+}
+
+/** The thread-facing refusal when a UI pull request needs visual proof. */
+function visualRefusal(gap: VisualGap): string {
+	const more = uiList(gap.ui);
+	return `This pull request changes visible UI (${more}) but its description has no screenshots or video. Add before/after screenshots and, when interaction or motion matters, a short video/recording, plus what changed and how you checked it to the PR description — for example \`gh pr edit ${gap.url} --body-file .pr/pr.md --attach .pr/before.png --attach .pr/after.png\` (or upload with \`uploads.sh\` and embed the URL) — then report again.`;
+}
+
+/** The reviewer-facing refusal when passing a UI pull request that lacks visual proof. */
+function reviewerVisualRefusal(gap: VisualGap): string {
+	return `This pull request changes visible UI (${uiList(gap.ui)}) but its description has no screenshots or video: that is a finding, not a pass. Fail it and say what visual proof (before/after screenshots and, when interaction or motion matters, a short video/recording) must be added to the description.`;
 }
 
 const refused = (message: string): ToolAnswer => ({ ok: false, message });
@@ -2123,6 +2163,10 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 										? "Its checks are failing on GitHub: that is a finding, not a pass."
 										: `Its checks are still running. Wait with \`gh pr checks ${now.pr} --watch\`, then report again.`,
 								);
+							if (pass) {
+								const gap = await visualGap(pr, now.pr);
+								if (gap !== undefined) return refused(reviewerVisualRefusal(gap));
+							}
 							await held.ops.track(
 								{
 									stage: "",
@@ -2237,6 +2281,8 @@ function serveRemote(host: FacetHost<PiRoamPrincipal>): void {
 								if (workflow.pullRequest && pull !== undefined) {
 									const why = await handable(pull, url);
 									if (why !== undefined) return refused(why);
+									const gap = await visualGap(pull, url);
+									if (gap !== undefined) return refused(visualRefusal(gap));
 								}
 							}
 							// Another pull request than the one it had: that one's merge says nothing of it.
