@@ -580,6 +580,7 @@ it("YOLO workflow: reviews the change against its brief and merges by itself onc
 		(all) => all.length === 1,
 	);
 	assert.ok(await kept("First check that the pull request does what this brief asked"));
+	assert.ok(await kept("show-me-style"), "the thread is told to make its pull request description visual");
 });
 
 it("never auto-merges a YOLO thread whose reviewer stops without a verdict", async () => {

@@ -27,6 +27,58 @@
     test/project-view.browser.test.ts
   ```
 
+## Pull requests show the change visually
+
+Every pull request here (a person's or a Rocket thread's) makes its change understandable at a glance:
+
+- The description says what changed, why, and how it was checked (the commands and what came out, plus what was not checked).
+- For UI or any visible change, include **screenshots in the description** — before/after where meaningful — and, **when interaction, motion or layout flow matters, a short video/recording**. Include only media that makes sense for the change; not every PR needs a video.
+- Use show-me style for the description where useful: brief prose, with the smallest visual next to the text it supports — a `diff` sketch of a changed component, call tree or file tree, pseudocode for logic, Mermaid for flows, before/after for UI. Keep real labels and paths; don't overwhelm.
+
+Capture screenshots from the browser tests (the reliable headless way) with `PI_ROAM_SHOTS`:
+
+```sh
+PI_ROAM_BROWSER_TESTS=1 PI_ROAM_SHOTS=$PWD/.pr   node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register   --test --test-timeout=120000 test/project-view.browser.test.ts
+```
+
+Every `browser.screenshot(join(SHOTS, "...png"))` in the test writes into that folder (add a shot at the state you changed when the test has none; `SHOTS` defaults to `/tmp/pi-roam-shots/`). For a running app, capture the same states with your OS/browser screenshot tool; `scripts/demo/stage.ts` writes the scripted demo app's stills to `SHOTS`.
+
+Browser tests don't record video themselves: record a short clip as PNG frames while the test performs the interaction, then encode with `ffmpeg` (installed here):
+
+```ts
+// In the browser test, around the interaction.
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+const dir = join(SHOTS, "clip-frames");
+await mkdir(dir, { recursive: true });
+let frame = 0;
+let recording = true;
+const recorder = (async () => {
+  while (recording) {
+    await browser.screenshot(join(dir, `${String(frame++).padStart(4, "0")}.png`));
+    await new Promise((done) => setTimeout(done, 100));
+  }
+})();
+// ... click, type or drag the thing that moves ...
+recording = false;
+await recorder;
+```
+
+```sh
+ffmpeg -v error -y -framerate 8 -pattern_type glob -i '.pr/clip-frames/*.png'   -vf "scale=1280:-2:flags=lanczos,format=yuv420p" -c:v libx264 -crf 23 -movflags +faststart .pr/clip.mp4
+```
+
+Stop the recorder before the test ends and keep the clip a few seconds long. A still is enough when nothing moves.
+
+Attach media to the pull request with `gh` 2.108+ (`--attach`, up to 50 files):
+
+```sh
+gh pr create --body-file .pr/pr.md --attach .pr/before.png --attach .pr/after.png --attach .pr/clip.mp4
+gh pr edit --attach .pr/after.png
+```
+
+In `.pr/pr.md`, reference the files you attach (`![before](./before.png)`, `![clip](./clip.mp4)`; paths are relative to the body file) and `gh` rewrites them to the uploaded URLs. Alt text for images can be given with `--attach './after.png#Projects page after'`. Without `--attach`, paste the media into the PR editor, or upload with your environment's uploader (such as `uploads.sh`) and embed its URL. Check the rendered PR description. Keep working media under `.pr/` (gitignored); don't commit it.
+
 ## Keep tests fast and real
 
 - `test/harness.ts` leaves unused built-in plugins out of server test servers (`leaveOut`) and keeps session workers
