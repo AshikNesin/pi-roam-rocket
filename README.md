@@ -19,7 +19,8 @@ You need:
 pi-roam plugin install git:github.com/AshikNesin/pi-roam-rocket --yes
 ```
 
-Open **Rocket** from Pi Roam's app switcher, or go to `/?app=rocket.app`.
+Open **Rocket** from its tile on Pi Roam's Home (Pi Roam 1.12 or later) or the app switcher, or go to
+`/?app=rocket.app`.
 
 ## Projects
 
