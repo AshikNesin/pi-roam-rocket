@@ -113,6 +113,9 @@
 
 ## [Unreleased]
 
+- **Rocket has a tile on Pi Roam's Home,** beside Coding's, so it opens from there as well as from the app switcher. Pi
+  Roam 1.11 draws only one plugin's tile, which its own **Show me around** takes; there Home stays as it was.
+- Tests: browser coverage checks the tile shows on Home and opens Rocket.
 - **Rocket clears the macOS and Windows apps' window controls.** Rocket hides Pi Roam's own title bar, so in the
   desktop apps the traffic lights, Back/Forward and the machine switcher lay over the Rocket logo and the top of the
   sidebar. The shell now starts below the titlebar area the app reports (`--titlebar-area-height`), and the band above
